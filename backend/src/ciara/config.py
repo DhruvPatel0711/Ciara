@@ -17,6 +17,7 @@ class Settings(BaseSettings):
 
     llm_provider: str = "groq"  # groq | gemini | ollama
     planner_enabled: bool = True
+    cloud_with_personal: bool = False  # True lets the cloud planner see the schema of files with personal columns (names stay hidden)
     groq_api_key: str | None = None
     google_api_key: str | None = None
     ollama_base_url: str = "http://localhost:11434"

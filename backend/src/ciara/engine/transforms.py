@@ -11,6 +11,7 @@ import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
 from .parse import DATE_FORMATS, parse_number
+from .pii import is_personal, mask
 from .profile import open_table, profile_file, qi, sql_lit, sql_str
 from .workbook import discover, to_frame
 
@@ -229,9 +230,19 @@ def preview(operation: str, args: dict, card: dict, derived: Path) -> dict:
             roles = {column_card(card, k)["semantic_type"] for k in a.keys}
             if "identifier" not in roles:
                 out["guards"].append({"code": "DEDUPE_KEY_WEAK", "message": "No ID column in the key; rows that only look alike would be merged."})
-        return out
+        return mask_preview(out, card, target)
     finally:
         con.close()
+
+
+def mask_preview(out: dict, card: dict, target: str | None) -> dict:
+    personal = {c["name"] for c in card["columns"] if is_personal(c)}
+    if target in personal:
+        out["examples"] = [{"before": mask(e["before"]), "after": mask(e["after"])} for e in out["examples"]]
+        out["failed_examples"] = [mask(v) for v in out.get("failed_examples", [])]
+    if "removed_examples" in out:
+        out["removed_examples"] = [{k: mask(v) if k in personal else v for k, v in r.items()} for r in out["removed_examples"]]
+    return out
 
 
 def column_card(card: dict, name: str) -> dict:

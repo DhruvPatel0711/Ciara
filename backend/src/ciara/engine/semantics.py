@@ -13,7 +13,9 @@ TOKENS = {
     "count": r"\b(qty|quantity|units|count|pcs|pieces|items)\b",
     "semi_additive": r"\b(balance|stock|inventory|closing|opening|headcount)\b",
     "non_additive": r"\b(price|rate|mrp|ratio|avg|average|mean|per)\b",
-    "sensitive": r"\b(email|phone|mobile|name|address|pan|aadhaar|dob|ifsc|upi)\b",
+    # a bare "name" only when it is the whole header: "product name" is not personal, "customer name" is
+    "sensitive": r"\b(email|e mail|phone|mobile|contact|address|pan|aadhaar|aadhar|dob|birth|upi|passport|voter|bank account)\b"
+                 r"|\b(customer|client|buyer|first|last|full|person|owner|contact)\s+name\b|^\s*name\s*$",
 }
 BOOL_VALUES = {"true", "false", "yes", "no", "y", "n", "0", "1", "t", "f"}
 

@@ -340,10 +340,18 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
         if e.code not in PLANNER_FALLBACK:
             raise
         rules_error = e
+    # Policy (plan: Privacy): a file with personal or sensitive columns is planned by the local model only.
+    data_class = ds.profile_json.get("data_class", "internal")
+    cloud_ok = data_class not in ("personal", "sensitive") or settings.cloud_with_personal
     try:
-        plan, envelope = plan_question(question, ds.profile_json, related, plan_json)
+        plan, envelope = plan_question(question, ds.profile_json, related, lambda s, u, sc: plan_json(s, u, sc, allow_cloud=cloud_ok))
     except PlannerUnavailable:
+        if not cloud_ok:
+            raise AnalysisError("PII_CLOUD_BLOCKED", rules_error.message + " This file has personal data, so only the local model may plan it, "
+                                "and it is not running. Start Ollama, or ask in words the rules understand.")
         raise AnalysisError(rules_error.code, rules_error.message + " (The AI planner is unavailable.)")
+    if envelope["provider"] != "ollama" and not cloud_ok:  # defence in depth: the router must not have gone to the cloud
+        raise AnalysisError("PII_CLOUD_BLOCKED", "This file has personal data; a cloud model may not plan it.")
     if envelope["provider"] != "ollama":
         db.add(ConsentLog(id=str(uuid.uuid4()), provider=envelope["provider"], model=envelope["model"], data_class="schema_only",
                           fields_sent=envelope["sent"]["columns"], purpose="plan a question (no cell values)",

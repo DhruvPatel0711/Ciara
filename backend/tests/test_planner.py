@@ -13,7 +13,7 @@ SENT: list[str] = []
 
 
 def fake(reply: dict):
-    def call(system, user, schema):
+    def call(system, user, schema, **kw):
         SENT.append(user)
         base = {k: None for k in schema["required"]}
         return {**base, **reply}, {"provider": "groq", "model": "fake-model", "temperature": 0}

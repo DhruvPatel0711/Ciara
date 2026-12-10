@@ -6,6 +6,7 @@ from pathlib import Path
 
 import duckdb
 
+from .pii import apply_to_card, scan_column
 from .semantics import candidate_metrics, candidate_questions, classify, fixes_for
 from .workbook import discover
 
@@ -128,6 +129,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
         for r in summary.itertuples():
             stats = column_stats(con, r.column_name, r.column_type, has_raw=kind == "csv")
             card = classify(stats)
+            card.update(personal_data(r.column_name, stats["samples"], card))
             top = None
             if card["semantic_type"] in ("category", "boolean"):
                 top = [{"value": v, "count": c} for v, c in con.execute(
@@ -151,16 +153,31 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
     if reader.get("transcoded"):
         warnings.insert(0, {"code": "ENCODING_CONVERTED", "message": f"File was {reader['encoding']}; read through a UTF-8 copy. The original is unchanged."})
     metrics = candidate_metrics(columns)
-    return with_fixes({
+    return with_fixes(apply_to_card({
         "row_count": int(rows),
         "reader": reader,
         "columns": columns,
         "warnings": warnings,
         "candidate_metrics": metrics,
         "candidate_questions": candidate_questions(columns, metrics),
-        # shortcut: preview is unmasked; PII masking arrives with the Presidio step (P5).
-        "preview": preview,
-    })
+        "preview": preview,  # personal columns are masked by apply_to_card
+    }))
+
+
+def personal_data(name: str, samples: list[str], card: dict) -> dict:
+    """data_class per column: value patterns (pii.scan_column) first, then a personal-looking name."""
+    tag = scan_column(samples, name)
+    out = {"pii": tag, "data_class": tag["data_class"] if tag else "internal"}
+    if tag and tag["data_class"] != "internal":
+        out["warnings"] = card["warnings"] + [{"code": "PII", "column": name, "message":
+                          f"'{name}' looks like {tag['kind'].replace('_', ' ')} ({tag['match_pct']}% of sampled values). "
+                          "Values are masked here and never sent to a cloud model."}]
+        out["role"] = "sensitive"
+    elif card["role"] == "sensitive":
+        out["data_class"] = "personal"
+        out["warnings"] = card["warnings"] + [{"code": "PII", "column": name, "message":
+                          f"'{name}' sounds like personal data. Values are masked here and never sent to a cloud model."}]
+    return out
 
 
 def with_fixes(card: dict) -> dict:

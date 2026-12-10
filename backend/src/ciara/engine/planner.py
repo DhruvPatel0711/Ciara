@@ -37,7 +37,7 @@ SENSITIVE = ("sensitive",)
 def planner_card(card: dict, related: dict) -> dict:
     cols = []
     for c in card["columns"]:
-        if c["role"] in SENSITIVE or any(w.get("code") == "PII" for w in c.get("warnings", [])):
+        if c["role"] in SENSITIVE or c.get("data_class") in ("personal", "sensitive") or any(w.get("code") == "PII" for w in c.get("warnings", [])):
             continue  # personal-looking columns are never sent, not even their names
         entry = {"name": c["name"], "type": c["physical_type"], "meaning": c["semantic_type"], "role": c["role"],
                  "unit": c.get("unit"), "null_pct": round(c["null_pct"], 1), "distinct": c["distinct"]}
@@ -66,7 +66,8 @@ def validate_plan(p: dict, card: dict, related: dict) -> dict:
             raise AnalysisError("PLAN_SCHEMA_INVALID", "Planner chose a column that does not exist.")
     if a == "sql":
         try:
-            p["sql"] = check_sql(p.get("sql") or "", {c["name"] for c in card["columns"]})
+            # only columns the model was shown: a personal column cannot be read by a query it drafted
+            p["sql"] = check_sql(p.get("sql") or "", {c["name"] for c in planner_card(card, {})["columns"]})
         except SqlDenied as e:
             raise AnalysisError(e.code, f"The planner's query was refused: {e.message}")
     return p
