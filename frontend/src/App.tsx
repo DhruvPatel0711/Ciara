@@ -88,7 +88,7 @@ export default function App() {
                 {profile.columns.map((c) => (
                   <tr key={c.name}>
                     <td>{c.name}</td><td>{c.physical_type}</td><td>{c.null_pct.toFixed(1)}</td>
-                    <td>{c.approx_distinct.toLocaleString('en-IN')}</td><td>{c.min ?? '—'}</td><td>{c.q50 ?? '—'}</td><td>{c.max ?? '—'}</td>
+                    <td>{c.distinct.toLocaleString('en-IN')}</td><td>{c.min ?? '—'}</td><td>{c.q50 ?? '—'}</td><td>{c.max ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

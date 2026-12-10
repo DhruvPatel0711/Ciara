@@ -1,0 +1,77 @@
+"""P1: messy ingestion + column roles + data card on the sample files."""
+
+import tempfile
+from pathlib import Path
+
+import pytest
+
+from ciara.engine.profile import profile_file
+from ciara.engine.semantics import classify
+
+SAMPLES = Path(__file__).resolve().parents[2] / "data" / "sample"
+
+
+def card(name: str) -> dict:
+    return profile_file(SAMPLES / name, "csv", Path(tempfile.mkdtemp()))
+
+
+def cols(c: dict) -> dict:
+    return {x["name"]: x for x in c["columns"]}
+
+
+@pytest.fixture(scope="module")
+def clean():
+    return card("india_sales.csv")
+
+
+def test_clean_file_roles(clean):
+    c = cols(clean)
+    assert (c["invoice_no"]["semantic_type"], c["invoice_no"]["role"]) == ("identifier", "primary_key")
+    assert (c["customer_id"]["semantic_type"], c["customer_id"]["role"]) == ("identifier", "foreign_key")
+    assert c["invoice_date"]["role"] == "timestamp" and c["invoice_date"]["parse"]["format"] == "iso"
+    assert c["region"]["role"] == "dimension" and len(c["region"]["top_values"]) == 4
+    assert c["gross_amount_inr"]["semantic_type"] == "currency" and c["gross_amount_inr"]["unit"] == "INR"
+    assert c["gross_amount_inr"]["additive"] == "additive" and c["invoice_no"]["additive"] == "never"
+    assert c["qty"]["semantic_type"] == "count"
+    assert c["invoice_no"]["distinct"] == 3000  # exact, not approximate
+    assert clean["warnings"] == []
+
+
+def test_clean_file_candidates(clean):
+    m = {x["id"]: x for x in clean["candidate_metrics"]}
+    assert m["net_sales"]["columns"] == ["gross_amount_inr", "discount_inr", "return_amount_inr"]
+    assert "order_count" in m and "aov" in m
+    assert 1 <= len(clean["candidate_questions"]) <= 3
+    assert all(q.startswith("net sales by ") for q in clean["candidate_questions"])
+
+
+def test_messy_csv_encoding_delimiter_rejects_and_units():
+    m = card("messy_sales.csv")
+    assert m["reader"]["encoding"] == "cp1252" and m["reader"]["transcoded"] and m["reader"]["delimiter"] == ";"
+    assert m["row_count"] == 240 and m["reader"]["rejected_rows"] == 1
+    codes = [w["code"] for w in m["warnings"]]
+    assert {"ENCODING_CONVERTED", "ROWS_REJECTED", "NUMBER_UNIT_UNCONFIRMED"} <= set(codes)
+    rej = next(w for w in m["warnings"] if w["code"] == "ROWS_REJECTED")
+    assert rej["examples"][0]["line"] == 121
+    c = cols(m)
+    assert c["Amount (Rs.)"]["semantic_type"] == "currency" and c["Amount (Rs.)"]["needs_confirmation"]
+    assert c["Discount %"]["semantic_type"] == "percentage" and c["Discount %"]["additive"] == "non_additive"
+    assert c["Invoice Date"]["parse"]["format"] == "dmy_slash"
+    assert any("Café" in (r["Remarks"] or "") for r in m["preview"]) or c["Remarks"]["top_values"]
+
+
+def test_ambiguous_dates_are_not_guessed():
+    a = card("ambiguous_dates.csv")
+    d = cols(a)["order_date"]
+    assert d["parse"]["format"] is None and d["needs_confirmation"]
+    assert [w["code"] for w in a["warnings"]] == ["DATE_AMBIGUOUS"]
+    assert a["candidate_questions"] == []  # no question offered on an unconfirmed date
+
+
+def test_classifier_excel_serial_and_boolean():
+    serial = classify({"name": "Order Date", "physical_type": "BIGINT", "n": 10, "non_null": 10, "distinct": 10,
+                       "min": 46000, "max": 46300, "integer": True, "nonneg": True, "samples": []})
+    assert serial["semantic_type"] == "date" and serial["warnings"][0]["code"] == "EXCEL_EPOCH_AMBIGUOUS"
+    flag = classify({"name": "is_returned", "physical_type": "VARCHAR", "n": 10, "non_null": 10, "distinct": 2,
+                     "avg_len": 3, "samples": ["yes", "no", "yes"]})
+    assert flag["semantic_type"] == "boolean" and flag["role"] == "dimension"

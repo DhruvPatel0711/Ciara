@@ -107,3 +107,13 @@ def test_unclear_questions_ask_instead_of_guessing():
         with pytest.raises(AnalysisError) as e:
             parse_intent(q, cols)
         assert e.value.code == code, q
+
+
+def test_period_question_refused_on_ambiguous_dates(run):
+    c, _, _ = run
+    import io
+    rows = "invoice_no,invoice_date,region,gross_amount_inr,discount_inr,return_amount_inr\n" + "".join(
+        f"I{i},0{1 + i % 9}/0{1 + (i * 7) % 9}/2026,North,100,0,0\n" for i in range(30))
+    up = c.post("/api/datasets", files={"file": ("amb.csv", io.BytesIO(rows.encode()), "text/csv")}).json()
+    r = c.post("/api/analyses", json={"dataset_id": up["id"], "question": "net sales by region last quarter", "as_of": AS_OF})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "DATE_AMBIGUOUS"

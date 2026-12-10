@@ -7,6 +7,7 @@ from pathlib import Path
 
 import duckdb
 
+from .profile import open_table
 from ..tools.schemas import AggregateMetricArgs, AnalysisPlan, Period, PlanStep
 
 # Working metric contracts (research 15-Phase/03: local, user-editable, not certified).
@@ -111,7 +112,7 @@ def sql_expr(node: dict, columns: set[str]) -> str:
     raise AnalysisError("METRIC_UNDEFINED", f"Unsupported formula node {node}")
 
 
-def aggregate_metric(args: AggregateMetricArgs, raw_path: Path, columns: set[str]) -> dict:
+def aggregate_metric(args: AggregateMetricArgs, raw_path: Path, columns: set[str], derived_dir: Path) -> dict:
     metric = METRICS[args.metric]
     for g in args.group_by:
         if g not in columns:
@@ -127,7 +128,7 @@ def aggregate_metric(args: AggregateMetricArgs, raw_path: Path, columns: set[str
     total_sql = f"SELECT {value} AS value, count(*) FROM t {where}"
     con = duckdb.connect()
     try:
-        con.read_csv(str(raw_path), sample_size=20480).create_view("t")
+        open_table(con, raw_path, "csv", derived_dir, check_rows=False)
         rows = con.execute(sql, params).fetchall()
         total, total_rows = con.execute(total_sql, params).fetchone()
     finally:

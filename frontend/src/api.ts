@@ -2,7 +2,7 @@ export type ColumnProfile = {
   name: string
   physical_type: string
   null_pct: number
-  approx_distinct: number
+  distinct: number
   min: string | null
   max: string | null
   mean: string | null

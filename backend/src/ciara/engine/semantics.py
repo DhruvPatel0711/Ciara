@@ -1,0 +1,189 @@
+"""Evidence-based column classifier (research 15-Phase/04, gap_research §4).
+Rules + profile statistics decide; nothing here calls a model. Uncertain results ask for confirmation."""
+
+import re
+
+from .parse import detect_date_format, looks_like_excel_serial, parse_number
+
+TOKENS = {
+    "identifier": r"\b(id|no|num|number|code|invoice|order|sku|txn|ref)\b",
+    "date": r"\b(date|dt|day|month|time|timestamp|created|updated|period)\b",
+    "currency": r"\b(amount|amt|price|revenue|sales|gross|net|discount|cost|value|total|inr|rs|mrp|target|refund|return)\b|₹",
+    "percentage": r"\b(pct|percent|percentage|rate|ratio|share|margin)\b|%",
+    "count": r"\b(qty|quantity|units|count|pcs|pieces|items)\b",
+    "semi_additive": r"\b(balance|stock|inventory|closing|opening|headcount)\b",
+    "sensitive": r"\b(email|phone|mobile|name|address|pan|aadhaar|dob|ifsc|upi)\b",
+}
+BOOL_VALUES = {"true", "false", "yes", "no", "y", "n", "0", "1", "t", "f"}
+
+
+def name_has(name: str, kind: str) -> bool:
+    words = re.sub(r"[_\-./()]+", " ", name.lower())
+    return re.search(TOKENS[kind], words) is not None
+
+
+def classify(col: dict) -> dict:
+    """col: name, physical_type, n, non_null, distinct, samples (str), and for numerics min/max/integer/nonneg."""
+    name, ptype = col["name"], col["physical_type"].upper()
+    n, nn, distinct = col["n"], col["non_null"], col["distinct"]
+    samples = col["samples"]
+    non_null_rate = nn / n if n else 0.0
+    uniq = distinct / nn if nn else 0.0
+    evidence: list[str] = [f"{non_null_rate:.1%} non-null, {uniq:.1%} unique"]
+    warnings: list[dict] = []
+    unit = None
+    sem = "unknown"
+    parse = None
+    numeric = any(t in ptype for t in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC"))
+
+    if "TIMESTAMP" in ptype or "DATE" in ptype:
+        sem = "datetime" if "TIMESTAMP" in ptype else "date"
+        evidence.append(f"typed as {sem}")
+        if col.get("raw_samples"):
+            dates = detect_date_format(col["raw_samples"])
+            if dates["ambiguous"]:
+                parse = {"kind": "date", "format": None, "candidates": dates["candidates"]}
+                evidence.append("the text reads correctly as both dd/mm and mm/dd; the reader's guess is not trusted")
+                warnings.append({"code": "DATE_AMBIGUOUS", "message": f"'{name}': choose dd/mm/yyyy or mm/dd/yyyy."})
+            elif dates["format"]:
+                parse = {"kind": "date", "format": dates["format"]}
+    elif "BOOL" in ptype or (distinct <= 2 and samples and {s.strip().lower() for s in samples} <= BOOL_VALUES):
+        sem = "boolean"; evidence.append("two yes/no style values")
+    elif numeric:
+        if name_has(name, "date") and looks_like_excel_serial([col["min"], col["max"]]):
+            sem = "date"; parse = {"kind": "excel_serial"}
+            evidence.append("whole numbers in the Excel date-serial range")
+            warnings.append({"code": "EXCEL_EPOCH_AMBIGUOUS", "message": f"'{name}' looks like Excel date numbers; confirm 1900 or 1904 date system."})
+        elif name_has(name, "percentage") and col["min"] >= 0 and col["max"] <= 100:
+            sem = "percentage"; evidence.append("name says rate/percent, values within 0–100")
+        elif name_has(name, "identifier") and col["integer"] and uniq >= 0.999:
+            sem = "identifier"; evidence.append("whole numbers, unique, id-like name")
+        elif name_has(name, "currency"):
+            sem = "currency"; unit = "INR" if re.search(r"inr|₹|rs", name.lower()) else None
+            evidence.append("money-like name")
+        elif col["integer"] and col["nonneg"] and name_has(name, "count"):
+            sem = "count"; evidence.append("non-negative whole numbers, count-like name")
+        elif col["integer"] and col["nonneg"]:
+            sem = "quantity"; evidence.append("non-negative whole numbers")
+        else:
+            sem = "quantity"; evidence.append("numeric")
+    else:  # text: try dates, then numbers hidden in text, then id / category / free text
+        dates = detect_date_format(samples)
+        parsed = [parse_number(s) for s in samples]
+        num_rate = sum(p is not None for p in parsed) / len(samples) if samples else 0.0
+        if dates["ambiguous"]:
+            sem = "date"; parse = {"kind": "date", "format": None, "candidates": dates["candidates"]}
+            evidence.append("text dates that read correctly as both dd/mm and mm/dd")
+            warnings.append({"code": "DATE_AMBIGUOUS", "message": f"'{name}': choose dd/mm/yyyy or mm/dd/yyyy."})
+        elif dates["format"]:
+            sem = "date"; parse = {"kind": "date", "format": dates["format"]}
+            evidence.append(f"{dates['parse_rate']:.0%} parse as {dates['format']}")
+        elif num_rate >= 0.95:
+            hits = [p for p in parsed if p]
+            pct = sum(p["percent"] for p in hits) / len(hits) >= 0.9
+            cur = any(p["currency"] for p in hits) or name_has(name, "currency")
+            sem = "percentage" if pct else ("currency" if cur else "quantity")
+            unit = "INR" if cur and not pct else None
+            parse = {"kind": "number", "parse_rate": num_rate}
+            evidence.append(f"{num_rate:.0%} of text values parse as numbers")
+            if any(p["needs_unit_confirmation"] for p in hits):
+                warnings.append({"code": "NUMBER_UNIT_UNCONFIRMED", "message": f"'{name}' mixes lakh/crore words with plain numbers; confirm the scale."})
+            if num_rate < 1:
+                warnings.append({"code": "PARSE_ERRORS", "message": f"'{name}': {1 - num_rate:.0%} of sampled values are not numbers."})
+        elif uniq >= 0.999 and non_null_rate >= 0.995:
+            sem = "identifier"; evidence.append("every value unique")
+        elif name_has(name, "identifier") and (uniq >= 0.98 or distinct > 50):
+            sem = "identifier"; evidence.append("id-like name with many distinct values")
+        elif col.get("avg_len", 0) > 30 and uniq > 0.5:
+            sem = "free_text"; evidence.append("long, varied text")
+        else:
+            sem = "category"; evidence.append(f"{distinct} distinct values")
+
+    roles = role_candidates(sem, name, non_null_rate, uniq, distinct, nn)
+    if name_has(name, "sensitive"):
+        roles.insert(0, {"role": "sensitive", "score": 0.7, "evidence": "name suggests personal data"})
+    top = roles[0]
+    needs_confirmation = top["score"] < 0.8 or (len(roles) > 1 and roles[1]["score"] >= top["score"] - 0.1) or bool(warnings)
+    return {
+        "semantic_type": sem,
+        "role": top["role"],
+        "role_confidence": top["score"],
+        "role_candidates": roles,
+        "additive": additivity(sem, name),
+        "unit": unit,
+        "parse": parse,
+        "evidence": evidence,
+        "warnings": warnings,
+        "needs_confirmation": needs_confirmation,
+    }
+
+
+def role_candidates(sem: str, name: str, non_null_rate: float, uniq: float, distinct: int, nn: int) -> list[dict]:
+    c: list[dict] = []
+    if sem == "identifier":
+        pk = non_null_rate >= 0.995 and uniq >= 0.999
+        c.append({"role": "primary_key" if pk else "foreign_key", "score": 0.95 if pk else 0.75,
+                  "evidence": "unique and complete" if pk else "repeats: may reference another table"})
+        if not pk:
+            c.append({"role": "dimension", "score": 0.6, "evidence": "could be a categorical code"})
+    elif sem in ("date", "datetime"):
+        c.append({"role": "timestamp", "score": 0.9, "evidence": "date values"})
+    elif sem in ("currency", "count", "quantity"):
+        c.append({"role": "measure", "score": 0.9 if sem != "quantity" else 0.75, "evidence": "numeric values that can be aggregated"})
+        if sem == "quantity" and distinct <= 20:
+            c.append({"role": "dimension", "score": 0.6, "evidence": "few distinct numeric values"})
+    elif sem == "percentage":
+        c.append({"role": "measure", "score": 0.8, "evidence": "rate: average with weights, never sum"})
+    elif sem in ("category", "boolean"):
+        score = 0.9 if distinct <= max(50, 0.05 * nn) else 0.7
+        c.append({"role": "dimension", "score": score, "evidence": f"{distinct} groups"})
+    elif sem == "free_text":
+        c.append({"role": "unknown", "score": 0.6, "evidence": "free text: not used for grouping"})
+    else:
+        c.append({"role": "unknown", "score": 0.3, "evidence": "no clear signal"})
+    return sorted(c, key=lambda r: -r["score"])
+
+
+def additivity(sem: str, name: str) -> str:
+    if sem in ("currency", "count", "quantity"):
+        return "semi_additive" if name_has(name, "semi_additive") else "additive"
+    if sem == "percentage":
+        return "non_additive"
+    return "never" if sem in ("identifier", "date", "datetime", "free_text") else "non_additive"
+
+
+def candidate_metrics(cols: list[dict]) -> list[dict]:
+    """Propose working metrics from roles (research 15-Phase/03). The user accepts or edits them."""
+    money = [c["name"] for c in cols if c["semantic_type"] == "currency" and c["role"] == "measure"]
+    ids = [c["name"] for c in cols if c["semantic_type"] == "identifier"]
+    out = []
+    gross = next((m for m in money if "gross" in m.lower()), None)
+    if gross:
+        less = [m for m in money if re.search(r"discount|return|refund", m.lower())]
+        out.append({"id": "net_sales", "name": "Net sales", "formula": f"sum({' − '.join([gross, *less])})",
+                    "columns": [gross, *less], "confidence": 0.85 if less else 0.6,
+                    "rationale": f"'{gross}' minus {', '.join(less) or 'nothing (no discount/return column found)'}"})
+    elif money:
+        out.append({"id": f"sum_{money[0]}", "name": f"Total {money[0]}", "formula": f"sum({money[0]})",
+                    "columns": [money[0]], "confidence": 0.6, "rationale": f"'{money[0]}' is the main money column"})
+    money_metric = out[0] if out else None
+    order_id = next((i for i in ids if re.search(r"invoice|order", i.lower())), ids[0] if ids else None)
+    if order_id:
+        out.append({"id": "order_count", "name": "Orders", "formula": f"count(distinct {order_id})",
+                    "columns": [order_id], "confidence": 0.75, "rationale": f"'{order_id}' identifies orders"})
+        if money_metric:
+            out.append({"id": "aov", "name": "Average order value", "formula": f"{money_metric['name']} / Orders",
+                        "columns": [*money_metric["columns"], order_id], "confidence": 0.6,
+                        "rationale": "only after you accept both parts"})
+    return out
+
+
+def candidate_questions(cols: list[dict], metrics: list[dict]) -> list[str]:
+    """Up to 3 questions the current engine can answer (S0 supports net sales by <dimension>)."""
+    if not any(m["id"] == "net_sales" for m in metrics):
+        return []
+    has_date = any(c["semantic_type"] in ("date", "datetime") and not c["needs_confirmation"] for c in cols)
+    dims = [c for c in cols if c["role"] == "dimension" and c["semantic_type"] == "category"]
+    dims.sort(key=lambda c: c["distinct"])
+    qs = [f"net sales by {d['name']}" + (" last quarter" if has_date else "") for d in dims[:3]]
+    return qs

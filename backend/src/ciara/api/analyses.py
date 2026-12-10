@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import AnalysisRun, Artifact, Claim, Dataset, LineageEvent, get_session
-from ..engine.analysis import AnalysisError, aggregate_metric, build_plan
+from ..engine.analysis import METRICS, AnalysisError, aggregate_metric, build_plan
 from ..engine.evidence import build_claim, derive, render_claim, validate_claim
 from ..engine.report import build_figure, chart_spec, check_chart_matches_table, render_html
 from ..tools.schemas import AggregateMetricArgs
@@ -54,7 +54,11 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     try:
         plan, assumptions = build_plan(req.question, ds.id, columns, as_of)
         args = AggregateMetricArgs.model_validate(plan.steps[0].args)
-        result = aggregate_metric(args, Path(ds.raw_uri), columns)
+        if args.period:
+            time_col = next(c for c in ds.profile_json["columns"] if c["name"] == METRICS[args.metric]["time_column"])
+            if any(w["code"] == "DATE_AMBIGUOUS" for w in time_col.get("warnings", [])):
+                raise AnalysisError("DATE_AMBIGUOUS", f"'{time_col['name']}' could be dd/mm or mm/dd; confirm the format before a period question.")
+        result = aggregate_metric(args, Path(ds.raw_uri), columns, settings.storage_dir / "derived")
     except AnalysisError as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
 

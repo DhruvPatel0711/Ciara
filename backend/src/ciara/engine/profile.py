@@ -1,60 +1,168 @@
-"""Deterministic profiler: one DuckDB SUMMARIZE per table, no LLM."""
+"""Deterministic profiler -> data card. No LLM. Raw files are never modified; transcoded copies live in derived/."""
 
+import codecs
+import csv
 from pathlib import Path
 
 import duckdb
 import pandas as pd
 
+from .semantics import candidate_metrics, candidate_questions, classify
+
 PREVIEW_ROWS = 5
+SAMPLE_ROWS = 1000
+SNIFF_BYTES = 1 << 20
 
 
-def load(con: duckdb.DuckDBPyConnection, path: Path, kind: str) -> None:
-    p = str(path)
+def detect_encoding(path: Path) -> str:
+    head = path.open("rb").read(SNIFF_BYTES)
+    if head.startswith(codecs.BOM_UTF8):
+        return "utf-8-sig"
+    if head.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        return "utf-16"
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(head, final=False)  # tolerate a split char at the cut
+        return "utf-8"
+    except UnicodeDecodeError:
+        return "cp1252"  # shortcut: Windows-1252 fallback; add chardet-style detection if other code pages show up
+
+
+def readable_csv(path: Path, derived_dir: Path) -> tuple[Path, str]:
+    enc = detect_encoding(path)
+    if enc == "utf-8":
+        return path, enc
+    out = derived_dir / f"{path.stem}.utf8.csv"
+    if not out.exists():
+        derived_dir.mkdir(parents=True, exist_ok=True)
+        with path.open("r", encoding=enc, newline="") as src, out.open("w", encoding="utf-8", newline="") as dst:
+            while chunk := src.read(1 << 20):
+                dst.write(chunk)
+    return out, enc
+
+
+def sql_lit(v: str) -> str:
+    return "'" + v.replace("'", "''") + "'"
+
+
+def sql_str(p: Path) -> str:
+    return sql_lit(str(p))  # server-generated path, quoted as a literal
+
+
+def malformed_rows(path: Path, delim: str) -> list[dict]:
+    """DuckDB (2.0.1) skips bad rows with ignore_errors but does not report them, so count them here."""
+    bad = []
+    with path.open(encoding="utf-8", newline="") as f:
+        rows = csv.reader(f, delimiter=delim)
+        width = len(next(rows, []))
+        for line, row in enumerate(rows, start=2):
+            if row and len(row) != width:
+                bad.append({"line": line, "error": "wrong number of fields", "detail": f"{len(row)} of {width}"})
+    return bad
+
+
+def sniff_delimiter(path: Path) -> str:
+    head = path.open(encoding="utf-8", newline="").read(64 * 1024)
+    try:
+        return csv.Sniffer().sniff(head, delimiters=",;\t|").delimiter
+    except csv.Error:
+        return ","
+
+
+def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_dir: Path, check_rows: bool = True) -> dict:
+    """Create view t over the file and return how it was read."""
     if kind == "csv":
-        con.read_csv(p, sample_size=20480).create_view("t")
-    elif kind == "parquet":
-        con.read_parquet(p).create_view("t")
+        read_path, enc = readable_csv(path, derived_dir)
+        delim = sniff_delimiter(read_path)
+        opts = f"delim = {sql_lit(delim)}, header = true, sample_size = 20480, ignore_errors = true"
+        con.execute(f"CREATE VIEW t AS SELECT * FROM read_csv({sql_str(read_path)}, {opts})")
+        # Raw text view: lets us re-check values DuckDB auto-typed (e.g. dates it parsed with a guessed format).
+        con.execute(f"CREATE VIEW t_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, all_varchar = true, ignore_errors = true)")
+        bad = malformed_rows(read_path, delim) if check_rows else []
+        return {"read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim,
+                "rejected_rows": len(bad), "rejected_examples": bad[:5]}
+    if kind == "parquet":
+        con.read_parquet(str(path)).create_view("t")
     elif kind == "json":
-        con.read_json(p).create_view("t")
+        con.read_json(str(path)).create_view("t")
     else:
-        # shortcut: first sheet only, loaded into memory; multi-table sheet discovery comes in P1 ingestion work.
-        df = pd.read_excel(p, sheet_name=0, engine="openpyxl")
-        con.register("t", df)
+        # shortcut: first sheet only, loaded into memory; replaced by table-region discovery (P1 xlsx step).
+        con.register("t", pd.read_excel(path, sheet_name=0, engine="openpyxl"))
+    return {"read_path": str(path), "encoding": None, "transcoded": False}
 
 
-def profile_file(path: Path, kind: str) -> dict:
+def qi(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def column_stats(con: duckdb.DuckDBPyConnection, name: str, ptype: str, has_raw: bool = False) -> dict:
+    q = qi(name)
+    numeric = any(t in ptype.upper() for t in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC"))
+    extra = (f", min({q})::DOUBLE, max({q})::DOUBLE, coalesce(bool_and({q} = floor({q})), true), coalesce(bool_and({q} >= 0), true)"
+             if numeric else f", avg(length({q}::VARCHAR))")
+    row = con.execute(f"SELECT count(*), count({q}), count(DISTINCT {q}){extra} FROM t").fetchone()
+    stats = {"name": name, "physical_type": ptype, "n": row[0], "non_null": row[1], "distinct": row[2]}
+    if numeric:
+        stats.update(min=row[3] or 0.0, max=row[4] or 0.0, integer=bool(row[5]), nonneg=bool(row[6]))
+    else:
+        stats["avg_len"] = float(row[3] or 0)
+    stats["samples"] = sample(con, "t", q)
+    if has_raw and ("DATE" in ptype.upper() or "TIMESTAMP" in ptype.upper()):
+        stats["raw_samples"] = sample(con, "t_raw", q)  # the text DuckDB saw before it picked a date format
+    return stats
+
+
+def sample(con: duckdb.DuckDBPyConnection, view: str, q: str) -> list[str]:
+    return [r[0] for r in con.execute(
+        f"SELECT {q}::VARCHAR FROM {view} WHERE {q} IS NOT NULL USING SAMPLE reservoir({SAMPLE_ROWS} ROWS) REPEATABLE (42)").fetchall()]
+
+
+def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict:
+    derived_dir = derived_dir or path.parent.parent / "derived"
     con = duckdb.connect()
     try:
-        load(con, path, kind)
+        reader = open_table(con, path, kind, derived_dir)
         rows = con.execute("SELECT count(*) FROM t").fetchone()[0]
         summary = con.execute("SUMMARIZE t").df()
+        columns = []
+        for r in summary.itertuples():
+            stats = column_stats(con, r.column_name, r.column_type, has_raw=kind == "csv")
+            card = classify(stats)
+            top = None
+            if card["semantic_type"] in ("category", "boolean"):
+                top = [{"value": v, "count": c} for v, c in con.execute(
+                    f"SELECT {qi(r.column_name)}::VARCHAR, count(*) c FROM t GROUP BY 1 ORDER BY c DESC LIMIT 20").fetchall()]
+            columns.append({
+                "name": r.column_name, "physical_type": r.column_type,
+                "null_pct": float(r.null_percentage), "distinct": stats["distinct"],
+                "min": tidy(r.min), "max": tidy(r.max), "mean": tidy(r.avg), "q50": tidy(r.q50),
+                "top_values": top, **{k: v for k, v in card.items()},
+            })
         cur = con.execute(f"SELECT * FROM t LIMIT {PREVIEW_ROWS}")
         names = [d[0] for d in cur.description]
         preview = [{n: None if v is None else str(v) for n, v in zip(names, row)} for row in cur.fetchall()]
     finally:
         con.close()
-    columns = [
-        {
-            "name": r.column_name,
-            "physical_type": r.column_type,
-            "null_pct": float(r.null_percentage),
-            "approx_distinct": int(r.approx_unique),
-            "min": none_if_nan(r.min),
-            "max": none_if_nan(r.max),
-            "mean": none_if_nan(r.avg),
-            "q50": none_if_nan(r.q50),
-        }
-        for r in summary.itertuples()
-    ]
+
+    warnings = [w for c in columns for w in c["warnings"]]
+    if reader.get("rejected_rows"):
+        warnings.insert(0, {"code": "ROWS_REJECTED", "message": f"{reader['rejected_rows']} row(s) could not be read and were left out.",
+                            "examples": reader["rejected_examples"]})
+    if reader.get("transcoded"):
+        warnings.insert(0, {"code": "ENCODING_CONVERTED", "message": f"File was {reader['encoding']}; read through a UTF-8 copy. The original is unchanged."})
+    metrics = candidate_metrics(columns)
     return {
         "row_count": int(rows),
+        "reader": reader,
         "columns": columns,
-        # shortcut: preview is unmasked; PII masking arrives with the Presidio step.
+        "warnings": warnings,
+        "candidate_metrics": metrics,
+        "candidate_questions": candidate_questions(columns, metrics),
+        # shortcut: preview is unmasked; PII masking arrives with the Presidio step (P5).
         "preview": preview,
     }
 
 
-def none_if_nan(v):
+def tidy(v):
     if v is None or (isinstance(v, float) and v != v):
         return None
     try:
