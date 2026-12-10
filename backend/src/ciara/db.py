@@ -1,0 +1,174 @@
+from datetime import UTC, datetime
+
+from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+
+from .config import settings
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Dataset(Base):
+    __tablename__ = "datasets"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    source_type: Mapped[str] = mapped_column(String(16))
+    row_count: Mapped[int | None] = mapped_column(BigInteger)
+    profile_json: Mapped[dict | None] = mapped_column(JSON)
+    sensitivity: Mapped[str] = mapped_column(String(24), default="unknown")
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Table(Base):
+    __tablename__ = "tables"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("datasets.id"))
+    name: Mapped[str] = mapped_column(String(255))
+    grain: Mapped[str | None] = mapped_column(Text)
+    row_count: Mapped[int | None] = mapped_column(BigInteger)
+    schema_json: Mapped[dict | None] = mapped_column(JSON)
+
+
+class Column(Base):
+    __tablename__ = "columns"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    table_id: Mapped[str] = mapped_column(ForeignKey("tables.id"))
+    name: Mapped[str] = mapped_column(String(255))
+    physical_type: Mapped[str] = mapped_column(String(64))
+    semantic_type: Mapped[str] = mapped_column(String(24), default="unknown")
+    role: Mapped[str] = mapped_column(String(24), default="unknown")
+    nullable: Mapped[bool] = mapped_column(Boolean, default=True)
+    profile_json: Mapped[dict | None] = mapped_column(JSON)
+    pii_tags: Mapped[list | None] = mapped_column(JSON)
+
+
+class Transform(Base):
+    __tablename__ = "transforms"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    input_table_id: Mapped[str] = mapped_column(String(36))
+    operation: Mapped[str] = mapped_column(String(48))
+    args_json: Mapped[dict] = mapped_column(JSON)
+    output_table_id: Mapped[str | None] = mapped_column(String(36))
+    approved_by: Mapped[str | None] = mapped_column(String(64))
+    code_hash: Mapped[str | None] = mapped_column(String(80))
+
+
+class AnalysisRun(Base):
+    __tablename__ = "analysis_runs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    plan_json: Mapped[dict | None] = mapped_column(JSON)
+    model_id: Mapped[str | None] = mapped_column(String(128))
+    seed: Mapped[int | None] = mapped_column(Integer)
+    temperature: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(24), default="queued")
+    started_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Artifact(Base):
+    __tablename__ = "artifacts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    run_id: Mapped[str | None] = mapped_column(String(36))
+    kind: Mapped[str] = mapped_column(String(32))
+    uri: Mapped[str] = mapped_column(Text)
+    sha256: Mapped[str] = mapped_column(String(64))
+    metadata_json: Mapped[dict | None] = mapped_column(JSON)
+
+
+class Claim(Base):
+    __tablename__ = "claims"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(36))
+    text_template: Mapped[str] = mapped_column(Text)
+    evidence_json: Mapped[dict] = mapped_column(JSON)
+    validation_status: Mapped[str] = mapped_column(String(24), default="pending")
+
+
+class MetricContract(Base):
+    __tablename__ = "metric_contracts"
+    __table_args__ = (UniqueConstraint("name", "version"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(128))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="working")
+    formula_ast: Mapped[dict] = mapped_column(JSON)
+    source_columns: Mapped[list] = mapped_column(JSON)
+    filters: Mapped[list | None] = mapped_column(JSON)
+    grain: Mapped[str | None] = mapped_column(Text)
+    unit: Mapped[str | None] = mapped_column(String(32))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    time_column: Mapped[str | None] = mapped_column(String(255))
+    additivity: Mapped[str | None] = mapped_column(String(16))
+    owner: Mapped[str] = mapped_column(String(64), default="local_user")
+    change_note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class Relationship(Base):
+    __tablename__ = "relationships"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    left_table_id: Mapped[str] = mapped_column(String(36))
+    right_table_id: Mapped[str] = mapped_column(String(36))
+    keys: Mapped[list] = mapped_column(JSON)
+    cardinality: Mapped[str] = mapped_column(String(16))
+    join_type: Mapped[str] = mapped_column(String(8), default="left")
+    confidence: Mapped[float] = mapped_column(Float)
+    stats_json: Mapped[dict | None] = mapped_column(JSON)  # pre/post rows, unmatched counts
+    approved: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ConversationState(Base):
+    __tablename__ = "conversation_state"
+    analysis_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    state: Mapped[dict] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
+
+
+class ConsentLog(Base):
+    __tablename__ = "consent_log"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    run_id: Mapped[str | None] = mapped_column(String(36))
+    provider: Mapped[str] = mapped_column(String(32))
+    model: Mapped[str] = mapped_column(String(128))
+    data_class: Mapped[str] = mapped_column(String(24))
+    fields_sent: Mapped[list] = mapped_column(JSON)
+    purpose: Mapped[str] = mapped_column(Text)
+    user_decision: Mapped[str] = mapped_column(String(16))
+    at: Mapped[datetime] = mapped_column(default=now)
+
+
+class LineageEvent(Base):
+    """Append-only. shortcut: enforced in app code only; REVOKE UPDATE/DELETE on Postgres when migrations land."""
+
+    __tablename__ = "lineage_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str | None] = mapped_column(String(36))
+    kind: Mapped[str] = mapped_column(String(32))
+    tool: Mapped[str | None] = mapped_column(String(48))
+    args_hash: Mapped[str | None] = mapped_column(String(64))
+    input_hashes: Mapped[list | None] = mapped_column(JSON)
+    output_hash: Mapped[str | None] = mapped_column(String(64))
+    policy_outcome: Mapped[str | None] = mapped_column(String(32))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+    at: Mapped[datetime] = mapped_column(default=now)
+
+
+engine = create_engine(settings.database_url, pool_pre_ping=True)
+SessionLocal = sessionmaker(engine, expire_on_commit=False)
+
+
+def init_db() -> None:
+    # shortcut: create_all instead of migrations; switch to Alembic before the schema changes with real data.
+    Base.metadata.create_all(engine)
+
+
+def get_session():
+    with SessionLocal() as s:
+        yield s

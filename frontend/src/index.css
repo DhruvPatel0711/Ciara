@@ -1,0 +1,50 @@
+:root {
+  --bg: #fbf8f3;
+  --panel: #ffffff;
+  --ink: #2b2620;
+  --muted: #7a7064;
+  --line: #ece4d8;
+  --accent: #d4a24c;
+  --bad: #b4483c;
+  --ok: #4c8a5a;
+  font-family: 'Inter', system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; }
+
+.app {
+  display: grid;
+  grid-template-columns: 260px 1fr 280px;
+  grid-template-rows: 56px 1fr;
+  grid-template-areas: 'head head head' 'left centre right';
+  height: 100vh;
+}
+header { grid-area: head; display: flex; align-items: center; justify-content: space-between; padding: 0 20px; border-bottom: 1px solid var(--line); background: var(--panel); }
+h1 { font-size: 20px; margin: 0; letter-spacing: 0.02em; }
+.status { font-size: 13px; }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--bad); }
+
+.left, .right { padding: 16px; background: var(--panel); overflow: auto; }
+.left { grid-area: left; border-right: 1px solid var(--line); }
+.right { grid-area: right; border-left: 1px solid var(--line); }
+.centre { grid-area: centre; padding: 24px; overflow: auto; }
+
+.upload { display: block; padding: 12px; border: 1px dashed var(--accent); border-radius: 8px; text-align: center; cursor: pointer; margin-bottom: 16px; }
+.upload input { display: block; margin-top: 8px; width: 100%; }
+.left ul { list-style: none; padding: 0; margin: 0; }
+.left li button { width: 100%; text-align: left; padding: 8px 10px; border: 0; border-radius: 6px; background: none; cursor: pointer; }
+.left li button.active, .left li button:hover { background: #f6eedf; }
+.left small { display: block; color: var(--muted); }
+
+h2 { font-size: 18px; margin: 0 0 16px; }
+.chart { height: 280px; margin-bottom: 24px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+table { width: 100%; border-collapse: collapse; background: var(--panel); font-size: 14px; }
+caption { text-align: left; font-weight: 600; padding: 8px 0; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+.error { color: var(--bad); }
+.empty, .muted { color: var(--muted); }
