@@ -1,0 +1,132 @@
+import type { Analysis, CompareRun, Planner, Run, SqlRun } from './api'
+import { Chart } from './Chart'
+
+const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
+const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
+const METHOD: Record<string, string> = {
+  welch_t: 'Welch t-test', mann_whitney: 'Mann–Whitney U', welch_anova: 'Welch ANOVA', kruskal_wallis: 'Kruskal–Wallis',
+  chi_square: 'Chi-square', correlation: 'Correlation (Pearson + Spearman)', student_t: 'Student t-test', one_way_anova: 'one-way ANOVA', ols: 'regression',
+}
+const p = (x: number) => (x < 0.001 ? '< 0.001' : x.toFixed(3))
+
+function PlannerBadge({ planner }: { planner: Planner }) {
+  if (!planner) return null
+  const e = planner.envelope
+  return (
+    <p className="planner" title={`Columns sent: ${e.sent.columns.join(', ')}`}>
+      Planned by AI ({e.provider} · {e.model}) · sent column names and statistics only, no cell values
+    </p>
+  )
+}
+
+function Warnings({ items }: { items: { code: string; message: string }[] }) {
+  if (!items.length) return null
+  return <ul className="warnings">{items.map((w) => <li key={w.code + w.message}><code>{w.code}</code> {w.message}</li>)}</ul>
+}
+
+function AggregateView({ run }: { run: Analysis }) {
+  const metricId = run.result.metadata.metric_id
+  const group = run.result.columns[0]
+  return (
+    <>
+      <p className="answer">{run.sentence}</p>
+      <table>
+        <caption>{run.chart.spec.title}</caption>
+        <thead><tr><th>{group}</th><th className="n">{run.result.metadata.metric} (₹)</th><th className="n">Rows</th></tr></thead>
+        <tbody>
+          {run.result.rows.map((r) => (
+            <tr key={String(r[group])}>
+              <td>{r[group]}</td><td className="n">{inr.format(Number(r[metricId]))}</td><td className="n">{Number(r.row_count).toLocaleString('en-IN')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />
+      <ul className="checks">
+        {Object.entries(run.checks).map(([k, ok]) => <li key={k} className={ok ? 'ok' : 'bad'}>{ok ? '✓' : '✗'} {k}</li>)}
+      </ul>
+      <ul className="muted">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
+      {run.report_url ? (
+        <a className="report" href={run.report_url} target="_blank" rel="noreferrer">Open HTML report</a>
+      ) : (
+        <p className="error">Report blocked: {run.errors.map((e) => e.code).join(', ')}</p>
+      )}
+    </>
+  )
+}
+
+function CompareView({ run }: { run: CompareRun }) {
+  const r = run.result
+  const e = r.effect
+  const groupKey = r.describe?.[0] ? Object.keys(r.describe[0]).find((k) => !['n', 'mean', 'sd', 'median', 'q1', 'q3'].includes(k)) : undefined
+  return (
+    <>
+      <p className="answer">{run.sentence}</p>
+      {run.chart && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
+      <details className="stats-detail" open>
+        <summary>How this was tested</summary>
+        <p>
+          Method: <b>{METHOD[run.method] ?? run.method}</b>
+          {run.rejected.map((x) => <span key={x.method} className="muted"> · not {METHOD[x.method] ?? x.method}: {x.why}</span>)}
+        </p>
+        <table>
+          <tbody>
+            <tr><th>Rows used</th><td className="n">{r.n.toLocaleString('en-IN')}{r.n_dropped_missing_or_suppressed ? ` (${r.n_dropped_missing_or_suppressed.toLocaleString('en-IN')} left out)` : ''}{r.sampled ? ' · sampled' : ''}</td></tr>
+            <tr><th>Effect ({e.kind.replace('_', ' ')})</th><td className="n">{e.value === null ? '—' : num.format(e.value)}{e.ci_low !== undefined && ` (95% CI ${num.format(e.ci_low)} to ${num.format(e.ci_high!)})`}</td></tr>
+            {e.standardized && <tr><th>{e.standardized.name.replace('_', ' ')}</th><td className="n">{e.standardized.value === null ? '—' : e.standardized.value.toFixed(2)}</td></tr>}
+            <tr><th>{r.test.name}</th><td className="n">p {p(r.test.p)}</td></tr>
+          </tbody>
+        </table>
+        {r.describe && groupKey && (
+          <table>
+            <caption>By group</caption>
+            <thead><tr><th>{groupKey}</th><th className="n">n</th><th className="n">Median</th><th className="n">Mean</th><th className="n">Q1–Q3</th></tr></thead>
+            <tbody>
+              {r.describe.map((d) => (
+                <tr key={String(d[groupKey])}>
+                  <td>{d[groupKey]}</td><td className="n">{Number(d.n).toLocaleString('en-IN')}</td><td className="n">{num.format(Number(d.median))}</td>
+                  <td className="n">{num.format(Number(d.mean))}</td><td className="n">{num.format(Number(d.q1))}–{num.format(Number(d.q3))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {r.posthoc && r.posthoc.length > 0 && (
+          <table>
+            <caption>Pairwise comparisons (Holm-adjusted)</caption>
+            <tbody>{r.posthoc.map((x) => <tr key={x.a + x.b}><td>{x.a} vs {x.b}</td><td className="n">p {p(x.p)} → adjusted {p(x.p_adjusted)}</td></tr>)}</tbody>
+          </table>
+        )}
+      </details>
+      <Warnings items={[...run.warnings, ...run.errors]} />
+    </>
+  )
+}
+
+function SqlView({ run }: { run: SqlRun }) {
+  const r = run.result
+  return (
+    <>
+      <Warnings items={run.warnings} />
+      <table>
+        <thead><tr>{r.columns.map((c) => <th key={c}>{c}</th>)}</tr></thead>
+        <tbody>
+          {r.rows.map((row, i) => (
+            <tr key={i}>{r.columns.map((c) => <td key={c} className={typeof row[c] === 'number' ? 'n' : ''}>{typeof row[c] === 'number' ? num.format(row[c] as number) : (row[c] ?? '—')}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      {r.truncated && <p className="muted">Showing the first {r.rows.length.toLocaleString('en-IN')} rows.</p>}
+      <details><summary>SQL</summary><pre className="sql">{r.sql}</pre></details>
+    </>
+  )
+}
+
+export function Result({ run }: { run: Run }) {
+  return (
+    <div className="result">
+      <PlannerBadge planner={run.planner} />
+      {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} /> : <AggregateView run={run} />}
+    </div>
+  )
+}

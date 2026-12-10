@@ -45,7 +45,37 @@ export type Profile = {
   workbook?: { tables: WorkbookTable[]; selected: string }
 }
 export type DatasetSummary = { id: string; filename: string; row_count: number }
+export type Planner = { action: string; rules_said: string; envelope: { provider: string; model: string; latency_s?: number; sent: { columns: string[]; cell_values: boolean } } } | null
+export type Effect = { kind: string; value: number | null; ci_low?: number; ci_high?: number; ci_method?: string; standardized?: { name: string; value: number | null } }
+export type CompareRun = {
+  kind: 'compare'
+  run_id: string
+  method: string
+  rejected: { method: string; why: string }[]
+  result: {
+    n: number; n_dropped_missing_or_suppressed: number; sampled: boolean
+    test: { name: string; p: number; statistic?: number }
+    effect: Effect
+    describe?: Record<string, string | number>[]
+    posthoc?: { a: string; b: string; p: number; p_adjusted: number }[]
+  }
+  sentence: string
+  chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } } | null
+  warnings: Guard[]
+  errors: Guard[]
+  planner: Planner
+}
+export type SqlRun = {
+  kind: 'sql'
+  run_id: string
+  result: { sql: string; columns: string[]; rows: Record<string, string | number | null>[]; truncated: boolean }
+  warnings: Guard[]
+  planner: Planner
+}
+export type Run = Analysis | CompareRun | SqlRun
 export type Analysis = {
+  kind: 'aggregate'
+  planner: Planner
   run_id: string
   assumptions: string[]
   result: { columns: string[]; rows: Record<string, string | number>[]; metadata: { metric: string; metric_id: string } }
@@ -90,7 +120,7 @@ export const api = {
   health: () => call<Health>('/api/health'),
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
-  analyze: (dataset_id: string, question: string) => call<Analysis>('/api/analyses', json({ dataset_id, question })),
+  analyze: (dataset_id: string, question: string) => call<Run>('/api/analyses', json({ dataset_id, question })),
   previewTransform: (id: string, fix: Fix) => call<TransformPreview>(`/api/datasets/${id}/transforms/preview`, json(fix)),
   applyTransform: (id: string, fix: Fix, overrides: string[]) =>
     call<{ transform: TransformStep; profile: Profile }>(`/api/datasets/${id}/transforms`, json({ ...fix, overrides })),

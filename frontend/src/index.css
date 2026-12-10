@@ -113,3 +113,10 @@ th { color: var(--muted); font-weight: 500; }
 .tag { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: #f1ebe1; font-size: 12px; }
 .tag.ok { background: #e3efe5; color: var(--ok); }
 tr.bad td { color: var(--bad); font-weight: 600; }
+
+.planner { font-size: 12px; color: var(--muted); border-left: 3px solid var(--accent); padding-left: 8px; }
+.stats-detail { margin: 12px 0; font-size: 14px; }
+.stats-detail summary, .result details summary { cursor: pointer; font-weight: 600; }
+.stats-detail table { margin: 8px 0; }
+pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radius: 6px; font-size: 12px; }
+.hint { display: block; margin-bottom: 6px; font-weight: 400; }
