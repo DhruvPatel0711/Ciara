@@ -11,3 +11,8 @@ progress.md
 gap_research.md
 Industry-Research/
 Industry-Research-15-Phase/
+
+# only synthetic sample data is committed
+data/*
+!data/sample/
+docs/
