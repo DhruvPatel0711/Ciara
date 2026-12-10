@@ -22,9 +22,19 @@ def indian_group(n: int) -> str:
 
 def fmt(value, style: str) -> str:
     if style == "inr":
-        return "₹" + indian_group(round(value))
+        return ("-₹" if value < 0 else "₹") + indian_group(abs(round(value)))
     if style == "pct":
         return f"{value * 100:.1f}%"
+    if style == "pct0":
+        return f"{value * 100:.0f}%"
+    if style == "num":
+        whole = indian_group(int(abs(value)))
+        frac = f"{abs(value):.2f}".split(".")[1]
+        return ("-" if value < 0 else "") + (whole if float(value).is_integer() else f"{whole}.{frac}")
+    if style == "r":
+        return f"{value:.2f}"
+    if style == "p":
+        return "< 0.001" if value < 0.001 else f"= {value:.3f}"
     return str(value)
 
 
@@ -99,10 +109,71 @@ def validate_claim(text: str, spans: list[dict], claim: dict, evidence: dict) ->
         if text[s["start"] : s["end"]] != fmt(s["value"], b["format"]):
             errors.append({"code": "CLAIM_EVIDENCE_MISMATCH", "message": f"Token {s['token']} does not match its value"})
     for a in claim.get("assertions", []):
-        if a["op"] == "max":
+        if a["op"] in ("gt", "lt"):
+            v = resolve(a["a"], evidence)
+            ok = v > a["b"] if a["op"] == "gt" else v < a["b"]
+            if not ok:
+                errors.append({"code": "CLAIM_UNSUPPORTED_COMPARATIVE", "message": f"{a['a']} is not {a['op']} {a['b']}"})
+        elif a["op"] in ("excludes_zero", "includes_zero"):
+            lo, hi = resolve(a["lo"], evidence), resolve(a["hi"], evidence)
+            if (lo > 0 or hi < 0) != (a["op"] == "excludes_zero"):
+                errors.append({"code": "CLAIM_UNSUPPORTED_COMPARATIVE", "message": f"confidence range does not support '{a['op']}'"})
+        elif a["op"] == "max":
             rows = resolve(a["over"], evidence)
             group_key = evidence["columns"][0]
             best = max(rows, key=lambda r: r[a["value_key"]])[group_key]
             if best != resolve(a["group_pointer"], evidence):
                 errors.append({"code": "CLAIM_UNSUPPORTED_COMPARATIVE", "message": "'led' is not supported by the table"})
     return errors
+
+
+def stats_claim(res: dict, outcome: str, group: str, unit: str | None) -> tuple[dict, dict]:
+    """Plain-language sentence for a stats result. Returns (claim, derived); every number is a bound token and
+    every comparative word ('higher', 'clear', 'together') is backed by an assertion the validator re-checks."""
+    money = "inr" if unit == "INR" else "num"
+    b = lambda token, style: {"token": token, "pointer": f"/derived/{token}", "format": style}  # noqa: E731
+    d: dict = {"outcome": outcome.replace("_", " "), "group": group.replace("_", " "), "conf": 0.95, "p": res["test"]["p"],
+               "test": res["test"]["name"]}
+    m, e = res["method"], res.get("effect", {})
+    if m in ("welch_t", "mann_whitney"):
+        d.update(a=res["groups"][0], b=res["groups"][1], diff=e["value"], lo=e["ci_low"], hi=e["ci_high"],
+                 stat="average" if m == "welch_t" else "median")
+        common = [b("stat", "text"), b("outcome", "text"), b("a", "text"), b("b", "text"), b("diff", money), b("conf", "pct0"),
+                  b("lo", money), b("hi", money), b("p", "p"), b("test", "text")]
+        if e["ci_low"] > 0 or e["ci_high"] < 0:
+            t = "The {{stat}} {{outcome}} for {{a}} is {{diff}} higher than for {{b}} ({{conf}} range {{lo}} to {{hi}}; {{test}}, p {{p}}). This shows an association, not a cause."
+            asserts = [{"op": "gt", "a": "/derived/diff", "b": 0}, {"op": "excludes_zero", "lo": "/derived/lo", "hi": "/derived/hi"}]
+        else:
+            t = "The {{stat}} {{outcome}} for {{a}} and {{b}} differs by {{diff}}, but the {{conf}} range ({{lo}} to {{hi}}) includes zero: no clear difference ({{test}}, p {{p}})."
+            asserts = [{"op": "includes_zero", "lo": "/derived/lo", "hi": "/derived/hi"}]
+        return {"text_template": t, "bindings": common, "assertions": asserts, "allowed_interpretation": "association"}, d
+    if m in ("welch_anova", "kruskal_wallis"):
+        top = max(res["describe"], key=lambda r: r["median"])
+        d.update(top=str(top[group]) if group in top else str(list(top.values())[0]), top_median=top["median"],
+                 k=len(res["posthoc"]), n_sig=sum(p["p_adjusted"] < 0.05 for p in res["posthoc"]))
+        clear = res["test"]["p"] < 0.05
+        d["verdict"] = "a clear difference" if clear else "no clear difference"
+        t = ("{{top}} has the highest median {{outcome}} ({{top_median}}). Across {{group}} groups there is {{verdict}} "
+             "({{test}}, p {{p}}); {{n_sig}} of {{k}} pairwise comparisons hold after Holm correction. This shows an association, not a cause.")
+        binds = [b("top", "text"), b("outcome", "text"), b("top_median", money), b("group", "text"), b("verdict", "text"),
+                 b("test", "text"), b("p", "p"), b("n_sig", "num"), b("k", "num")]
+        asserts = [{"op": "lt" if clear else "gt", "a": "/derived/p", "b": 0.05}]
+        return {"text_template": t, "bindings": binds, "assertions": asserts, "allowed_interpretation": "association"}, d
+    if m == "chi_square":
+        clear = res["test"]["p"] < 0.05
+        d.update(v=e.get("value") or 0.0, verdict="are associated" if clear else "show no clear association")
+        t = "{{group}} and {{outcome}} {{verdict}} (Cramér's V {{v}}; {{test}}, p {{p}})."
+        binds = [b("group", "text"), b("outcome", "text"), b("verdict", "text"), b("v", "r"), b("test", "text"), b("p", "p")]
+        return {"text_template": t, "bindings": binds, "assertions": [{"op": "lt" if clear else "gt", "a": "/derived/p", "b": 0.05}],
+                "allowed_interpretation": "association"}, d
+    sp = e["spearman"]
+    d.update(rho=sp["value"], lo=sp["ci_low"], hi=sp["ci_high"])
+    if sp["ci_low"] > 0:
+        d["verdict"], op = "tend to rise together", {"op": "gt", "a": "/derived/lo", "b": 0}
+    elif sp["ci_high"] < 0:
+        d["verdict"], op = "tend to move in opposite directions", {"op": "lt", "a": "/derived/hi", "b": 0}
+    else:
+        d["verdict"], op = "show no clear link", {"op": "includes_zero", "lo": "/derived/lo", "hi": "/derived/hi"}
+    t = "{{group}} and {{outcome}} {{verdict}} (Spearman {{rho}}, {{conf}} range {{lo}} to {{hi}}). This shows an association, not a cause."
+    binds = [b("group", "text"), b("outcome", "text"), b("verdict", "text"), b("rho", "r"), b("conf", "pct0"), b("lo", "r"), b("hi", "r")]
+    return {"text_template": t, "bindings": binds, "assertions": [op], "allowed_interpretation": "association"}, d

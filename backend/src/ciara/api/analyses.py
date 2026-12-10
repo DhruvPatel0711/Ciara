@@ -11,10 +11,13 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import AnalysisRun, Artifact, Claim, Dataset, LineageEvent, get_session
-from ..engine.analysis import AnalysisError, aggregate_metric, build_plan
+import duckdb
+
+from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, metric_contract, sql_expr
 from ..engine.profile import open_table
-from ..engine.evidence import build_claim, derive, render_claim, validate_claim
-from ..engine.report import build_figure, chart_spec, check_chart_matches_table, render_html
+from ..engine.evidence import build_claim, derive, render_claim, stats_claim, validate_claim
+from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table, render_html
+from ..engine.stats import StatsError, run as stats_run
 from ..tools.schemas import AggregateMetricArgs
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -110,3 +113,78 @@ def get_report(run_id: str):
     if not path.exists():
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Report not found"})
     return FileResponse(path, media_type="text/html")
+
+
+class CompareRequest(BaseModel):
+    dataset_id: str
+    outcome: str  # a column, or a working metric id (e.g. net_sales) evaluated per row
+    group: str
+
+
+NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC", "HUGEINT")
+MAX_ROWS = 1_000_000
+
+
+@router.post("/compare")
+def compare(req: CompareRequest, db: Session = Depends(get_session)):
+    """Compare an outcome across a grouping column (or two numeric columns). The engine routes the method."""
+    ds = db.get(Dataset, req.dataset_id)
+    if not ds:
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "Dataset not found"})
+    card = ds.profile_json
+    cols = {c["name"]: c for c in card["columns"]}
+    try:
+        outcome_sql, unit, outcome_kind = outcome_expr(req.outcome, card, cols)
+        if req.group not in cols:
+            raise AnalysisError("COLUMN_NOT_FOUND", f"No column {req.group}")
+        g = cols[req.group]
+        group_kind = "numeric" if any(t in g["physical_type"].upper() for t in NUMERIC) and g["semantic_type"] not in ("identifier", "category", "boolean") else "category"
+        if group_kind == "category" and g["semantic_type"] == "identifier":
+            raise AnalysisError("GROUP_IS_ID", f"'{req.group}' is an ID; group by a category instead.")
+        reader = card["reader"]
+        con = duckdb.connect()
+        try:
+            open_table(con, Path(reader["read_path"]), reader["kind"], settings.storage_dir / "derived", check_rows=False)
+            n = con.execute("SELECT count(*) FROM t").fetchone()[0]
+            sample = f" USING SAMPLE reservoir({MAX_ROWS} ROWS) REPEATABLE (42)" if n > MAX_ROWS else ""
+            gsql = f'"{req.group}"' if group_kind == "numeric" else f'"{req.group}"::VARCHAR'
+            df = con.execute(f"SELECT {outcome_sql} AS y, {gsql} AS g FROM t{sample}").df()
+        finally:
+            con.close()
+        res = stats_run(df, "y", "g", {"y": outcome_kind, "g": group_kind})
+    except AnalysisError as e:
+        raise HTTPException(422, {"code": e.code, "message": e.message})
+    except StatsError as e:
+        raise HTTPException(422, {"code": e.code, "message": e.message})
+    res["sampled"] = bool(sample)
+    for r in res.get("describe", []):
+        r[req.group] = r.pop("g")
+    claim, derived = stats_claim(res, req.outcome, req.group, unit)
+    evidence = {"stats": res, "derived": derived}
+    sentence, spans = render_claim(claim, evidence)
+    errors = validate_claim(sentence, spans, claim, evidence)
+    chart = None
+    if "describe" in res:
+        spec, fig = box_figure(res, req.group, req.outcome, unit)
+        errors += check_box_matches_table(fig, res, req.group)
+        chart = {"spec": spec, "figure": fig}
+    run_id = str(uuid.uuid4())
+    db.add(AnalysisRun(id=run_id, question=f"compare {req.outcome} by {req.group}", plan_json={"tool": "run_stats", "method": res["method"], "args": req.model_dump()},
+                       model_id="rules:router", temperature=0, status="failed" if errors else "complete"))
+    save_artifact(db, run_id, "stats_result", "stats.json", json.dumps(evidence, default=str))
+    db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
+                 validation_status="failed" if errors else "valid"))
+    db.commit()
+    return {"run_id": run_id, "method": res["method"], "rejected": res["rejected"], "result": res, "sentence": sentence,
+            "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors}
+
+
+def outcome_expr(name: str, card: dict, cols: dict) -> tuple[str, str | None, str]:
+    if name in cols:
+        c = cols[name]
+        numeric = any(t in c["physical_type"].upper() for t in NUMERIC) and c["semantic_type"] not in ("identifier",)
+        if not numeric and c["parse"] and c["parse"].get("kind") == "number":
+            raise AnalysisError("COLUMN_NEEDS_PARSING", f"'{name}' holds numbers as text; convert it first.")
+        return f'"{name}"' if numeric else f'"{name}"::VARCHAR', c.get("unit"), "numeric" if numeric else "category"
+    metric = metric_contract(name, card)  # raises METRIC_UNDEFINED
+    return sql_expr(metric["formula_ast"]["expr"], set(cols)), metric["unit"], "numeric"

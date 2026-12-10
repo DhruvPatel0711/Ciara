@@ -91,3 +91,25 @@ params: {e(json.dumps(meta['params']))}</pre>
 <ul>{check_lis}</ul>
 <h2>Limitations and assumptions</h2><ul>{lis}<li>Descriptive only: no cause is implied.</li></ul>
 </body></html>"""
+
+
+def box_figure(res: dict, group: str, outcome: str, unit: str | None) -> tuple[dict, dict]:
+    """Box plot drawn from the engine's group summary (quartiles), so the chart can be checked against that table."""
+    rows = sorted(res["describe"], key=lambda r: -r["median"])
+    label = outcome.replace("_", " ") + (" (₹)" if unit == "INR" else "")
+    spec = {"mark": "boxplot", "title": f"{label} by {group.replace('_', ' ')}", "y_zero": False,
+            "encoding": {"x": {"column": group, "type": "nominal"}, "y": {"column": outcome, "type": "quantitative", "unit": unit}},
+            "alt_text": "Box plot of " + label + " by " + group + ". " + "; ".join(
+                f"{r[group]}: median {fmt(r['median'], 'inr' if unit == 'INR' else 'num')}, n {r['n']}" for r in rows) + "."}
+    fig = go.Figure(go.Box(x=[str(r[group]) for r in rows], q1=[r["q1"] for r in rows], median=[r["median"] for r in rows],
+                           q3=[r["q3"] for r in rows], lowerfence=[r["q1"] for r in rows], upperfence=[r["q3"] for r in rows],
+                           mean=[r["mean"] for r in rows], marker_color="#d4a24c", boxmean=True))
+    fig.update_layout(title=spec["title"], yaxis_title=label, template="plotly_white", margin=dict(t=60, r=20, b=50, l=70))
+    return spec, json.loads(fig.to_json())
+
+
+def check_box_matches_table(figure: dict, res: dict, group: str) -> list[dict]:
+    t = figure["data"][0]
+    table = {str(r[group]): (r["q1"], r["median"], r["q3"]) for r in res["describe"]}
+    chart = {x: (a, b, c) for x, a, b, c in zip(t["x"], t["q1"], t["median"], t["q3"])}
+    return [] if chart == table else [{"code": "CHART_TABLE_MISMATCH", "message": "Box plot values differ from the group summary"}]
