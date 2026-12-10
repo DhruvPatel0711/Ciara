@@ -4,6 +4,7 @@ import { ThinkingOrb } from 'thinking-orbs'
 import { Ask } from './Ask'
 import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
+import { Relationships } from './Relationships'
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
@@ -12,6 +13,7 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [view, setView] = useState<'dataset' | 'relationships'>('dataset')
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
@@ -19,6 +21,7 @@ export default function App() {
   }, [])
 
   async function open(d: DatasetSummary) {
+    setView('dataset')
     setActive(d)
     setError(null)
     setProfile(null)
@@ -78,12 +81,16 @@ export default function App() {
             </li>
           ))}
         </ul>
+        <button type="button" className={`nav ${view === 'relationships' ? 'active' : ''}`} onClick={() => setView('relationships')}>
+          Relationships between files
+        </button>
       </aside>
 
       <main className="centre">
-        {error && <p className="error" role="alert">{error}</p>}
-        {!profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}
-        {profile && active && (
+        {view === 'relationships' && <Relationships />}
+        {view === 'dataset' && error && <p className="error" role="alert">{error}</p>}
+        {view === 'dataset' && !profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}
+        {view === 'dataset' && profile && active && (
           <>
             <h2>{active.filename} · {profile.row_count.toLocaleString('en-IN')} rows</h2>
             {profile.workbook && (

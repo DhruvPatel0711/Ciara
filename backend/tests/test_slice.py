@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from ciara.engine.analysis import AnalysisError, last_completed_quarter, parse_intent
 from ciara.engine.evidence import fmt, indian_group, render_claim, validate_claim
-from ciara.main import app  # test_api.py sets METADATA_URL/STORAGE_DIR before this import
+from ciara.main import app  # conftest.py points the app at a temp DB/storage
 
 SAMPLE = Path(__file__).resolve().parents[2] / "data" / "sample" / "india_sales.csv"
 AS_OF = "2026-12-10"

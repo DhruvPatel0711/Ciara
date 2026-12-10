@@ -49,17 +49,30 @@ def wants_flip(left: dict, right: dict, cardinality: str) -> bool:
     return cardinality == "one_to_many"
 
 
-def pair_stats(con, av: str, a_col: str, bv: str, b_col: str) -> dict:
+class KeyCache:
+    """Each candidate key column is reduced once to its distinct normalised values (a small table) plus uniqueness."""
+
+    def __init__(self, con):
+        self.con, self.meta = con, {}
+
+    def get(self, view: str, col: str) -> tuple[str, int, bool]:
+        k = (view, col)
+        if k not in self.meta:
+            name = f"k{len(self.meta)}"
+            key = norm(view, col)
+            self.con.execute(f"CREATE TEMP TABLE {name} AS SELECT DISTINCT {key} AS k FROM {view} WHERE {key} IS NOT NULL")
+            distinct, non_null = self.con.execute(f"SELECT (SELECT count(*) FROM {name}), count({key}) FROM {view}").fetchone()
+            self.meta[k] = (name, distinct, distinct == non_null)
+        return self.meta[k]
+
+
+def pair_stats(keys: KeyCache, av: str, a_col: str, bv: str, b_col: str) -> dict:
     """Stats for joining view av.a_col (left) to view bv.b_col (right)."""
-    ka, kb = norm(av, a_col), norm(bv, b_col)
-    da, ua = con.execute(f"SELECT count(DISTINCT {ka}), count({ka}) = count(DISTINCT {ka}) FROM {av}").fetchone()
-    db_, ub = con.execute(f"SELECT count(DISTINCT {kb}), count({kb}) = count(DISTINCT {kb}) FROM {bv}").fetchone()
-    overlap = con.execute(f"SELECT count(*) FROM (SELECT DISTINCT {ka} k FROM {av} WHERE {ka} IS NOT NULL) x "
-                          f"JOIN (SELECT DISTINCT {kb} k FROM {bv}) y USING (k)").fetchone()[0]
-    unmatched = [r[0] for r in con.execute(
-        f"SELECT DISTINCT {ka} FROM {av} WHERE {ka} IS NOT NULL AND {ka} NOT IN (SELECT {kb} FROM {bv} WHERE {kb} IS NOT NULL) "
-        f"ORDER BY 1 LIMIT {MAX_UNMATCHED}").fetchall()]
-    card = {(True, True): "one_to_one", (False, True): "many_to_one", (True, False): "one_to_many", (False, False): "many_to_many"}[(bool(ua), bool(ub))]
+    ta, da, ua = keys.get(av, a_col)
+    tb, db_, ub = keys.get(bv, b_col)
+    overlap = keys.con.execute(f"SELECT count(*) FROM {ta} JOIN {tb} USING (k)").fetchone()[0]
+    unmatched = [r[0] for r in keys.con.execute(f"SELECT k FROM {ta} ANTI JOIN {tb} USING (k) ORDER BY k LIMIT {MAX_UNMATCHED}").fetchall()]
+    card = {(True, True): "one_to_one", (False, True): "many_to_one", (True, False): "one_to_many", (False, False): "many_to_many"}[(ua, ub)]
     return {"distinct_left": da, "distinct_right": db_, "overlap": overlap,
             "left_in_right": overlap / da if da else 0.0, "right_in_left": overlap / db_ if db_ else 0.0,
             "cardinality": card, "unmatched_left_examples": unmatched}
@@ -71,14 +84,18 @@ def score(stats: dict, ns: float) -> float:
 
 
 def infer(datasets: list[dict], derived: Path) -> list[dict]:
-    """datasets: [{id, filename, card}]. Returns candidate relationships, best first, oriented many -> one."""
+    """datasets: [{id, filename, card}]. Returns candidate relationships, best first, fact table on the left."""
     found = []
-    for left, right in combinations(datasets, 2):
-        con = duckdb.connect()
-        try:
-            for name, d in (("a", left), ("b", right)):
-                r = d["card"]["reader"]
-                open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False, name=name)
+    con = duckdb.connect()
+    try:
+        views = {}
+        for i, d in enumerate(datasets):  # every file opened once
+            r = d["card"]["reader"]
+            open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False, name=f"d{i}")
+            views[d["id"]] = f"d{i}"
+        keys = KeyCache(con)
+        for left, right in combinations(datasets, 2):
+            av, bv = views[left["id"]], views[right["id"]]
             for ca in key_columns(left["card"]):
                 for cb in key_columns(right["card"]):
                     if not compatible(ca, cb):
@@ -86,18 +103,20 @@ def infer(datasets: list[dict], derived: Path) -> list[dict]:
                     ns = name_score(ca["name"], cb["name"])
                     if ns == 0 and (ca["semantic_type"] == "category" or cb["semantic_type"] == "category"):
                         continue  # two unrelated category columns overlapping by chance (e.g. 'North') is noise
-                    st = pair_stats(con, "a", ca["name"], "b", cb["name"])
+                    st = pair_stats(keys, av, ca["name"], bv, cb["name"])
                     if max(st["left_in_right"], st["right_in_left"]) < (0.2 if ns else 0.5):
                         continue
+                    if st["cardinality"] == "many_to_many" and "identifier" not in (ca["semantic_type"], cb["semantic_type"]):
+                        continue  # two fact tables sharing a dimension (e.g. region) is not a join key
                     rel = {"left": left, "right": right, "left_col": ca["name"], "right_col": cb["name"], **st}
                     if wants_flip(left["card"], right["card"], st["cardinality"]):
                         rel = {"left": right, "right": left, "left_col": cb["name"], "right_col": ca["name"],
-                               **pair_stats(con, "b", cb["name"], "a", ca["name"])}
+                               **pair_stats(keys, bv, cb["name"], av, ca["name"])}
                     rel["name_score"] = ns
                     rel["confidence"] = score(rel, ns)
                     found.append(rel)
-        finally:
-            con.close()
+    finally:
+        con.close()
     out = []
     for r in sorted(found, key=lambda r: -r["confidence"]):
         out.append({

@@ -1,4 +1,4 @@
-"""P2: relationship discovery and the safe-join gate on related sample files (own DB/storage via test_api env)."""
+"""P2: relationship discovery and the safe-join gate on related sample files."""
 
 from pathlib import Path
 
@@ -55,3 +55,12 @@ def test_reinfer_keeps_approved(rels):
 def test_prices_are_not_additive():
     assert additivity("currency", "unit_price_inr") == "non_additive"
     assert additivity("currency", "gross_amount_inr") == "additive"
+
+
+def test_shared_dimension_is_not_a_relationship(rels):
+    c, found = rels
+    up = c.post("/api/datasets", files={"file": ("other_sales.csv", (SAMPLES / "india_sales.csv").read_bytes()[:20000], "text/csv")})
+    assert up.status_code == 200
+    again = c.post("/api/relationships/infer").json()
+    pairs = {(r["left_filename"], r["right_filename"], r["left_column"]) for r in again}
+    assert not any(col == "region" for *_, col in pairs)

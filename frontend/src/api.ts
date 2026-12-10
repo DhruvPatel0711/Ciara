@@ -55,6 +55,26 @@ export type Analysis = {
   errors: { code: string; message: string }[]
   report_url: string | null
 }
+export type Relationship = {
+  id: string
+  left_dataset_id: string
+  right_dataset_id: string
+  left_filename: string
+  right_filename: string
+  left_column: string
+  right_column: string
+  cardinality: string
+  confidence: number
+  approved: boolean
+  evidence: { distinct_left: number; distinct_right: number; overlap: number; left_in_right: number; right_in_left: number; unmatched_left_examples: string[] }
+}
+export type JoinPreview = {
+  rows_before: number
+  rows_after: number
+  unmatched_left_rows: number
+  totals: { measure: string; before: number; after: number }[]
+  guards: (Guard & { options?: string[] })[]
+}
 export type Health = { status: string; db: string; llm_provider: string }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -77,6 +97,10 @@ export const api = {
   transforms: (id: string) => call<TransformStep[]>(`/api/datasets/${id}/transforms`),
   undo: (id: string) => call<{ profile: Profile }>(`/api/datasets/${id}/transforms/undo`, { method: 'POST' }),
   replay: (id: string) => call<{ reproducible: boolean; steps: { id: string; ok: boolean }[] }>(`/api/datasets/${id}/transforms/replay`, { method: 'POST' }),
+  relationships: () => call<Relationship[]>('/api/relationships'),
+  inferRelationships: () => call<Relationship[]>('/api/relationships/infer', { method: 'POST' }),
+  previewJoin: (id: string) => call<JoinPreview>(`/api/relationships/${id}/preview`, { method: 'POST' }),
+  approveRelationship: (id: string, overrides: string[]) => call<Relationship>(`/api/relationships/${id}/approve`, json({ overrides })),
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)

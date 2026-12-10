@@ -95,3 +95,21 @@ th { color: var(--muted); font-weight: 500; }
 .history { margin: 0 0 16px; font-size: 14px; }
 .history ol { margin: 4px 0; padding-left: 20px; }
 .history li.undone { color: var(--muted); text-decoration: line-through; }
+
+.left .nav { width: 100%; margin-top: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); text-align: left; cursor: pointer; }
+.left .nav.active, .left .nav:hover { background: #f6eedf; }
+.relationships button { padding: 4px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); cursor: pointer; font-size: 13px; }
+.relationships button.primary { background: var(--accent); color: #fff; border: 0; padding: 7px 14px; border-radius: 6px; }
+.relationships button:disabled { opacity: 0.5; cursor: default; }
+.graph { width: 100%; max-width: 640px; margin: 16px 0; }
+.graph .edge { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.graph .edge.approved { stroke: var(--ok); stroke-dasharray: none; stroke-width: 2.5; }
+.graph .edge-label { font-size: 11px; fill: var(--muted); }
+.graph .node { fill: #fbf3e4; stroke: var(--accent); }
+.graph .node-label { font-size: 12px; fill: var(--ink); }
+.rel-list { list-style: none; padding: 0; }
+.rel-list > li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rel-list > li > div { margin: 4px 0; }
+.tag { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: #f1ebe1; font-size: 12px; }
+.tag.ok { background: #e3efe5; color: var(--ok); }
+tr.bad td { color: var(--bad); font-weight: 600; }

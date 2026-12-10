@@ -1,0 +1,146 @@
+import { useEffect, useState } from 'react'
+import { ThinkingOrb } from 'thinking-orbs'
+import { api, type JoinPreview, type Relationship } from './api'
+
+const pct = (x: number) => `${(x * 100).toFixed(1)}%`
+const inr = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
+const LABEL: Record<string, string> = { many_to_one: 'many → one', one_to_many: 'one → many', one_to_one: 'one → one', many_to_many: 'many ↔ many' }
+
+function Graph({ rels }: { rels: Relationship[] }) {
+  const names = [...new Set(rels.flatMap((r) => [r.left_filename, r.right_filename]))]
+  if (names.length === 0) return null
+  const w = 560, h = 220, cx = w / 2, cy = h / 2, rad = Math.min(w, h) / 2 - 40
+  const pos = Object.fromEntries(names.map((n, i) => {
+    const a = (2 * Math.PI * i) / names.length - Math.PI / 2
+    return [n, { x: cx + rad * 1.6 * Math.cos(a), y: cy + rad * Math.sin(a) }]
+  }))
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="graph" role="img"
+      aria-label={`Relationship graph: ${rels.map((r) => `${r.left_filename} ${r.left_column} to ${r.right_filename} ${r.right_column}${r.approved ? ' (approved)' : ''}`).join('; ')}`}>
+      {rels.map((r) => {
+        const a = pos[r.left_filename], b = pos[r.right_filename]
+        return (
+          <g key={r.id}>
+            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} className={r.approved ? 'edge approved' : 'edge'} />
+            <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6} textAnchor="middle" className="edge-label">{r.left_column}</text>
+          </g>
+        )
+      })}
+      {names.map((n) => (
+        <g key={n}>
+          <rect x={pos[n].x - 70} y={pos[n].y - 14} width={140} height={28} rx={14} className="node" />
+          <text x={pos[n].x} y={pos[n].y + 4} textAnchor="middle" className="node-label">{n}</text>
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+export function Relationships() {
+  const [rels, setRels] = useState<Relationship[]>([])
+  const [open, setOpen] = useState<string | null>(null)
+  const [preview, setPreview] = useState<JoinPreview | null>(null)
+  const [overrides, setOverrides] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.relationships().then(setRels).catch(() => {})
+  }, [])
+
+  async function run<T>(fn: () => Promise<T>) {
+    setBusy(true)
+    setError(null)
+    try {
+      return await fn()
+    } catch (e) {
+      setError((e as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function find() {
+    const r = await run(api.inferRelationships)
+    if (r) setRels(r)
+    setOpen(null)
+  }
+
+  async function check(id: string) {
+    setOpen(id)
+    setPreview(null)
+    setOverrides([])
+    const p = await run(() => api.previewJoin(id))
+    if (p) setPreview(p)
+  }
+
+  async function approve(id: string) {
+    const r = await run(() => api.approveRelationship(id, overrides))
+    if (r) {
+      setRels((rs) => rs.map((x) => (x.id === id ? r : x)))
+      setOpen(null)
+    }
+  }
+
+  const blocked = preview?.guards.some((g) => !overrides.includes(g.code)) ?? true
+
+  return (
+    <section className="relationships" aria-label="Relationships between files">
+      <h2>Relationships between files</h2>
+      <p className="muted">Ciara compares values across your files to suggest how they connect. Nothing is joined until you approve it, and approval only records the link.</p>
+      <button type="button" className="primary" disabled={busy} onClick={find}>Find relationships</button>
+      {busy && <p className="working"><ThinkingOrb state="connecting" size={20} theme="light" aria-label="Comparing files" /> Comparing files…</p>}
+      {error && <p className="error" role="alert">{error}</p>}
+      <Graph rels={rels} />
+      {rels.length === 0 && !busy && <p className="empty">No relationships yet. Upload two or more related files, then press Find.</p>}
+      <ul className="rel-list">
+        {rels.map((r) => (
+          <li key={r.id} className={r.approved ? 'approved' : ''}>
+            <div>
+              <b>{r.left_filename}</b>.{r.left_column} → <b>{r.right_filename}</b>.{r.right_column}
+              <span className="tag">{LABEL[r.cardinality] ?? r.cardinality}</span>
+              <span className="tag">confidence {r.confidence.toFixed(2)}</span>
+              {r.approved && <span className="tag ok">approved</span>}
+            </div>
+            <small className="muted">
+              {pct(r.evidence.left_in_right)} of {r.left_filename} keys found in {r.right_filename} ·{' '}
+              {r.evidence.overlap.toLocaleString('en-IN')} shared values
+              {r.evidence.unmatched_left_examples.length > 0 && <> · not found: {r.evidence.unmatched_left_examples.join(', ')}</>}
+            </small>
+            {!r.approved && <div><button type="button" disabled={busy} onClick={() => check(r.id)}>Check join</button></div>}
+            {open === r.id && preview && (
+              <div className="preview">
+                <p>
+                  Rows {preview.rows_before.toLocaleString('en-IN')} → {preview.rows_after.toLocaleString('en-IN')} ·
+                  rows with no match {preview.unmatched_left_rows.toLocaleString('en-IN')}
+                </p>
+                {preview.totals.length > 0 && (
+                  <table>
+                    <caption>Totals before and after the join</caption>
+                    <thead><tr><th>Measure</th><th className="n">Before</th><th className="n">After</th></tr></thead>
+                    <tbody>
+                      {preview.totals.map((t) => (
+                        <tr key={t.measure} className={t.after !== t.before ? 'bad' : ''}>
+                          <td>{t.measure}</td><td className="n">{inr.format(t.before)}</td><td className="n">{inr.format(t.after)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {preview.guards.map((g) => (
+                  <label key={g.code} className="guard">
+                    <input type="checkbox" checked={overrides.includes(g.code)}
+                      onChange={(e) => setOverrides((o) => (e.target.checked ? [...o, g.code] : o.filter((x) => x !== g.code)))} />
+                    <code>{g.code}</code> {g.message}
+                    {g.options && <> Safer: {g.options.join('; ')}.</>} Record anyway.
+                  </label>
+                ))}
+                <button type="button" className="primary" disabled={busy || blocked} onClick={() => approve(r.id)}>Approve relationship</button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}

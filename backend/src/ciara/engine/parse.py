@@ -45,10 +45,13 @@ DATE_FORMATS = {
 }
 
 
+DATE_SHAPE = re.compile(r"^\d{1,4}[/\-. ](\d{1,2}|[a-z]{3})[/\-. ]\d{2,4}$", re.IGNORECASE)
+
+
 def date_format_rates(values: list[str]) -> dict[str, float]:
     vals = [v.strip() for v in values if v and v.strip()]
-    if not vals:
-        return {}
+    if not vals or sum(bool(DATE_SHAPE.match(v)) for v in vals[:50]) < 0.5 * min(len(vals), 50):
+        return {}  # cheap shape check first: strptime over every format is slow
     rates = {}
     for name, fmt in DATE_FORMATS.items():
         ok = 0

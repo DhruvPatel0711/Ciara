@@ -1,11 +1,3 @@
-import os
-import tempfile
-from pathlib import Path
-
-TMP = Path(tempfile.mkdtemp())
-os.environ["METADATA_URL"] = f"sqlite:///{TMP / 'test.db'}"
-os.environ["STORAGE_DIR"] = str(TMP / "storage")
-
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
