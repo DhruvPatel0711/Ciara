@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ToolName = Literal[
-    "profile_table", "preview_rows", "search_column_values", "clarify",
+    "aggregate_metric", "profile_table", "preview_rows", "search_column_values", "clarify",
     "execute_readonly_sql", "apply_transform", "run_stats", "create_chart", "render_report",
 ]
 StatsMethod = Literal[
@@ -50,6 +50,22 @@ class ExecuteReadonlySqlArgs(Strict):
     purpose: str
 
 
+class Period(Strict):
+    start: str  # ISO date, inclusive
+    end: str  # ISO date, exclusive
+    label: str
+
+
+class AggregateMetricArgs(Strict):
+    """Fixed tool: the engine builds the SQL from these typed args (no model-written SQL in v1)."""
+
+    table_id: str
+    metric: str
+    group_by: list[str] = Field(max_length=2)
+    period: Period | None = None
+    sort: Literal["value_desc", "value_asc", "natural"] = "value_desc"
+
+
 class RunStatsArgs(Strict):
     method: StatsMethod
     table_id: str
@@ -62,6 +78,7 @@ class RunStatsArgs(Strict):
 
 
 TOOL_ARGS: dict[str, type[Strict]] = {
+    "aggregate_metric": AggregateMetricArgs,
     "profile_table": ProfileTableArgs,
     "preview_rows": PreviewRowsArgs,
     "search_column_values": SearchColumnValuesArgs,

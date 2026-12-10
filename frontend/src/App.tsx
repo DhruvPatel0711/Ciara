@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
+import { ThinkingOrb } from 'thinking-orbs'
+import { Ask } from './Ask'
 import { Chart } from './Chart'
 
 export default function App() {
@@ -58,7 +60,7 @@ export default function App() {
 
       <aside className="left" aria-label="Files">
         <label className="upload">
-          {busy ? 'Profiling…' : 'Upload CSV / XLSX'}
+          {busy ? <><ThinkingOrb state="searching" size={20} theme="light" aria-label="Profiling file" /> Profiling…</> : 'Upload CSV / XLSX'}
           <input type="file" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" disabled={busy} onChange={(e) => onUpload(e.target.files?.[0])} />
         </label>
         <ul>
@@ -91,6 +93,7 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+            <Ask key={active.id} datasetId={active.id} />
           </>
         )}
       </main>

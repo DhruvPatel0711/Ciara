@@ -55,4 +55,10 @@ def profile_file(path: Path, kind: str) -> dict:
 
 
 def none_if_nan(v):
-    return None if v is None or (isinstance(v, float) and v != v) else str(v)
+    if v is None or (isinstance(v, float) and v != v):
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return str(v)  # dates and text stay as DuckDB prints them
+    return str(int(f)) if f.is_integer() else f"{f:.2f}"

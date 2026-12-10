@@ -8,8 +8,10 @@ ROOT = Path(__file__).resolve().parents[3]  # D:\Ciara (repo root holds .env)
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg://postgres@localhost:5432/ciara"
     storage_dir: Path = ROOT / "backend" / "storage"
+    # SQLite metadata for now (decision P0c). DATABASE_URL (Postgres) is read only when we switch.
+    metadata_url: str = f"sqlite:///{(ROOT / 'backend' / 'storage' / 'ciara.db').as_posix()}"
+    database_url: str | None = None
     max_upload_mb: int = 2048
     cors_origins: list[str] = ["http://localhost:5180", "http://127.0.0.1:5180"]
 

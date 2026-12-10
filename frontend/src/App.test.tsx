@@ -3,6 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import App from './App'
 
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
+vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 afterEach(() => vi.unstubAllGlobals())
 
 test('shows offline status and upload prompt when API is down', async () => {

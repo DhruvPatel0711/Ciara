@@ -10,6 +10,16 @@ export type ColumnProfile = {
 }
 export type Profile = { row_count: number; columns: ColumnProfile[]; preview: Record<string, string | null>[] }
 export type DatasetSummary = { id: string; filename: string; row_count: number }
+export type Analysis = {
+  run_id: string
+  assumptions: string[]
+  result: { columns: string[]; rows: Record<string, string | number>[]; metadata: { metric: string; metric_id: string } }
+  chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } }
+  sentence: string
+  checks: Record<string, boolean>
+  errors: { code: string; message: string }[]
+  report_url: string | null
+}
 export type Health = { status: string; db: string; llm_provider: string }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -23,6 +33,8 @@ export const api = {
   health: () => call<Health>('/api/health'),
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
+  analyze: (dataset_id: string, question: string) =>
+    call<Analysis>('/api/analyses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataset_id, question }) }),
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)

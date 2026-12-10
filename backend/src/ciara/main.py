@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from .api import datasets
+from .api import analyses, datasets
 from .config import settings
 from .db import engine, init_db
 
@@ -23,6 +23,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Ciara", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 app.include_router(datasets.router)
+app.include_router(analyses.router)
 
 
 @app.get("/api/health")

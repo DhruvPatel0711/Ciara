@@ -13,7 +13,8 @@
   "dependencies": {
     "plotly.js-dist-min": "^4.3.1",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "thinking-orbs": "^0.3.2"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",

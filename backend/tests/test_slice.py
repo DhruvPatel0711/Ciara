@@ -1,0 +1,109 @@
+"""S0 slice: India sales CSV -> net sales by region last quarter -> table, chart, bound sentence, HTML report."""
+
+import csv
+from html import escape
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ciara.engine.analysis import AnalysisError, last_completed_quarter, parse_intent
+from ciara.engine.evidence import fmt, indian_group, render_claim, validate_claim
+from ciara.main import app  # test_api.py sets METADATA_URL/STORAGE_DIR before this import
+
+SAMPLE = Path(__file__).resolve().parents[2] / "data" / "sample" / "india_sales.csv"
+AS_OF = "2026-12-10"
+
+
+def gold_net_sales_by_region(start: str, end: str) -> dict[str, float]:
+    """Independent path: plain csv module, no DuckDB."""
+    out: dict[str, float] = {}
+    with SAMPLE.open(encoding="utf-8") as f:
+        for r in csv.DictReader(f):
+            if start <= r["invoice_date"] < end:
+                v = float(r["gross_amount_inr"]) - float(r["discount_inr"]) - float(r["return_amount_inr"])
+                out[r["region"]] = out.get(r["region"], 0.0) + v
+    return out
+
+
+@pytest.fixture(scope="module")
+def run():
+    with TestClient(app) as c:
+        up = c.post("/api/datasets", files={"file": ("india_sales.csv", SAMPLE.read_bytes(), "text/csv")})
+        assert up.status_code == 200, up.text
+        r = c.post("/api/analyses", json={"dataset_id": up.json()["id"], "question": "net sales by region last quarter", "as_of": AS_OF})
+        assert r.status_code == 200, r.text
+        yield c, up.json(), r.json()
+
+
+def test_period_is_last_completed_quarter():
+    p = last_completed_quarter(date(2026, 12, 10))
+    assert (p.start, p.end) == ("2026-07-01", "2026-10-01")
+    assert "FY2026-27 Q2" in p.label
+    p = last_completed_quarter(date(2026, 2, 1))
+    assert (p.start, p.end) == ("2025-10-01", "2026-01-01")
+
+
+def test_result_matches_independent_computation(run):
+    _, _, body = run
+    gold = gold_net_sales_by_region("2026-07-01", "2026-10-01")
+    got = {r["region"]: r["net_sales"] for r in body["result"]["rows"]}
+    assert got.keys() == gold.keys()
+    for k in gold:
+        assert got[k] == pytest.approx(gold[k], abs=0.01)
+    assert list(got.values()) == sorted(got.values(), reverse=True)
+
+
+def test_plan_uses_fixed_tool_only(run):
+    _, _, body = run
+    assert [s["tool"] for s in body["plan"]["steps"]] == ["aggregate_metric", "create_chart", "render_report"]
+
+
+def test_chart_equals_table_and_checks_pass(run):
+    _, _, body = run
+    trace = body["chart"]["figure"]["data"][0]
+    assert dict(zip(trace["x"], trace["y"])) == {r["region"]: r["net_sales"] for r in body["result"]["rows"]}
+    assert body["chart"]["spec"]["y_zero"] and body["chart"]["spec"]["alt_text"]
+    assert all(body["checks"].values()) and body["errors"] == []
+
+
+def test_sentence_numbers_are_bound(run):
+    _, _, body = run
+    top = body["result"]["rows"][0]
+    total = sum(r["net_sales"] for r in body["result"]["rows"])
+    s = body["sentence"]
+    assert fmt(total, "inr") in s and fmt(top["net_sales"], "inr") in s and top["region"] in s
+    assert fmt(top["net_sales"] / total, "pct") in s
+
+
+def test_report_html_served(run):
+    c, up, body = run
+    html = c.get(body["report_url"])
+    assert html.status_code == 200 and "text/html" in html.headers["content-type"]
+    assert escape(body["sentence"]) in html.text
+    assert "india_sales.csv" in html.text
+    assert c.get("/api/analyses/not-a-uuid/report.html").status_code == 404
+
+
+def test_unbound_number_is_caught():
+    claim = {"text_template": "Sales were {{v}} across 4 regions.", "bindings": [{"token": "v", "pointer": "/v", "format": "inr"}]}
+    text, spans = render_claim(claim, {"v": 1234567})
+    assert "₹12,34,567" in text
+    errors = validate_claim(text, spans, claim, {"v": 1234567})
+    assert [e["code"] for e in errors] == ["CLAIM_EVIDENCE_MISMATCH"]
+    claim["text_template"] = "Sales were {{v}}, about double last year."
+    assert validate_claim(*render_claim(claim, {"v": 5}), claim, {"v": 5})[0]["message"].startswith("Unbound number 'double'")
+
+
+def test_indian_grouping():
+    assert [indian_group(n) for n in (0, 999, 1000, 123456, 1234567, 123456789)] == ["0", "999", "1,000", "1,23,456", "12,34,567", "12,34,56,789"]
+
+
+def test_unclear_questions_ask_instead_of_guessing():
+    cols = {"region", "gross_amount_inr", "discount_inr", "return_amount_inr", "invoice_date"}
+    for q, code in [("profit by region", "METRIC_UNDEFINED"), ("net sales by store", "COLUMN_NOT_FOUND"),
+                    ("net sales by region in March", "NEEDS_CLARIFICATION"), ("how are net sales", "NEEDS_CLARIFICATION")]:
+        with pytest.raises(AnalysisError) as e:
+            parse_intent(q, cols)
+        assert e.value.code == code, q

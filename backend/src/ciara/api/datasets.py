@@ -21,7 +21,7 @@ async def upload(file: UploadFile, db: Session = Depends(get_session)):
         raise HTTPException(422, {"code": "PARSE_FAILED", "message": str(e)[:300]})
     ds = Dataset(
         id=str(uuid.uuid4()), sha256=stored["sha256"], filename=stored["filename"],
-        source_type=stored["kind"], row_count=profile["row_count"], profile_json=profile,
+        source_type=stored["kind"], raw_uri=str(stored["path"]), row_count=profile["row_count"], profile_json=profile,
     )
     db.add(ds)
     db.commit()

@@ -20,6 +20,7 @@ class Dataset(Base):
     sha256: Mapped[str] = mapped_column(String(64), index=True)
     filename: Mapped[str] = mapped_column(String(255))
     source_type: Mapped[str] = mapped_column(String(16))
+    raw_uri: Mapped[str] = mapped_column(Text)
     row_count: Mapped[int | None] = mapped_column(BigInteger)
     profile_json: Mapped[dict | None] = mapped_column(JSON)
     sensitivity: Mapped[str] = mapped_column(String(24), default="unknown")
@@ -160,7 +161,8 @@ class LineageEvent(Base):
     at: Mapped[datetime] = mapped_column(default=now)
 
 
-engine = create_engine(settings.database_url, pool_pre_ping=True)
+settings.storage_dir.mkdir(parents=True, exist_ok=True)
+engine = create_engine(settings.metadata_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
