@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -178,8 +179,17 @@ SessionLocal = sessionmaker(engine, expire_on_commit=False)
 
 
 def init_db() -> None:
-    # shortcut: create_all instead of migrations; switch to Alembic before the schema changes with real data.
-    Base.metadata.create_all(engine)
+    """Bring the metadata DB to the latest Alembic revision. New schema changes: `uv run alembic revision --autogenerate -m ...`."""
+    from alembic import command
+    from alembic.config import Config
+    from sqlalchemy import inspect
+
+    cfg = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
+    cfg.set_main_option("sqlalchemy.url", settings.metadata_url)
+    names = set(inspect(engine).get_table_names())
+    if "datasets" in names and "alembic_version" not in names:
+        command.stamp(cfg, "796caf836b62")  # a DB made by the old create_all already has the initial schema
+    command.upgrade(cfg, "head")
 
 
 def get_session():

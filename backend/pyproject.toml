@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
+    "alembic>=1.20.1",
     "duckdb>=2.0.1",
     "fastapi>=0.166.0",
     "kaleido>=1.5.2",

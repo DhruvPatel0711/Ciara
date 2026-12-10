@@ -14,6 +14,7 @@ First domain: India retail / e-commerce sales (₹, en-IN number format).
 ## Run and test
 - API: `cd backend && uv run ciara` → http://127.0.0.1:8010 (8000 is used by another local project)
 - UI: `cd frontend && npm run dev` → http://127.0.0.1:5180 (proxies `/api`)
+- Schema change: edit `db.py`, then `cd backend && uv run alembic revision --autogenerate -m "..."` (applied on startup)
 - Tests: `cd backend && uv run pytest` · `cd frontend && npm test && npm run build`
 - Sample data: `data/sample/india_sales.csv` (synthetic; regenerate with `python data/sample/make_sample.py`)
 
