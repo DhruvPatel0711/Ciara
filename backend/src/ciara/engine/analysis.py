@@ -68,6 +68,8 @@ def parse_intent(question: str, columns: set[str]) -> Intent:
 def metric_contract(metric_id: str, card: dict) -> dict:
     """Working definition built from the data card's candidate metric (research 15-Phase/03). Not certified."""
     cand = next((m for m in card.get("candidate_metrics", []) if m["id"] == metric_id), None)
+    if cand and metric_id != "net_sales" and not metric_id.startswith("sum_"):
+        raise AnalysisError("METRIC_UNDEFINED", f"'{cand['name']}' is a ratio or count across rows, not a per-row value; ask for it as a table (e.g. '{cand['name'].lower()} by channel').")
     if not cand:
         raise AnalysisError("METRIC_UNDEFINED", "This file has no gross-sales column to build net sales from.")
     cols = {c["name"]: c for c in card["columns"]}

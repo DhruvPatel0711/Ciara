@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5180", "http://127.0.0.1:5180"]
 
     llm_provider: str = "groq"  # groq | gemini | ollama
+    planner_enabled: bool = True
     groq_api_key: str | None = None
     google_api_key: str | None = None
     ollama_base_url: str = "http://localhost:11434"
