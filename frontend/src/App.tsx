@@ -20,7 +20,12 @@ export default function App() {
   async function open(d: DatasetSummary) {
     setActive(d)
     setError(null)
-    setProfile(await api.profile(d.id))
+    setProfile(null)
+    try {
+      setProfile(await api.profile(d.id))
+    } catch (e) {
+      setError((e as Error).message)
+    }
   }
 
   async function onUpload(file: File | undefined) {
@@ -76,24 +81,56 @@ export default function App() {
 
       <main className="centre">
         {error && <p className="error" role="alert">{error}</p>}
-        {!profile && !error && <p className="empty">Upload a file to see its data card.</p>}
+        {!profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}
         {profile && active && (
           <>
             <h2>{active.filename} · {profile.row_count.toLocaleString('en-IN')} rows</h2>
-            {nullChart && <Chart {...nullChart} />}
+            {profile.workbook && (
+              <p className="muted">
+                Table {profile.table_id} of {profile.workbook.tables.length} found:{' '}
+                {profile.workbook.tables.map((t) => `${t.id}${t.hidden ? ' (hidden)' : ''}`).join(' · ')}
+              </p>
+            )}
+            {profile.warnings.length > 0 && (
+              <ul className="warnings" aria-label="Data warnings">
+                {profile.warnings.map((w) => (
+                  <li key={w.code + w.message}>
+                    <code>{w.code}</code> {w.message}
+                    {w.examples && <small> (line {w.examples.map((x) => x.line).join(', ')})</small>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {profile.candidate_metrics.length > 0 && (
+              <div className="metrics">
+                <h3>Suggested metrics <small>(working definitions, not certified)</small></h3>
+                <ul>
+                  {profile.candidate_metrics.map((m) => (
+                    <li key={m.id}><b>{m.name}</b> = <code>{m.formula}</code> <small className="muted">{m.rationale}</small></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {nullChart && (profile.columns.some((c) => c.null_pct > 0) ? <Chart {...nullChart} /> : <p className="muted">No missing values in any column.</p>)}
             <table>
               <caption>Column profile</caption>
-              <thead><tr><th>Column</th><th>Type</th><th>% missing</th><th>Distinct</th><th>Min</th><th>Median</th><th>Max</th></tr></thead>
+              <thead><tr><th>Column</th><th>Meaning</th><th>Role</th><th>Type</th><th>% missing</th><th>Distinct</th><th>Min</th><th>Median</th><th>Max</th></tr></thead>
               <tbody>
                 {profile.columns.map((c) => (
                   <tr key={c.name}>
-                    <td>{c.name}</td><td>{c.physical_type}</td><td>{c.null_pct.toFixed(1)}</td>
+                    <td>{c.name}</td>
+                    <td title={c.evidence.join('; ')}>{c.semantic_type.replace('_', ' ')}{c.unit ? ` (${c.unit})` : ''}</td>
+                    <td>
+                      {c.role.replace('_', ' ')}
+                      {c.needs_confirmation && <span className="confirm" title="Check this before relying on it">confirm</span>}
+                    </td>
+                    <td>{c.physical_type}</td><td>{c.null_pct.toFixed(1)}</td>
                     <td>{c.distinct.toLocaleString('en-IN')}</td><td>{c.min ?? '—'}</td><td>{c.q50 ?? '—'}</td><td>{c.max ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            <Ask key={active.id} datasetId={active.id} />
+            <Ask key={active.id} datasetId={active.id} suggestions={profile.candidate_questions} />
           </>
         )}
       </main>

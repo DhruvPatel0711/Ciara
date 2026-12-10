@@ -7,8 +7,27 @@ export type ColumnProfile = {
   max: string | null
   mean: string | null
   q50: string | null
+  semantic_type: string
+  role: string
+  role_confidence: number
+  needs_confirmation: boolean
+  evidence: string[]
+  unit: string | null
+  additive: string
 }
-export type Profile = { row_count: number; columns: ColumnProfile[]; preview: Record<string, string | null>[] }
+export type Warning = { code: string; message: string; examples?: { line: number; error: string; detail: string }[] }
+export type CandidateMetric = { id: string; name: string; formula: string; confidence: number; rationale: string }
+export type WorkbookTable = { id: string; sheet: string; hidden: boolean; range: string; header_rows: number; data_rows: number }
+export type Profile = {
+  row_count: number
+  columns: ColumnProfile[]
+  preview: Record<string, string | null>[]
+  warnings: Warning[]
+  candidate_metrics: CandidateMetric[]
+  candidate_questions: string[]
+  table_id?: string
+  workbook?: { tables: WorkbookTable[]; selected: string }
+}
 export type DatasetSummary = { id: string; filename: string; row_count: number }
 export type Analysis = {
   run_id: string

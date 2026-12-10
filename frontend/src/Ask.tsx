@@ -5,8 +5,8 @@ import { Chart } from './Chart'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 
-export function Ask({ datasetId }: { datasetId: string }) {
-  const [question, setQuestion] = useState('net sales by region last quarter')
+export function Ask({ datasetId, suggestions = [] }: { datasetId: string; suggestions?: string[] }) {
+  const [question, setQuestion] = useState(suggestions[0] ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [run, setRun] = useState<Analysis | null>(null)
@@ -36,6 +36,13 @@ export function Ask({ datasetId }: { datasetId: string }) {
           <input id="q" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={300} />
           <button type="submit" disabled={busy || question.trim().length < 3}>Ask</button>
         </div>
+        {suggestions.length > 0 && (
+          <div className="chips" aria-label="Suggested questions">
+            {suggestions.map((sq) => (
+              <button type="button" key={sq} className="chip" onClick={() => setQuestion(sq)}>{sq}</button>
+            ))}
+          </div>
+        )}
       </form>
 
       {busy && (
