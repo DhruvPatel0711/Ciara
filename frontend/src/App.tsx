@@ -3,6 +3,7 @@ import { api, type DatasetSummary, type Health, type Profile } from './api'
 import { ThinkingOrb } from 'thinking-orbs'
 import { Ask } from './Ask'
 import { Chart } from './Chart'
+import { Cleaning } from './Cleaning'
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
@@ -91,16 +92,7 @@ export default function App() {
                 {profile.workbook.tables.map((t) => `${t.id}${t.hidden ? ' (hidden)' : ''}`).join(' · ')}
               </p>
             )}
-            {profile.warnings.length > 0 && (
-              <ul className="warnings" aria-label="Data warnings">
-                {profile.warnings.map((w) => (
-                  <li key={w.code + w.message}>
-                    <code>{w.code}</code> {w.message}
-                    {w.examples && <small> (line {w.examples.map((x) => x.line).join(', ')})</small>}
-                  </li>
-                ))}
-              </ul>
-            )}
+            <Cleaning key={active.id} datasetId={active.id} profile={profile} onProfile={setProfile} />
             {profile.candidate_metrics.length > 0 && (
               <div className="metrics">
                 <h3>Suggested metrics <small>(working definitions, not certified)</small></h3>
@@ -130,7 +122,7 @@ export default function App() {
                 ))}
               </tbody>
             </table>
-            <Ask key={active.id} datasetId={active.id} suggestions={profile.candidate_questions} />
+            <Ask key={profile.reader.read_path} datasetId={active.id} suggestions={profile.candidate_questions} />
           </>
         )}
       </main>

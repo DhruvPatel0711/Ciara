@@ -15,7 +15,22 @@ export type ColumnProfile = {
   unit: string | null
   additive: string
 }
-export type Warning = { code: string; message: string; examples?: { line: number; error: string; detail: string }[] }
+export type Fix = { label: string; operation: string; args: Record<string, unknown> }
+export type Warning = { code: string; message: string; column?: string; fixes?: Fix[]; examples?: { line: number; error: string; detail: string }[] }
+export type Guard = { code: string; message: string }
+export type TransformPreview = {
+  operation: string
+  rows_in: number
+  rows_out: number
+  rows_removed: number
+  rows_changed?: number
+  values_lost?: number
+  examples: { before: string | null; after: string | null }[]
+  failed_examples?: string[]
+  columns?: string[]
+  guards: Guard[]
+}
+export type TransformStep = { id: string; seq: number; operation: string; args: Record<string, unknown>; status: string; rows_in: number; rows_out: number; values_lost: number | null }
 export type CandidateMetric = { id: string; name: string; formula: string; confidence: number; rationale: string }
 export type WorkbookTable = { id: string; sheet: string; hidden: boolean; range: string; header_rows: number; data_rows: number }
 export type Profile = {
@@ -26,6 +41,7 @@ export type Profile = {
   candidate_metrics: CandidateMetric[]
   candidate_questions: string[]
   table_id?: string
+  reader: { kind: string; read_path: string }
   workbook?: { tables: WorkbookTable[]; selected: string }
 }
 export type DatasetSummary = { id: string; filename: string; row_count: number }
@@ -48,12 +64,19 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
+const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
 export const api = {
   health: () => call<Health>('/api/health'),
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
-  analyze: (dataset_id: string, question: string) =>
-    call<Analysis>('/api/analyses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataset_id, question }) }),
+  analyze: (dataset_id: string, question: string) => call<Analysis>('/api/analyses', json({ dataset_id, question })),
+  previewTransform: (id: string, fix: Fix) => call<TransformPreview>(`/api/datasets/${id}/transforms/preview`, json(fix)),
+  applyTransform: (id: string, fix: Fix, overrides: string[]) =>
+    call<{ transform: TransformStep; profile: Profile }>(`/api/datasets/${id}/transforms`, json({ ...fix, overrides })),
+  transforms: (id: string) => call<TransformStep[]>(`/api/datasets/${id}/transforms`),
+  undo: (id: string) => call<{ profile: Profile }>(`/api/datasets/${id}/transforms/undo`, { method: 'POST' }),
+  replay: (id: string) => call<{ reproducible: boolean; steps: { id: string; ok: boolean }[] }>(`/api/datasets/${id}/transforms/replay`, { method: 'POST' }),
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)
