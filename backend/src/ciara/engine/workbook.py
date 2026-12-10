@@ -102,7 +102,7 @@ def discover(path: Path) -> dict:
                 "sheet": ws.title, "hidden": ws.sheet_state != "visible",
                 "range": f"{get_column_letter(c0)}{r0}:{get_column_letter(c1)}{r1}",
                 "header_rows": depth, "data_rows": len(rows) - depth, "columns": header_names(rows, depth),
-                "frame": to_frame(rows, depth),
+                "frame": to_frame(rows, depth), "rows": rows,
             })
     visible = [t for t in tables if not t["hidden"]]
     if len(visible) > 1:

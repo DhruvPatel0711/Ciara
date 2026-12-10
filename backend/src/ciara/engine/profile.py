@@ -6,7 +6,7 @@ from pathlib import Path
 
 import duckdb
 
-from .semantics import candidate_metrics, candidate_questions, classify
+from .semantics import candidate_metrics, candidate_questions, classify, fixes_for
 from .workbook import discover
 
 PREVIEW_ROWS = 5
@@ -78,7 +78,7 @@ def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_di
         # Raw text view: lets us re-check values DuckDB auto-typed (e.g. dates it parsed with a guessed format).
         con.execute(f"CREATE VIEW t_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, all_varchar = true, ignore_errors = true)")
         bad = malformed_rows(read_path, delim) if check_rows else []
-        return {"read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim,
+        return {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim,
                 "rejected_rows": len(bad), "rejected_examples": bad[:5]}
     if kind == "parquet":
         con.read_parquet(str(path)).create_view("t")
@@ -86,7 +86,7 @@ def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_di
         con.read_json(str(path)).create_view("t")
     else:
         raise ValueError(f"open_table does not read {kind}; xlsx tables are profiled through Parquet")
-    return {"read_path": str(path), "encoding": None, "transcoded": False}
+    return {"kind": kind, "read_path": str(path), "encoding": None, "transcoded": False}
 
 
 def qi(name: str) -> str:
@@ -151,7 +151,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
     if reader.get("transcoded"):
         warnings.insert(0, {"code": "ENCODING_CONVERTED", "message": f"File was {reader['encoding']}; read through a UTF-8 copy. The original is unchanged."})
     metrics = candidate_metrics(columns)
-    return {
+    return with_fixes({
         "row_count": int(rows),
         "reader": reader,
         "columns": columns,
@@ -160,7 +160,13 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
         "candidate_questions": candidate_questions(columns, metrics),
         # shortcut: preview is unmasked; PII masking arrives with the Presidio step (P5).
         "preview": preview,
-    }
+    })
+
+
+def with_fixes(card: dict) -> dict:
+    for w in card["warnings"]:
+        w["fixes"] = fixes_for(w, card)
+    return card
 
 
 def tidy(v):
@@ -183,14 +189,14 @@ def profile_workbook(path: Path, derived_dir: Path) -> dict:
         with duckdb.connect() as con:  # DuckDB writes Parquet itself: no pyarrow dependency
             con.register("frame", t["frame"])
             con.execute(f"COPY frame TO {sql_str(pq)} (FORMAT parquet)")
-        tables.append({k: v for k, v in t.items() if k != "frame"} | {"parquet": str(pq)})
+        tables.append({k: v for k, v in t.items() if k not in ("frame", "rows")} | {"parquet": str(pq)})
     if not wb["selected"]:
         raise ValueError("No table with at least 2 rows and 2 columns was found in the workbook")
     selected = next(t for t in tables if t["id"] == wb["selected"])
     card = profile_file(Path(selected["parquet"]), "parquet", derived_dir)
     card["table_id"] = selected["id"]
-    card["reader"] = {"read_path": selected["parquet"], "sheet": selected["sheet"], "range": selected["range"],
+    card["reader"] = {"kind": "parquet", "read_path": selected["parquet"], "sheet": selected["sheet"], "range": selected["range"],
                       "header_rows": selected["header_rows"], "epoch_1904": wb["epoch_1904"]}
-    card["workbook"] = {"sheets": wb["sheets"], "tables": tables, "selected": wb["selected"]}
+    card["workbook"] = {"path": str(path), "sheets": wb["sheets"], "tables": tables, "selected": wb["selected"]}
     card["warnings"] = wb["warnings"] + card["warnings"]
-    return card
+    return with_fixes(card)

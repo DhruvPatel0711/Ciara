@@ -135,3 +135,31 @@ def test_text_money_column_asks_for_parsing(run):
     up = c.post("/api/datasets", files={"file": ("m.csv", (SAMPLE.parent / "messy_sales.csv").read_bytes(), "text/csv")}).json()
     r = c.post("/api/analyses", json={"dataset_id": up["id"], "question": "net sales by region", "as_of": AS_OF})
     assert r.status_code == 422 and r.json()["detail"]["code"] in ("METRIC_UNDEFINED", "COLUMN_NEEDS_PARSING")
+
+
+def test_confirm_then_ask_then_undo_and_replay(run):
+    """Messy CSV: money is text -> question refused -> confirm conversion -> question works -> replay -> undo."""
+    c, _, _ = run
+    rows = ("invoice_no,invoice_date,region,gross_amount_inr,discount_inr,return_amount_inr\n"
+            + "".join(f"I{i},2026-08-{1 + i % 28:02d},{'North' if i % 2 else 'South'},\"Rs. 1,{i:02d},000\",0,0\n" for i in range(40)))
+    ds = c.post("/api/datasets", files={"file": ("text_money.csv", rows.encode(), "text/csv")}).json()
+    q = {"dataset_id": ds["id"], "question": "net sales by region last quarter", "as_of": AS_OF}
+    assert c.post("/api/analyses", json=q).json()["detail"]["code"] == "COLUMN_NEEDS_PARSING"
+    w = next(w for w in ds["profile"]["warnings"] if w["code"] == "NUMBERS_AS_TEXT" and w["column"] == "gross_amount_inr")
+    fix = w["fixes"][0]
+    pv = c.post(f"/api/datasets/{ds['id']}/transforms/preview", json=fix).json()
+    assert pv["values_lost"] == 0 and pv["examples"][0]["before"].startswith("Rs.")
+    applied = c.post(f"/api/datasets/{ds['id']}/transforms", json=fix)
+    assert applied.status_code == 200, applied.text
+    r = c.post("/api/analyses", json=q)
+    assert r.status_code == 200, r.text
+    expected = sum(100000 + i * 1000 for i in range(40))
+    assert r.json()["result"]["metadata"]["total"] == pytest.approx(expected)
+    rep = c.post(f"/api/datasets/{ds['id']}/transforms/replay").json()
+    assert rep["reproducible"] and len(rep["steps"]) == 1
+    undo = c.post(f"/api/datasets/{ds['id']}/transforms/undo").json()
+    assert undo["undone"]["status"] == "undone"
+    assert c.post("/api/analyses", json=q).json()["detail"]["code"] == "COLUMN_NEEDS_PARSING"
+    hist = c.get(f"/api/datasets/{ds['id']}/transforms").json()
+    assert [h["status"] for h in hist] == ["undone"]
+    assert c.post(f"/api/datasets/{ds['id']}/transforms/undo").status_code == 409

@@ -51,9 +51,8 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     columns = {c["name"] for c in card["columns"]}
     as_of = req.as_of or date.today()
     run_id = str(uuid.uuid4())
-    reader = card.get("reader", {})
-    # xlsx questions run on the selected table, stored as Parquet at profile time
-    kind, path = ("parquet", Path(reader["read_path"])) if ds.source_type == "xlsx" else (ds.source_type, Path(ds.raw_uri))
+    reader = card["reader"]  # current snapshot: raw CSV, the selected workbook table, or the latest cleaned Parquet
+    kind, path = reader["kind"], Path(reader["read_path"])
     try:
         plan, metric, assumptions = build_plan(req.question, card, as_of)
         args = AggregateMetricArgs.model_validate(plan.steps[0].args)

@@ -44,7 +44,7 @@ def classify(col: dict) -> dict:
             if dates["ambiguous"]:
                 parse = {"kind": "date", "format": None, "candidates": dates["candidates"]}
                 evidence.append("the text reads correctly as both dd/mm and mm/dd; the reader's guess is not trusted")
-                warnings.append({"code": "DATE_AMBIGUOUS", "message": f"'{name}': choose dd/mm/yyyy or mm/dd/yyyy."})
+                warnings.append({"code": "DATE_AMBIGUOUS", "column": name, "message": f"'{name}': choose dd/mm/yyyy or mm/dd/yyyy."})
             elif dates["format"]:
                 parse = {"kind": "date", "format": dates["format"]}
     elif "BOOL" in ptype or (distinct <= 2 and samples and {s.strip().lower() for s in samples} <= BOOL_VALUES):
@@ -53,7 +53,7 @@ def classify(col: dict) -> dict:
         if name_has(name, "date") and looks_like_excel_serial([col["min"], col["max"]]):
             sem = "date"; parse = {"kind": "excel_serial"}
             evidence.append("whole numbers in the Excel date-serial range")
-            warnings.append({"code": "EXCEL_EPOCH_AMBIGUOUS", "message": f"'{name}' looks like Excel date numbers; confirm 1900 or 1904 date system."})
+            warnings.append({"code": "EXCEL_EPOCH_AMBIGUOUS", "column": name, "message": f"'{name}' looks like Excel date numbers; confirm 1900 or 1904 date system."})
         elif name_has(name, "percentage") and col["min"] >= 0 and col["max"] <= 100:
             sem = "percentage"; evidence.append("name says rate/percent, values within 0–100")
         elif name_has(name, "identifier") and col["integer"] and uniq >= 0.999:
@@ -74,7 +74,7 @@ def classify(col: dict) -> dict:
         if dates["ambiguous"]:
             sem = "date"; parse = {"kind": "date", "format": None, "candidates": dates["candidates"]}
             evidence.append("text dates that read correctly as both dd/mm and mm/dd")
-            warnings.append({"code": "DATE_AMBIGUOUS", "message": f"'{name}': choose dd/mm/yyyy or mm/dd/yyyy."})
+            warnings.append({"code": "DATE_AMBIGUOUS", "column": name, "message": f"'{name}': choose dd/mm/yyyy or mm/dd/yyyy."})
         elif dates["format"]:
             sem = "date"; parse = {"kind": "date", "format": dates["format"]}
             evidence.append(f"{dates['parse_rate']:.0%} parse as {dates['format']}")
@@ -86,10 +86,11 @@ def classify(col: dict) -> dict:
             unit = "INR" if cur and not pct else None
             parse = {"kind": "number", "parse_rate": num_rate}
             evidence.append(f"{num_rate:.0%} of text values parse as numbers")
+            warnings.append({"code": "NUMBERS_AS_TEXT", "column": name, "message": f"'{name}' holds numbers written as text; convert it to use it in sums."})
             if any(p["needs_unit_confirmation"] for p in hits):
-                warnings.append({"code": "NUMBER_UNIT_UNCONFIRMED", "message": f"'{name}' mixes lakh/crore words with plain numbers; confirm the scale."})
+                warnings.append({"code": "NUMBER_UNIT_UNCONFIRMED", "column": name, "message": f"'{name}' mixes lakh/crore words with plain numbers; confirm the scale."})
             if num_rate < 1:
-                warnings.append({"code": "PARSE_ERRORS", "message": f"'{name}': {1 - num_rate:.0%} of sampled values are not numbers."})
+                warnings.append({"code": "PARSE_ERRORS", "column": name, "message": f"'{name}': {1 - num_rate:.0%} of sampled values are not numbers."})
         elif uniq >= 0.999 and non_null_rate >= 0.995:
             sem = "identifier"; evidence.append("every value unique")
         elif name_has(name, "identifier") and (uniq >= 0.98 or distinct > 50):
@@ -187,3 +188,26 @@ def candidate_questions(cols: list[dict], metrics: list[dict]) -> list[str]:
     dims.sort(key=lambda c: c["distinct"])
     qs = [f"net sales by {d['name']}" + (" last quarter" if has_date else "") for d in dims[:3]]
     return qs
+
+
+def fixes_for(warning: dict, card: dict) -> list[dict]:
+    """One-click confirmations offered for a warning. Each is a transform the user previews, then applies."""
+    col, code = warning.get("column"), warning["code"]
+    if code == "DATE_AMBIGUOUS":
+        return [{"label": "Day first (dd/mm/yyyy)", "operation": "cast_date", "args": {"column": col, "format": "dmy_slash"}},
+                {"label": "Month first (mm/dd/yyyy)", "operation": "cast_date", "args": {"column": col, "format": "mdy_slash"}}]
+    if code in ("NUMBER_UNIT_UNCONFIRMED", "NUMBERS_AS_TEXT", "PARSE_ERRORS"):
+        out = [{"label": "Convert to numbers" + (" (lakh = 1,00,000, crore = 1,00,00,000)" if code == "NUMBER_UNIT_UNCONFIRMED" else ""),
+                "operation": "parse_number", "args": {"column": col, "scale_words": "apply"}}]
+        if code == "NUMBER_UNIT_UNCONFIRMED":
+            out.append({"label": "Convert, leave lakh/crore values empty", "operation": "parse_number", "args": {"column": col, "scale_words": "reject"}})
+        return out
+    if code == "EXCEL_EPOCH_AMBIGUOUS":
+        return [{"label": f"Excel {e} date system", "operation": "excel_serial_date", "args": {"column": col, "epoch": e}} for e in ("1900", "1904")]
+    if code == "TABLE_REGION_AMBIGUOUS":
+        return [{"label": f"Use {t['id']} ({t['data_rows']} rows)", "operation": "select_table", "args": {"table_id": t["id"]}}
+                for t in card.get("workbook", {}).get("tables", []) if not t["hidden"] and t["id"] != card.get("table_id")]
+    if code == "HEADER_DEPTH_AMBIGUOUS":
+        return [{"label": f"{n} header row{'s' if n > 1 else ''}", "operation": "set_header_rows", "args": {"table_id": card["table_id"], "rows": n}}
+                for n in (1, 2, 3) if n != card.get("reader", {}).get("header_rows")]
+    return []

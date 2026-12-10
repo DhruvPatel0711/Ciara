@@ -22,7 +22,8 @@ class Dataset(Base):
     source_type: Mapped[str] = mapped_column(String(16))
     raw_uri: Mapped[str] = mapped_column(Text)
     row_count: Mapped[int | None] = mapped_column(BigInteger)
-    profile_json: Mapped[dict | None] = mapped_column(JSON)
+    profile_json: Mapped[dict | None] = mapped_column(JSON)  # card of the current snapshot
+    raw_profile_json: Mapped[dict | None] = mapped_column(JSON)  # card of the untouched upload
     sensitivity: Mapped[str] = mapped_column(String(24), default="unknown")
     created_at: Mapped[datetime] = mapped_column(default=now)
 
@@ -51,14 +52,24 @@ class Column(Base):
 
 
 class Transform(Base):
+    """One user-approved cleaning step. Immutable; undo marks it 'undone', replay re-runs the applied chain from raw."""
+
     __tablename__ = "transforms"
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
-    input_table_id: Mapped[str] = mapped_column(String(36))
+    dataset_id: Mapped[str] = mapped_column(ForeignKey("datasets.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
     operation: Mapped[str] = mapped_column(String(48))
     args_json: Mapped[dict] = mapped_column(JSON)
-    output_table_id: Mapped[str | None] = mapped_column(String(36))
-    approved_by: Mapped[str | None] = mapped_column(String(64))
-    code_hash: Mapped[str | None] = mapped_column(String(80))
+    sql: Mapped[str | None] = mapped_column(Text)
+    input_uri: Mapped[str] = mapped_column(Text)
+    output_uri: Mapped[str] = mapped_column(Text)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    preview_json: Mapped[dict] = mapped_column(JSON)
+    card_json: Mapped[dict] = mapped_column(JSON)
+    overrides: Mapped[list] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(12), default="applied")  # applied | undone
+    approved_by: Mapped[str] = mapped_column(String(64), default="local_user")
+    created_at: Mapped[datetime] = mapped_column(default=now)
 
 
 class AnalysisRun(Base):
