@@ -3,26 +3,12 @@
 import re
 from dataclasses import dataclass
 from datetime import date
-from pathlib import Path
-
 import duckdb
 
-from .profile import open_table
 from ..tools.schemas import AggregateMetricArgs, AnalysisPlan, Period, PlanStep
 
-# Working metric contracts (research 15-Phase/03: local, user-editable, not certified).
-METRICS = {
-    "net_sales": {
-        "name": "Net sales",
-        "synonyms": ["net sales", "net revenue", "sales", "revenue"],
-        "formula_ast": {"agg": "sum", "expr": {"op": "sub", "args": [
-            {"col": "gross_amount_inr"}, {"col": "discount_inr"}, {"col": "return_amount_inr"}]}},
-        "definition": "sum(gross_amount_inr − discount_inr − return_amount_inr)",
-        "time_column": "invoice_date",
-        "unit": "INR",
-        "status": "working",
-    }
-}
+SYNONYMS = {"net_sales": ["net sales", "net revenue", "sales", "revenue"]}
+NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC")
 QUARTER_MONTHS = {1: "Jan–Mar", 2: "Apr–Jun", 3: "Jul–Sep", 4: "Oct–Dec"}
 
 
@@ -51,18 +37,23 @@ def last_completed_quarter(as_of: date) -> Period:
     return Period(start=start.isoformat(), end=end.isoformat(), label=label)
 
 
+def norm(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+
+
 def parse_intent(question: str, columns: set[str]) -> Intent:
-    """shortcut: keyword rules for the S0 question shape '<metric> by <column> [last quarter]'; the LLM planner replaces this."""
+    """shortcut: keyword rules for the question shape '<metric> by <column> [last quarter]'; the LLM planner replaces this."""
     q = question.lower().strip()
-    metric = next((k for k, m in METRICS.items() if any(s in q for s in m["synonyms"])), None)
+    metric = next((k for k, syn in SYNONYMS.items() if any(s in q for s in syn)), None)
     if not metric:
         raise AnalysisError("METRIC_UNDEFINED", "I can't find a defined metric in the question. Known: net sales.")
-    by = re.search(r"\bby\s+([a-z_ ]+?)(?:\s+(?:in|for|during|over|last|this|previous)\b|$)", q)
+    by = re.search(r"\bby\s+(.+?)(?:\s+(?:in|for|during|over|last|this|previous)\b|$)", q)
     if not by:
         raise AnalysisError("NEEDS_CLARIFICATION", "Which column should I group by (for example region)?")
-    group_by = by.group(1).strip().replace(" ", "_")
-    if group_by not in columns:
-        raise AnalysisError("COLUMN_NOT_FOUND", f"There is no column called '{group_by}' in this file.")
+    wanted = norm(by.group(1))
+    group_by = next((c for c in columns if norm(c) == wanted), None)
+    if not group_by:
+        raise AnalysisError("COLUMN_NOT_FOUND", f"There is no column called '{by.group(1).strip()}' in this file.")
     if "last quarter" in q or "previous quarter" in q:
         period = "last_quarter"
     elif not re.search(r"\b(quarter|month|year|week|day|today|yesterday|since|between|ytd|mtd|q[1-4]|fy\d*|\d{4}|"
@@ -74,20 +65,36 @@ def parse_intent(question: str, columns: set[str]) -> Intent:
     return Intent(metric, group_by, period)
 
 
-def build_plan(question: str, table_id: str, columns: set[str], as_of: date) -> tuple[AnalysisPlan, list[str]]:
+def metric_contract(metric_id: str, card: dict) -> dict:
+    """Working definition built from the data card's candidate metric (research 15-Phase/03). Not certified."""
+    cand = next((m for m in card.get("candidate_metrics", []) if m["id"] == metric_id), None)
+    if not cand:
+        raise AnalysisError("METRIC_UNDEFINED", "This file has no gross-sales column to build net sales from.")
+    cols = {c["name"]: c for c in card["columns"]}
+    text_cols = [c for c in cand["columns"] if not any(t in cols[c]["physical_type"].upper() for t in NUMERIC)]
+    if text_cols:
+        raise AnalysisError("COLUMN_NEEDS_PARSING", f"{', '.join(text_cols)} hold numbers as text (e.g. 'Rs. 1,00,000'); confirm how to read them first.")
+    time_col = next((c["name"] for c in card["columns"] if c["role"] == "timestamp"), None)
+    gross, *less = cand["columns"]
+    return {
+        "id": metric_id, "name": cand["name"], "status": "working", "unit": "INR", "time_column": time_col,
+        "formula_ast": {"agg": "sum", "expr": {"op": "sub", "args": [{"col": c} for c in cand["columns"]]}},
+        "definition": f"sum({' − '.join([gross, *less])})",
+    }
+
+
+def build_plan(question: str, card: dict, as_of: date) -> tuple[AnalysisPlan, dict, list[str]]:
+    columns = {c["name"] for c in card["columns"]}
     intent = parse_intent(question, columns)
-    metric = METRICS[intent.metric]
-    missing = [c["col"] for c in metric["formula_ast"]["expr"]["args"] if c["col"] not in columns]
-    if metric["time_column"] not in columns:
-        missing.append(metric["time_column"])
-    if missing:
-        raise AnalysisError("COLUMN_NOT_FOUND", f"Net sales needs columns that this file lacks: {', '.join(missing)}.")
+    metric = metric_contract(intent.metric, card)
     assumptions = [f"{metric['name']} = {metric['definition']} (working definition, not certified)."]
     period = None
     if intent.period_phrase == "last_quarter":
+        if not metric["time_column"]:
+            raise AnalysisError("COLUMN_NOT_FOUND", "There is no date column to find last quarter.")
         period = last_completed_quarter(as_of)
         assumptions.append(f"'Last quarter' = last completed calendar quarter before {as_of.isoformat()}: {period.label}.")
-    args = AggregateMetricArgs(table_id=table_id, metric=intent.metric, group_by=[intent.group_by], period=period)
+    args = AggregateMetricArgs(table_id=card.get("table_id", "t"), metric=intent.metric, group_by=[intent.group_by], period=period)
     plan = AnalysisPlan(
         question=question, needs_clarification=False, clarifying_question=None, risk="low",
         steps=[
@@ -96,7 +103,7 @@ def build_plan(question: str, table_id: str, columns: set[str], as_of: date) -> 
             PlanStep(id="s3", tool="render_report", purpose="HTML report with bound sentence", args={"from": ["s1", "s2"]}, depends_on=["s2"]),
         ],
     )
-    return plan, assumptions
+    return plan, metric, assumptions
 
 
 def sql_expr(node: dict, columns: set[str]) -> str:
@@ -112,8 +119,7 @@ def sql_expr(node: dict, columns: set[str]) -> str:
     raise AnalysisError("METRIC_UNDEFINED", f"Unsupported formula node {node}")
 
 
-def aggregate_metric(args: AggregateMetricArgs, raw_path: Path, columns: set[str], derived_dir: Path) -> dict:
-    metric = METRICS[args.metric]
+def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str], open_view) -> dict:
     for g in args.group_by:
         if g not in columns:
             raise AnalysisError("COLUMN_NOT_FOUND", f"Unknown column {g}")
@@ -128,7 +134,7 @@ def aggregate_metric(args: AggregateMetricArgs, raw_path: Path, columns: set[str
     total_sql = f"SELECT {value} AS value, count(*) FROM t {where}"
     con = duckdb.connect()
     try:
-        open_table(con, raw_path, "csv", derived_dir, check_rows=False)
+        open_view(con)
         rows = con.execute(sql, params).fetchall()
         total, total_rows = con.execute(total_sql, params).fetchone()
     finally:

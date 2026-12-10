@@ -5,9 +5,9 @@ import csv
 from pathlib import Path
 
 import duckdb
-import pandas as pd
 
 from .semantics import candidate_metrics, candidate_questions, classify
+from .workbook import discover
 
 PREVIEW_ROWS = 5
 SAMPLE_ROWS = 1000
@@ -85,8 +85,7 @@ def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_di
     elif kind == "json":
         con.read_json(str(path)).create_view("t")
     else:
-        # shortcut: first sheet only, loaded into memory; replaced by table-region discovery (P1 xlsx step).
-        con.register("t", pd.read_excel(path, sheet_name=0, engine="openpyxl"))
+        raise ValueError(f"open_table does not read {kind}; xlsx tables are profiled through Parquet")
     return {"read_path": str(path), "encoding": None, "transcoded": False}
 
 
@@ -118,6 +117,8 @@ def sample(con: duckdb.DuckDBPyConnection, view: str, q: str) -> list[str]:
 
 def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict:
     derived_dir = derived_dir or path.parent.parent / "derived"
+    if kind == "xlsx":
+        return profile_workbook(path, derived_dir)
     con = duckdb.connect()
     try:
         reader = open_table(con, path, kind, derived_dir)
@@ -170,3 +171,26 @@ def tidy(v):
     except (TypeError, ValueError):
         return str(v)  # dates and text stay as DuckDB prints them
     return str(int(f)) if f.is_integer() else f"{f:.2f}"
+
+
+def profile_workbook(path: Path, derived_dir: Path) -> dict:
+    """Profile every table region as Parquet; the data card describes the selected one and lists the rest."""
+    wb = discover(path)
+    derived_dir.mkdir(parents=True, exist_ok=True)
+    tables = []
+    for i, t in enumerate(wb["tables"]):
+        pq = derived_dir / f"{path.stem}.t{i}.parquet"
+        with duckdb.connect() as con:  # DuckDB writes Parquet itself: no pyarrow dependency
+            con.register("frame", t["frame"])
+            con.execute(f"COPY frame TO {sql_str(pq)} (FORMAT parquet)")
+        tables.append({k: v for k, v in t.items() if k != "frame"} | {"parquet": str(pq)})
+    if not wb["selected"]:
+        raise ValueError("No table with at least 2 rows and 2 columns was found in the workbook")
+    selected = next(t for t in tables if t["id"] == wb["selected"])
+    card = profile_file(Path(selected["parquet"]), "parquet", derived_dir)
+    card["table_id"] = selected["id"]
+    card["reader"] = {"read_path": selected["parquet"], "sheet": selected["sheet"], "range": selected["range"],
+                      "header_rows": selected["header_rows"], "epoch_1904": wb["epoch_1904"]}
+    card["workbook"] = {"sheets": wb["sheets"], "tables": tables, "selected": wb["selected"]}
+    card["warnings"] = wb["warnings"] + card["warnings"]
+    return card

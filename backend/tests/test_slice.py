@@ -117,3 +117,21 @@ def test_period_question_refused_on_ambiguous_dates(run):
     up = c.post("/api/datasets", files={"file": ("amb.csv", io.BytesIO(rows.encode()), "text/csv")}).json()
     r = c.post("/api/analyses", json={"dataset_id": up["id"], "question": "net sales by region last quarter", "as_of": AS_OF})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "DATE_AMBIGUOUS"
+
+
+def test_xlsx_question_runs_on_selected_table(run):
+    c, _, _ = run
+    up = c.post("/api/datasets", files={"file": ("wb.xlsx", (SAMPLE.parent / "messy_workbook.xlsx").read_bytes(), "application/octet-stream")})
+    assert up.status_code == 200, up.text
+    r = c.post("/api/analyses", json={"dataset_id": up.json()["id"], "question": "net sales by region last quarter", "as_of": AS_OF})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["result"]["columns"][0] == "Region" and all(body["checks"].values())
+    assert "Sales / Gross (₹) − Sales / Discount (₹)" in body["result"]["metadata"]["definition"]
+
+
+def test_text_money_column_asks_for_parsing(run):
+    c, _, _ = run
+    up = c.post("/api/datasets", files={"file": ("m.csv", (SAMPLE.parent / "messy_sales.csv").read_bytes(), "text/csv")}).json()
+    r = c.post("/api/analyses", json={"dataset_id": up["id"], "question": "net sales by region", "as_of": AS_OF})
+    assert r.status_code == 422 and r.json()["detail"]["code"] in ("METRIC_UNDEFINED", "COLUMN_NEEDS_PARSING")

@@ -11,7 +11,8 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import AnalysisRun, Artifact, Claim, Dataset, LineageEvent, get_session
-from ..engine.analysis import METRICS, AnalysisError, aggregate_metric, build_plan
+from ..engine.analysis import AnalysisError, aggregate_metric, build_plan
+from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, render_claim, validate_claim
 from ..engine.report import build_figure, chart_spec, check_chart_matches_table, render_html
 from ..tools.schemas import AggregateMetricArgs
@@ -46,19 +47,22 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     ds = db.get(Dataset, req.dataset_id)
     if not ds:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Dataset not found"})
-    if ds.source_type != "csv":
-        raise HTTPException(422, {"code": "UNSUPPORTED_IN_SLICE", "message": "Questions work on CSV files for now."})
-    columns = {c["name"] for c in ds.profile_json["columns"]}
+    card = ds.profile_json
+    columns = {c["name"] for c in card["columns"]}
     as_of = req.as_of or date.today()
     run_id = str(uuid.uuid4())
+    reader = card.get("reader", {})
+    # xlsx questions run on the selected table, stored as Parquet at profile time
+    kind, path = ("parquet", Path(reader["read_path"])) if ds.source_type == "xlsx" else (ds.source_type, Path(ds.raw_uri))
     try:
-        plan, assumptions = build_plan(req.question, ds.id, columns, as_of)
+        plan, metric, assumptions = build_plan(req.question, card, as_of)
         args = AggregateMetricArgs.model_validate(plan.steps[0].args)
         if args.period:
-            time_col = next(c for c in ds.profile_json["columns"] if c["name"] == METRICS[args.metric]["time_column"])
+            time_col = next(c for c in card["columns"] if c["name"] == metric["time_column"])
             if any(w["code"] == "DATE_AMBIGUOUS" for w in time_col.get("warnings", [])):
                 raise AnalysisError("DATE_AMBIGUOUS", f"'{time_col['name']}' could be dd/mm or mm/dd; confirm the format before a period question.")
-        result = aggregate_metric(args, Path(ds.raw_uri), columns, settings.storage_dir / "derived")
+        result = aggregate_metric(args, metric, columns,
+                                  lambda con: open_table(con, path, kind, settings.storage_dir / "derived", check_rows=False))
     except AnalysisError as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
 

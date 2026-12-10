@@ -75,3 +75,15 @@ def test_classifier_excel_serial_and_boolean():
     flag = classify({"name": "is_returned", "physical_type": "VARCHAR", "n": 10, "non_null": 10, "distinct": 2,
                      "avg_len": 3, "samples": ["yes", "no", "yes"]})
     assert flag["semantic_type"] == "boolean" and flag["role"] == "dimension"
+
+
+def test_workbook_tables_headers_and_hidden_sheet():
+    w = profile_file(SAMPLES / "messy_workbook.xlsx", "xlsx", Path(tempfile.mkdtemp()))
+    assert w["table_id"] == "Report!A3:E34" and w["row_count"] == 30
+    assert [t["id"] for t in w["workbook"]["tables"]] == ["Report!A3:E34", "Report!B37:C41", "old_data!A1:B2"]
+    assert {s["name"]: s["state"] for s in w["workbook"]["sheets"]} == {"Report": "visible", "old_data": "hidden"}
+    assert {"HIDDEN_SHEET", "TABLE_REGION_AMBIGUOUS", "HEADER_DEPTH_AMBIGUOUS"} <= {x["code"] for x in w["warnings"]}
+    c = cols(w)
+    assert list(c) == ["Invoice / No.", "Invoice / Date", "Sales / Gross (₹)", "Sales / Discount (₹)", "Region"]
+    assert c["Invoice / Date"]["role"] == "timestamp" and c["Sales / Gross (₹)"]["semantic_type"] == "currency"
+    assert w["candidate_questions"] == ["net sales by Region last quarter"]
