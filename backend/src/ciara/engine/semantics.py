@@ -12,6 +12,7 @@ TOKENS = {
     "percentage": r"\b(pct|percent|percentage|rate|ratio|share|margin)\b|%",
     "count": r"\b(qty|quantity|units|count|pcs|pieces|items)\b",
     "semi_additive": r"\b(balance|stock|inventory|closing|opening|headcount)\b",
+    "non_additive": r"\b(price|rate|mrp|ratio|avg|average|mean|per)\b",
     "sensitive": r"\b(email|phone|mobile|name|address|pan|aadhaar|dob|ifsc|upi)\b",
 }
 BOOL_VALUES = {"true", "false", "yes", "no", "y", "n", "0", "1", "t", "f"}
@@ -147,6 +148,8 @@ def role_candidates(sem: str, name: str, non_null_rate: float, uniq: float, dist
 
 def additivity(sem: str, name: str) -> str:
     if sem in ("currency", "count", "quantity"):
+        if name_has(name, "non_additive"):
+            return "non_additive"  # a unit price or rate is averaged with weights, never summed
         return "semi_additive" if name_has(name, "semi_additive") else "additive"
     if sem == "percentage":
         return "non_additive"

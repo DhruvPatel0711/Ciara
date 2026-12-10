@@ -68,22 +68,22 @@ def sniff_delimiter(path: Path) -> str:
         return ","
 
 
-def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_dir: Path, check_rows: bool = True) -> dict:
-    """Create view t over the file and return how it was read."""
+def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_dir: Path, check_rows: bool = True, name: str = "t") -> dict:
+    """Create view `name` (and `name`_raw for CSV text) over the file and return how it was read."""
     if kind == "csv":
         read_path, enc = readable_csv(path, derived_dir)
         delim = sniff_delimiter(read_path)
         opts = f"delim = {sql_lit(delim)}, header = true, sample_size = 20480, ignore_errors = true"
-        con.execute(f"CREATE VIEW t AS SELECT * FROM read_csv({sql_str(read_path)}, {opts})")
+        con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_csv({sql_str(read_path)}, {opts})")
         # Raw text view: lets us re-check values DuckDB auto-typed (e.g. dates it parsed with a guessed format).
-        con.execute(f"CREATE VIEW t_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, all_varchar = true, ignore_errors = true)")
+        con.execute(f"CREATE VIEW {name}_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, all_varchar = true, ignore_errors = true)")
         bad = malformed_rows(read_path, delim) if check_rows else []
         return {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim,
                 "rejected_rows": len(bad), "rejected_examples": bad[:5]}
     if kind == "parquet":
-        con.read_parquet(str(path)).create_view("t")
+        con.read_parquet(str(path)).create_view(name)
     elif kind == "json":
-        con.read_json(str(path)).create_view("t")
+        con.read_json(str(path)).create_view(name)
     else:
         raise ValueError(f"open_table does not read {kind}; xlsx tables are profiled through Parquet")
     return {"kind": kind, "read_path": str(path), "encoding": None, "transcoded": False}

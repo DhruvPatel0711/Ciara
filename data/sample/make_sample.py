@@ -1,5 +1,7 @@
-"""Generate data/sample/india_sales.csv: synthetic India retail sales, no real people.
-Deterministic (seed 7). Run: python data/sample/make_sample.py"""
+"""Generate synthetic India retail data, no real people. Deterministic. Run: python data/sample/make_sample.py
+- india_sales.csv  3,000 invoice lines (seed 7)
+- customers.csv    one row per customer_id used in sales (many-to-one target), 20 sales IDs left out on purpose
+- promotions.csv   promo codes per invoice; some invoices have 2–3 promos (a join here multiplies revenue)"""
 
 import csv
 import random
@@ -45,9 +47,34 @@ def rows(n=3000, seed=7):
         }
 
 
-if __name__ == "__main__":
-    with OUT.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, FIELDS)
+def write(name: str, fields: list[str], data) -> None:
+    with OUT.with_name(name).open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fields)
         w.writeheader()
-        w.writerows(rows())
-    print(f"wrote {OUT}")
+        w.writerows(data)
+
+
+def customers(sales: list[dict]) -> list[dict]:
+    rng = random.Random(8)
+    ids = sorted({r["customer_id"] for r in sales})[20:]  # first 20 IDs missing: unmatched rows for the join check
+    return [{"customer_id": c, "segment": rng.choice(["Retail", "Wholesale", "Corporate"]),
+             "city_tier": rng.choice(["Tier 1", "Tier 2", "Tier 3"]), "joined_on": f"20{rng.randrange(19, 26)}-0{rng.randrange(1, 10)}-15"}
+            for c in ids]
+
+
+def promotions(sales: list[dict]) -> list[dict]:
+    rng = random.Random(9)
+    out = []
+    for r in sales:
+        if rng.random() < 0.3:
+            for code in rng.sample(["DIWALI10", "UPI5", "NEWUSER", "BULK7"], rng.choice([1, 1, 2, 3])):
+                out.append({"invoice_no": r["invoice_no"], "promo_code": code})
+    return out
+
+
+if __name__ == "__main__":
+    sales = list(rows())
+    write("india_sales.csv", FIELDS, sales)
+    write("customers.csv", ["customer_id", "segment", "city_tier", "joined_on"], customers(sales))
+    write("promotions.csv", ["invoice_no", "promo_code"], promotions(sales))
+    print("wrote india_sales.csv, customers.csv, promotions.csv")

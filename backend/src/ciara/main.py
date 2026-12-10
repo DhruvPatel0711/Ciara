@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from .api import analyses, datasets, transforms
+from .api import analyses, datasets, relationships, transforms
 from .config import settings
 from .db import engine, init_db
 
@@ -25,6 +25,7 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_me
 app.include_router(datasets.router)
 app.include_router(analyses.router)
 app.include_router(transforms.router)
+app.include_router(relationships.router)
 
 
 @app.get("/api/health")
