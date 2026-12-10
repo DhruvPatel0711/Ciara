@@ -134,7 +134,7 @@ def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str],
     total_sql = f"SELECT {value} AS value, count(*) FROM t {where}"
     con = duckdb.connect()
     try:
-        open_view(con)
+        join = open_view(con)
         rows = con.execute(sql, params).fetchall()
         total, total_rows = con.execute(total_sql, params).fetchone()
     finally:
@@ -149,6 +149,7 @@ def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str],
         raise AnalysisError("RECONCILIATION_FAILED", f"Group total {group_sum} ≠ independent total {total}.")
     return {
         "kind": "result_table",
+        "join": join if isinstance(join, dict) and "unmatched" in join else None,
         "columns": [*args.group_by, args.metric, "row_count"],
         "rows": result_rows,
         "metadata": {

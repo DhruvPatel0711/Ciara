@@ -64,3 +64,33 @@ def test_shared_dimension_is_not_a_relationship(rels):
     again = c.post("/api/relationships/infer").json()
     pairs = {(r["left_filename"], r["right_filename"], r["left_column"]) for r in again}
     assert not any(col == "region" for *_, col in pairs)
+
+
+def test_question_by_related_column_uses_safe_join(rels):
+    c, found = rels
+    sales_id = found[("india_sales.csv", "customers.csv", "customer_id")]["left_dataset_id"]
+    q = {"dataset_id": sales_id, "question": "net sales by segment", "as_of": "2026-12-10"}
+    r = c.post("/api/analyses", json=q)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    groups = {row["segment"]: row["net_sales"] for row in body["result"]["rows"]}
+    assert set(groups) == {"Retail", "Wholesale", "Corporate", "(not matched)"}
+    assert body["result"]["metadata"]["reconciled"] and all(body["checks"].values())
+    assert any("customers.csv" in a for a in body["assumptions"]) and any("79 row(s)" in a for a in body["assumptions"])
+    # the joined total equals the unjoined total: nothing was double-counted
+    whole = c.post("/api/analyses", json={**q, "question": "net sales by region"}).json()
+    assert body["result"]["metadata"]["total"] == pytest.approx(whole["result"]["metadata"]["total"])
+
+
+def test_question_by_one_to_many_column_is_refused(rels):
+    c, found = rels
+    sales_id = found[("india_sales.csv", "promotions.csv", "invoice_no")]["left_dataset_id"]
+    r = c.post("/api/analyses", json={"dataset_id": sales_id, "question": "net sales by promo_code", "as_of": "2026-12-10"})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "JOIN_MULTIPLIES_MEASURE"
+
+
+def test_compare_by_related_column(rels):
+    c, found = rels
+    sales_id = found[("india_sales.csv", "customers.csv", "customer_id")]["left_dataset_id"]
+    r = c.post("/api/analyses/compare", json={"dataset_id": sales_id, "outcome": "net_sales", "group": "segment"}).json()
+    assert r["method"] in ("kruskal_wallis", "welch_anova") and r["errors"] == []

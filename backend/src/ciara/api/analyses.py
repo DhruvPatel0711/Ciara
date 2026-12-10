@@ -10,14 +10,17 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..db import AnalysisRun, Artifact, Claim, Dataset, LineageEvent, get_session
+from ..db import AnalysisRun, Artifact, Claim, Dataset, LineageEvent, Relationship, get_session
 import duckdb
+from sqlalchemy import select
 
 from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, metric_contract, sql_expr
+from ..engine.joins import blocked_message, open_joined, related_columns
 from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, render_claim, stats_claim, validate_claim
 from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table, render_html
 from ..engine.stats import StatsError, run as stats_run
+from .relationships import view as view_rel
 from ..tools.schemas import AggregateMetricArgs
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -51,20 +54,24 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     if not ds:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Dataset not found"})
     card = ds.profile_json
-    columns = {c["name"] for c in card["columns"]}
     as_of = req.as_of or date.today()
     run_id = str(uuid.uuid4())
-    reader = card["reader"]  # current snapshot: raw CSV, the selected workbook table, or the latest cleaned Parquet
-    kind, path = reader["kind"], Path(reader["read_path"])
     try:
-        plan, metric, assumptions = build_plan(req.question, card, as_of)
+        related = related_for(db, ds)
+        plan_card = {**card, "columns": card["columns"] + [{"name": n, "physical_type": "VARCHAR", "role": "dimension",
+                                                             "semantic_type": "category"} for n in related]}
+        plan, metric, assumptions = build_plan(req.question, plan_card, as_of)
         args = AggregateMetricArgs.model_validate(plan.steps[0].args)
+        opener, columns, note = table_opener(db, ds, args.group_by[0], related)
+        if note:
+            assumptions.append(note)
         if args.period:
             time_col = next(c for c in card["columns"] if c["name"] == metric["time_column"])
             if any(w["code"] == "DATE_AMBIGUOUS" for w in time_col.get("warnings", [])):
                 raise AnalysisError("DATE_AMBIGUOUS", f"'{time_col['name']}' could be dd/mm or mm/dd; confirm the format before a period question.")
-        result = aggregate_metric(args, metric, columns,
-                                  lambda con: open_table(con, path, kind, settings.storage_dir / "derived", check_rows=False))
+        result = aggregate_metric(args, metric, columns, opener)
+        if result.get("join"):
+            assumptions.append(f"{result['join']['unmatched']:,} row(s) had no match in the related file and are shown as '(not matched)'.")
     except AnalysisError as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
 
@@ -135,16 +142,20 @@ def compare(req: CompareRequest, db: Session = Depends(get_session)):
     cols = {c["name"]: c for c in card["columns"]}
     try:
         outcome_sql, unit, outcome_kind = outcome_expr(req.outcome, card, cols)
-        if req.group not in cols:
+        related = related_for(db, ds)
+        if req.group in related:
+            group_kind = "category"
+        elif req.group in cols:
+            g = cols[req.group]
+            group_kind = "numeric" if any(t in g["physical_type"].upper() for t in NUMERIC) and g["semantic_type"] not in ("identifier", "category", "boolean") else "category"
+            if group_kind == "category" and g["semantic_type"] == "identifier":
+                raise AnalysisError("GROUP_IS_ID", f"'{req.group}' is an ID; group by a category instead.")
+        else:
             raise AnalysisError("COLUMN_NOT_FOUND", f"No column {req.group}")
-        g = cols[req.group]
-        group_kind = "numeric" if any(t in g["physical_type"].upper() for t in NUMERIC) and g["semantic_type"] not in ("identifier", "category", "boolean") else "category"
-        if group_kind == "category" and g["semantic_type"] == "identifier":
-            raise AnalysisError("GROUP_IS_ID", f"'{req.group}' is an ID; group by a category instead.")
-        reader = card["reader"]
+        opener, _, _ = table_opener(db, ds, req.group, related)
         con = duckdb.connect()
         try:
-            open_table(con, Path(reader["read_path"]), reader["kind"], settings.storage_dir / "derived", check_rows=False)
+            opener(con)
             n = con.execute("SELECT count(*) FROM t").fetchone()[0]
             sample = f" USING SAMPLE reservoir({MAX_ROWS} ROWS) REPEATABLE (42)" if n > MAX_ROWS else ""
             gsql = f'"{req.group}"' if group_kind == "numeric" else f'"{req.group}"::VARCHAR'
@@ -177,6 +188,29 @@ def compare(req: CompareRequest, db: Session = Depends(get_session)):
     db.commit()
     return {"run_id": run_id, "method": res["method"], "rejected": res["rejected"], "result": res, "sentence": sentence,
             "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors}
+
+
+def related_for(db: Session, ds: Dataset) -> dict:
+    rels = [view_rel(r) for r in db.scalars(select(Relationship).where(Relationship.approved.is_(True)))]
+    cards = {d.id: d.profile_json for d in db.scalars(select(Dataset))}
+    return related_columns(ds.id, ds.profile_json, rels, cards)
+
+
+def table_opener(db: Session, ds: Dataset, column: str, related: dict):
+    """Opener for view t over the current snapshot, joined to an approved related file when `column` lives there."""
+    card, derived = ds.profile_json, settings.storage_dir / "derived"
+    columns = {c["name"] for c in card["columns"]}
+    if column not in related:
+        r = card["reader"]
+        return (lambda con: open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False)), columns, None
+    link = related[column]
+    rel = link["rel"]
+    if not link["safe"]:
+        raise AnalysisError("JOIN_MULTIPLIES_MEASURE", blocked_message(column, rel))
+    dim = db.get(Dataset, rel["right_dataset_id"]).profile_json
+    note = (f"'{column}' comes from {rel['right_filename']}, joined on {rel['left_column']} = {rel['right_column']} "
+            f"(approved, {rel['cardinality'].replace('_', '-')}).")
+    return (lambda con: open_joined(con, card, dim, rel, column, derived)), columns | {column}, note
 
 
 def outcome_expr(name: str, card: dict, cols: dict) -> tuple[str, str | None, str]:
