@@ -163,3 +163,46 @@ def test_confirm_then_ask_then_undo_and_replay(run):
     hist = c.get(f"/api/datasets/{ds['id']}/transforms").json()
     assert [h["status"] for h in hist] == ["undone"]
     assert c.post(f"/api/datasets/{ds['id']}/transforms/undo").status_code == 409
+
+
+def test_report_pdf_and_xlsx(run):
+    import io
+    from openpyxl import load_workbook
+
+    c, _, body = run
+    base = body["report_url"].removesuffix(".html")
+    pdf = c.get(base + ".pdf")
+    assert pdf.status_code == 200 and pdf.content.startswith(b"%PDF") and b"/Image" in pdf.content
+    assert "attachment" in pdf.headers["content-disposition"]
+    x = c.get(base + ".xlsx")
+    assert x.status_code == 200
+    wb = load_workbook(io.BytesIO(x.content))
+    assert wb.sheetnames == ["Result", "Definitions", "Lineage"]
+    ws = wb["Result"]
+    got = {ws.cell(r, 1).value: ws.cell(r, 2).value for r in range(3, ws.max_row + 1)}
+    assert got == pytest.approx({r["region"]: r["net_sales"] for r in body["result"]["rows"]}, abs=0.005)  # numbers stay numbers
+    assert ws.cell(3, 2).number_format.startswith("[$₹")
+    assert wb["Definitions"]["B2"].value == body["sentence"]
+    assert c.get(base + ".exe").status_code == 404
+
+
+def test_xlsx_cells_cannot_run_formulas():
+    from ciara.engine.export import safe_cell
+
+    assert safe_cell("=HYPERLINK(\"x\")") == "'=HYPERLINK(\"x\")" and safe_cell("@SUM(A1)").startswith("'")
+    assert safe_cell("North") == "North" and safe_cell(-5) == -5
+
+
+def test_plan_then_approve(run):
+    c, up, body = run
+    q = {"dataset_id": up["id"], "question": "net sales by region last quarter", "as_of": AS_OF}
+    p = c.post("/api/analyses/plan", json=q).json()
+    assert p["action"] == {"action": "aggregate", "question": q["question"]} and p["planner"] is None
+    assert "region" in p["steps"][0] and "FY2026-27 Q2" in p["steps"][0]
+    r = c.post(f"/api/analyses/plans/{p['plan_id']}/approve")
+    assert r.status_code == 200 and r.json()["sentence"] == body["sentence"]
+    assert c.post(f"/api/analyses/plans/{p['plan_id']}/approve").json()["detail"]["code"] == "PLAN_NOT_PENDING"
+    p2 = c.post("/api/analyses/plan", json=q).json()
+    assert c.post(f"/api/analyses/plans/{p2['plan_id']}/cancel").json()["status"] == "cancelled"
+    assert c.post(f"/api/analyses/plans/{p2['plan_id']}/approve").status_code == 409
+    assert c.post("/api/analyses/plan", json={**q, "question": "profit by region"}).json()["detail"]["code"] == "METRIC_UNDEFINED"

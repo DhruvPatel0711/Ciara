@@ -49,3 +49,16 @@ def test_refusals(ds):
     assert cmp(c, i, "net_sales", "invoice_no").json()["detail"]["code"] == "GROUP_IS_ID"
     assert cmp(c, i, "net_sales", "city").status_code == 200  # 9 cities: fine
     assert cmp(c, i, "profit", "region").json()["detail"]["code"] == "METRIC_UNDEFINED"
+
+
+def test_compare_reports_export(ds):
+    from html import escape
+
+    c, i = ds
+    for outcome, group in [("net_sales", "region"), ("channel", "region")]:
+        r = cmp(c, i, outcome, group).json()
+        base = r["report_url"].removesuffix(".html")
+        page = c.get(r["report_url"])
+        assert page.status_code == 200 and escape(r["sentence"]) in page.text
+        assert c.get(base + ".pdf").content.startswith(b"%PDF")
+        assert c.get(base + ".xlsx").status_code == 200

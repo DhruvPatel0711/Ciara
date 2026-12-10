@@ -9,6 +9,7 @@ from sqlalchemy import text
 from .api import analyses, datasets, relationships, transforms
 from .config import settings
 from .db import engine, init_db
+from .engine.export import stop_kaleido
 
 
 @asynccontextmanager
@@ -18,6 +19,7 @@ async def lifespan(_: FastAPI):
     except Exception as e:  # app still starts so /api/health can report the DB problem
         print(f"[ciara] database unavailable: {e.__class__.__name__}: {str(e)[:200]}")
     yield
+    stop_kaleido()
 
 
 app = FastAPI(title="Ciara", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")

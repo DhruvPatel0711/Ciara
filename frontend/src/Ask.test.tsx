@@ -6,6 +6,15 @@ vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn()
 vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
+const plan = { plan_id: 'p1', action: { action: 'aggregate', question: 'q' }, steps: ['Add up Net sales for each region.'], assumptions: [], planner: null }
+const ok = (body: unknown) => ({ ok: true, json: async () => body })
+// plan first, then the run once Run is pressed
+const routed = (result: unknown) => vi.fn((url: string) => Promise.resolve(ok(url.endsWith('/plan') ? plan : url.endsWith('/cancel') ? { status: 'cancelled' } : result)))
+async function askAndRun() {
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Run' }))
+}
+
 const run = {
   kind: 'aggregate', planner: null,
   run_id: 'r1',
@@ -19,14 +28,31 @@ const run = {
 }
 
 test('asks the question and shows the bound sentence, Indian-format table and report link', async () => {
-  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => run })
+  const fetchMock = routed(run)
   vi.stubGlobal('fetch', fetchMock)
   render(<Ask datasetId="d1" suggestions={['net sales by region last quarter', 'net sales by channel']} />)
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText(plan.steps[0])).toBeTruthy()
+  expect(fetchMock).toHaveBeenCalledTimes(1)  // nothing runs before approval
+  fireEvent.click(screen.getByRole('button', { name: 'Run' }))
   expect(await screen.findByText(run.sentence)).toBeTruthy()
   expect(screen.getByText('₹16,53,115')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Open HTML report' }).getAttribute('href')).toBe(run.report_url)
-  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ dataset_id: 'd1', question: 'net sales by region last quarter' })
+  expect(screen.getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/analyses/r1/report.pdf')
+  expect(screen.getByRole('link', { name: 'Download Excel' }).getAttribute('href')).toBe('/api/analyses/r1/report.xlsx')
+  expect(fetchMock.mock.calls[0][0]).toBe('/api/analyses/plan')
+  expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ dataset_id: 'd1', question: 'net sales by region last quarter' })
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/analyses/plans/p1/approve')
+})
+
+test('cancel drops the plan without running it', async () => {
+  const fetchMock = routed(run)
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+  await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Plan to approve' })).toBeNull())
+  expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/analyses/plan', '/api/analyses/plans/p1/cancel'])
 })
 
 test('a suggestion chip fills the question box', () => {
@@ -48,12 +74,12 @@ test('renders a compare result with method, rejected method and planner badge', 
     kind: 'compare', run_id: 'c1', method: 'mann_whitney', rejected: [{ method: 'welch_t', why: 'outcome is skewed' }],
     result: { n: 3000, n_dropped_missing_or_suppressed: 0, sampled: false, test: { name: 'Mann–Whitney U', p: 0.005 },
       effect: { kind: 'median_difference', value: 472, ci_low: 55, ci_high: 961 }, describe: [{ channel: 'Store', n: 1200, mean: 1, median: 2, q1: 1, q3: 3 }] },
-    sentence: 'The median net sales for Store is ₹472 higher than for Online.', chart: null, warnings: [], errors: [],
+    sentence: 'The median net sales for Store is ₹472 higher than for Online.', chart: null, warnings: [], errors: [], report_url: null,
     planner: { action: 'compare', rules_said: 'METRIC_UNDEFINED', envelope: { provider: 'groq', model: 'openai/gpt-oss-120b', sent: { columns: ['channel'], cell_values: false } } },
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => cmp }))
+  vi.stubGlobal('fetch', routed(cmp))
   render(<Ask datasetId="d1" suggestions={['do channels differ?']} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await askAndRun()
   expect(await screen.findByText(cmp.sentence)).toBeTruthy()
   expect(screen.getByText(/no cell values/)).toBeTruthy()
   expect(screen.getByText(/not Welch t-test/)).toBeTruthy()
@@ -62,9 +88,9 @@ test('renders a compare result with method, rejected method and planner badge', 
 test('renders a SQL table with its query and caution', async () => {
   const sql = { kind: 'sql', run_id: 's1', planner: null, warnings: [{ code: 'MODEL_WRITTEN_SQL', message: 'check the SQL' }],
     result: { sql: 'SELECT city, count(*) AS n FROM t GROUP BY city', columns: ['city', 'n'], rows: [{ city: 'Pune', n: 344 }], truncated: false } }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => sql }))
+  vi.stubGlobal('fetch', routed(sql))
   render(<Ask datasetId="d1" suggestions={['top cities']} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await askAndRun()
   expect(await screen.findByText('Pune')).toBeTruthy()
   expect(screen.getByText('MODEL_WRITTEN_SQL')).toBeTruthy()
   expect(screen.getByText(sql.result.sql)).toBeTruthy()

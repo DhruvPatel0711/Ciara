@@ -64,6 +64,7 @@ export type CompareRun = {
   warnings: Guard[]
   errors: Guard[]
   planner: Planner
+  report_url: string | null
 }
 export type SqlRun = {
   kind: 'sql'
@@ -73,6 +74,8 @@ export type SqlRun = {
   planner: Planner
 }
 export type Run = Analysis | CompareRun | SqlRun
+export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string }
+export type Plan = { plan_id: string; action: PlanAction; steps: string[]; assumptions: string[]; planner: Planner }
 export type Analysis = {
   kind: 'aggregate'
   planner: Planner
@@ -120,7 +123,9 @@ export const api = {
   health: () => call<Health>('/api/health'),
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
-  analyze: (dataset_id: string, question: string) => call<Run>('/api/analyses', json({ dataset_id, question })),
+  plan: (dataset_id: string, question: string) => call<Plan>('/api/analyses/plan', json({ dataset_id, question })),
+  approve: (planId: string) => call<Run>(`/api/analyses/plans/${planId}/approve`, { method: 'POST' }),
+  cancel: (planId: string) => call<{ status: string }>(`/api/analyses/plans/${planId}/cancel`, { method: 'POST' }),
   previewTransform: (id: string, fix: Fix) => call<TransformPreview>(`/api/datasets/${id}/transforms/preview`, json(fix)),
   applyTransform: (id: string, fix: Fix, overrides: string[]) =>
     call<{ transform: TransformStep; profile: Profile }>(`/api/datasets/${id}/transforms`, json({ ...fix, overrides })),

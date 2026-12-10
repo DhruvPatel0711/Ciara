@@ -17,8 +17,9 @@ from sqlalchemy import select
 from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, metric_contract, sql_expr
 from ..engine.joins import blocked_message, open_joined, related_columns
 from ..engine.profile import open_table
-from ..engine.evidence import build_claim, derive, render_claim, stats_claim, validate_claim
-from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table, render_html
+from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
+from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table
+from ..engine.export import render_html, render_pdf, render_xlsx
 from ..engine.planner import plan_question
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import StatsError, run as stats_run
@@ -41,10 +42,11 @@ def run_dir(run_id: str) -> Path:
     return d
 
 
-def save_artifact(db: Session, run_id: str, kind: str, name: str, content: str) -> str:
+def save_artifact(db: Session, run_id: str, kind: str, name: str, content: str | bytes) -> str:
+    data = content.encode() if isinstance(content, str) else content
     path = run_dir(run_id) / name
-    path.write_text(content, encoding="utf-8")
-    sha = hashlib.sha256(content.encode()).hexdigest()
+    path.write_bytes(data)
+    sha = hashlib.sha256(data).hexdigest()
     art = Artifact(id=str(uuid.uuid4()), run_id=run_id, kind=kind, uri=str(path), sha256=sha, metadata_json={"name": name})
     db.add(art)
     db.add(LineageEvent(run_id=run_id, kind="artifact", tool=kind, output_hash=sha, policy_outcome="allowed"))
@@ -55,9 +57,7 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
     card = ds.profile_json
     run_id = str(uuid.uuid4())
     related = related_for(db, ds)
-    plan_card = {**card, "columns": card["columns"] + [{"name": n, "physical_type": "VARCHAR", "role": "dimension",
-                                                         "semantic_type": "category"} for n in related]}
-    plan, metric, assumptions = build_plan(question, plan_card, as_of)
+    plan, metric, assumptions = build_plan(question, plan_card_for(card, related), as_of)
     args = AggregateMetricArgs.model_validate(plan.steps[0].args)
     opener, columns, note = table_opener(db, ds, args.group_by[0], related)
     if note:
@@ -90,12 +90,19 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
                  evidence_json={"claim": claim, "spans": spans}, validation_status="failed" if errors else "valid"))
     report_url = None
     if not errors:  # export is blocked unless every check passes
-        report = render_html(title=f"{result['metadata']['metric']} by {result['columns'][0]}", question=question,
-                             sentence=sentence, result=result, spec=spec, figure=figure, assumptions=assumptions,
-                             dataset={"filename": ds.filename, "sha256": ds.sha256, "row_count": ds.row_count},
-                             checks=checks, run_id=run_id)
-        save_artifact(db, run_id, "report_html", "report.html", report)
-        report_url = f"/api/analyses/{run_id}/report.html"
+        meta, group = result["metadata"], result["columns"][0]
+        period = meta["period"]["label"] if meta["period"] else "whole file"
+        report_url = save_report(db, run_id, {
+            "title": f"{meta['metric']} by {group}", "question": question, "run_id": run_id, "sentence": sentence,
+            "dataset": dataset_view(ds), "scope": f"period: {period} · rows in scope: {meta['rows_in_scope']:,} of {ds.row_count:,}",
+            "tables": [{"caption": spec["title"], "rows": result["rows"], "columns": [
+                {"key": group, "label": group.replace("_", " ").title(), "style": "text"},
+                {"key": meta["metric_id"], "label": f"{meta['metric']} (₹)", "style": "inr"},
+                {"key": "row_count", "label": "Rows", "style": "int"}]}],
+            "charts": [{"spec": spec, "figure": figure}],
+            "method": {"lines": [f"Definition: {meta['definition']}. Computed by DuckDB from the current snapshot of the file."],
+                       "sql": meta["sql"], "params": meta["params"]},
+            "checks": checks, "assumptions": assumptions + ["Descriptive only: no cause is implied."]})
     db.commit()
     return {
         "kind": "aggregate", "run_id": run_id, "plan": plan.model_dump(), "assumptions": assumptions, "planner": planner,
@@ -105,16 +112,41 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
     }
 
 
-@router.get("/{run_id}/report.html")
-def get_report(run_id: str):
+def dataset_view(ds: Dataset) -> dict:
+    return {"filename": ds.filename, "sha256": ds.sha256, "row_count": ds.row_count}
+
+
+def save_report(db: Session, run_id: str, report: dict) -> str:
+    """Report object + its HTML. PDF and XLSX render from the same object on first download."""
+    save_artifact(db, run_id, "report_object", "report.json", json.dumps(report, default=str))
+    save_artifact(db, run_id, "report_html", "report.html", render_html(report))
+    return f"/api/analyses/{run_id}/report.html"  # .pdf / .xlsx sit beside it
+
+
+EXPORTS = {"html": ("text/html", None),
+           "pdf": ("application/pdf", render_pdf),
+           "xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", render_xlsx)}
+
+
+@router.get("/{run_id}/report.{ext}")
+def get_report(run_id: str, ext: str, db: Session = Depends(get_session)):
     try:
         uuid.UUID(run_id)  # also blocks path traversal
     except ValueError:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Report not found"})
-    path = settings.storage_dir / "runs" / run_id / "report.html"
+    if ext not in EXPORTS:
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "Report format not available"})
+    media, render = EXPORTS[ext]
+    folder = settings.storage_dir / "runs" / run_id
+    path = folder / f"report.{ext}"
     if not path.exists():
-        raise HTTPException(404, {"code": "NOT_FOUND", "message": "Report not found"})
-    return FileResponse(path, media_type="text/html")
+        obj = folder / "report.json"
+        if render is None or not obj.exists():  # no report object means a check failed: export is blocked
+            raise HTTPException(404, {"code": "NOT_FOUND", "message": "Report not found"})
+        save_artifact(db, run_id, f"report_{ext}", path.name, render(json.loads(obj.read_text(encoding="utf-8"))))
+        db.commit()
+    headers = {} if ext == "html" else {"Content-Disposition": f'attachment; filename="ciara-{run_id[:8]}.{ext}"'}
+    return FileResponse(path, media_type=media, headers=headers)
 
 
 class CompareRequest(BaseModel):
@@ -180,9 +212,48 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
     save_artifact(db, run_id, "stats_result", "stats.json", json.dumps(evidence, default=str))
     db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
                  validation_status="failed" if errors else "valid"))
+    report_url = None
+    if not errors:
+        report_url = save_report(db, run_id, compare_report(ds, run_id, req, res, sentence, chart, unit))
     db.commit()
     return {"kind": "compare", "run_id": run_id, "method": res["method"], "rejected": res["rejected"], "result": res,
-            "sentence": sentence, "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors, "planner": planner}
+            "sentence": sentence, "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors,
+            "planner": planner, "report_url": report_url}
+
+
+def compare_report(ds: Dataset, run_id: str, req: CompareRequest, res: dict, sentence: str, chart: dict | None, unit: str | None) -> dict:
+    money = "inr" if unit == "INR" else "num"
+    e = res["effect"]
+    test_rows = [{"item": "Method", "value": res["method"].replace("_", " ")},
+                 {"item": res["test"]["name"] + " p-value", "value": fmt(res["test"]["p"], "p").lstrip("= ")}]
+    if e.get("value") is not None:
+        ci = f" (95% CI {fmt(e['ci_low'], 'r')} to {fmt(e['ci_high'], 'r')})" if e.get("ci_low") is not None else ""
+        test_rows.append({"item": f"Effect ({e['kind'].replace('_', ' ')})", "value": fmt(e["value"], "r") + ci})
+    tables = [{"caption": "Test result", "rows": test_rows, "columns": [
+        {"key": "item", "label": "", "style": "text"}, {"key": "value", "label": "Value", "style": "text"}]}]
+    if res.get("describe"):
+        tables.insert(0, {"caption": f"{req.outcome.replace('_', ' ')} by {req.group.replace('_', ' ')}", "rows": res["describe"], "columns": [
+            {"key": req.group, "label": req.group.replace("_", " ").title(), "style": "text"}, {"key": "n", "label": "n", "style": "int"},
+            *[{"key": k, "label": k.title() if k != "q1" and k != "q3" else k.upper(), "style": money} for k in ("median", "mean", "q1", "q3")]]})
+    if res.get("posthoc"):
+        tables.append({"caption": "Pairwise comparisons (Holm-adjusted)", "rows": [
+            {"pair": f"{x['a']} vs {x['b']}", "p": fmt(x["p"], "p").lstrip("= "), "adj": fmt(x["p_adjusted"], "p").lstrip("= ")} for x in res["posthoc"]],
+            "columns": [{"key": "pair", "label": "Pair", "style": "text"}, {"key": "p", "label": "p", "style": "text"},
+                        {"key": "adj", "label": "Adjusted p", "style": "text"}]})
+    checks = {"every number in the sentence is bound to the result": True}
+    if chart:
+        checks["box plot values equal the group summary"] = True
+    dropped = res.get("n_dropped_missing_or_suppressed") or 0
+    return {
+        "title": f"{req.outcome.replace('_', ' ').capitalize()} across {req.group.replace('_', ' ')}", "question": f"compare {req.outcome} by {req.group}",
+        "run_id": run_id, "sentence": sentence, "dataset": dataset_view(ds),
+        "scope": f"rows used: {res['n']:,} of {ds.row_count:,}" + (f" ({dropped:,} left out: missing or small groups)" if dropped else "")
+                 + (" · random sample" if res.get("sampled") else ""),
+        "tables": tables, "charts": [chart] if chart else [],
+        "method": {"lines": [f"Method chosen by the engine: {res['method'].replace('_', ' ')}."]
+                   + [f"Not {x['method'].replace('_', ' ')}: {x['why']}." for x in res["rejected"]]},
+        "checks": checks,
+        "assumptions": [w["message"] for w in res["warnings"]] + ["Association only: no cause is implied."]}
 
 
 def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
@@ -197,34 +268,122 @@ PLANNER_FALLBACK = {"METRIC_UNDEFINED", "COLUMN_NOT_FOUND", "NEEDS_CLARIFICATION
 
 @router.post("")
 def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
-    """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
+    """Plan and run in one call (no approval step)."""
     ds = dataset_or_404(db, req.dataset_id)
     as_of = req.as_of or date.today()
     try:
-        return aggregate_core(db, ds, req.question, as_of)
-    except AnalysisError as e:
-        if e.code not in PLANNER_FALLBACK:
-            raise HTTPException(422, {"code": e.code, "message": e.message})
-        rules_error = e
-    try:
-        related = related_for(db, ds)
-        plan, envelope = plan_question(req.question, ds.profile_json, related, plan_json)
-        if envelope["provider"] != "ollama":
-            db.add(ConsentLog(id=str(uuid.uuid4()), provider=envelope["provider"], model=envelope["model"], data_class="schema_only",
-                              fields_sent=envelope["sent"]["columns"], purpose="plan a question (no cell values)",
-                              user_decision="policy: names + stats only (user, 2026-12-10)"))
-            db.commit()
-        planner = {"action": plan["action"], "plan": plan, "envelope": envelope, "rules_said": rules_error.code}
-        if plan["action"] == "aggregate":
-            canonical = f"net sales by {plan['group_by']}" + (" last quarter" if plan["period"] == "last_quarter" else "")
-            return aggregate_core(db, ds, canonical, as_of, planner)
-        if plan["action"] == "compare":
-            return compare_core(db, ds, plan["outcome"], plan["group"], planner)
-        return sql_core(db, ds, plan["sql"], plan.get("purpose") or req.question, planner)
-    except PlannerUnavailable:
-        raise HTTPException(422, {"code": rules_error.code, "message": rules_error.message + " (The AI planner is unavailable.)"})
+        p = plan_core(db, ds, req.question, as_of)
+        return execute(db, ds, p["action"], as_of, p["planner"])
     except (AnalysisError, StatsError) as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
+
+
+@router.post("/plan")
+def plan_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
+    """Decide what to run and say it in plain words. Nothing is calculated until the plan is approved."""
+    ds = dataset_or_404(db, req.dataset_id)
+    as_of = req.as_of or date.today()
+    try:
+        p = plan_core(db, ds, req.question, as_of)
+    except AnalysisError as e:
+        raise HTTPException(422, {"code": e.code, "message": e.message})
+    plan_id = str(uuid.uuid4())
+    db.add(AnalysisRun(id=plan_id, question=req.question, status="waiting_for_user", temperature=0,
+                       plan_json={**p, "dataset_id": ds.id, "as_of": as_of.isoformat()},
+                       model_id=p["planner"]["envelope"]["model"] if p["planner"] else "rules"))
+    db.commit()
+    return {"plan_id": plan_id, **p}
+
+
+def pending_plan(db: Session, plan_id: str) -> AnalysisRun:
+    row = db.get(AnalysisRun, plan_id)
+    if not row or row.status != "waiting_for_user":
+        raise HTTPException(409, {"code": "PLAN_NOT_PENDING", "message": "This plan was already run or cancelled; ask again."})
+    return row
+
+
+@router.post("/plans/{plan_id}/approve")
+def approve_plan(plan_id: str, db: Session = Depends(get_session)):
+    row = pending_plan(db, plan_id)
+    p = row.plan_json
+    row.status = "approved"
+    db.commit()
+    try:
+        out = execute(db, dataset_or_404(db, p["dataset_id"]), p["action"], date.fromisoformat(p["as_of"]), p["planner"])
+    except (AnalysisError, StatsError) as e:
+        raise HTTPException(422, {"code": e.code, "message": e.message})
+    row.plan_json = {**p, "run_id": out["run_id"]}
+    db.commit()
+    return out
+
+
+@router.post("/plans/{plan_id}/cancel")
+def cancel_plan(plan_id: str, db: Session = Depends(get_session)):
+    pending_plan(db, plan_id).status = "cancelled"
+    db.commit()
+    return {"plan_id": plan_id, "status": "cancelled"}
+
+
+def plan_card_for(card: dict, related: dict) -> dict:
+    return {**card, "columns": card["columns"] + [{"name": n, "physical_type": "VARCHAR", "role": "dimension",
+                                                   "semantic_type": "category"} for n in related]}
+
+
+def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
+    """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
+    related = related_for(db, ds)
+    try:
+        plan, metric, assumptions = build_plan(question, plan_card_for(ds.profile_json, related), as_of)
+        return {"action": {"action": "aggregate", "question": question}, "planner": None, "assumptions": assumptions,
+                "steps": aggregate_steps(metric, plan.steps[0].args)}
+    except AnalysisError as e:
+        if e.code not in PLANNER_FALLBACK:
+            raise
+        rules_error = e
+    try:
+        plan, envelope = plan_question(question, ds.profile_json, related, plan_json)
+    except PlannerUnavailable:
+        raise AnalysisError(rules_error.code, rules_error.message + " (The AI planner is unavailable.)")
+    if envelope["provider"] != "ollama":
+        db.add(ConsentLog(id=str(uuid.uuid4()), provider=envelope["provider"], model=envelope["model"], data_class="schema_only",
+                          fields_sent=envelope["sent"]["columns"], purpose="plan a question (no cell values)",
+                          user_decision="policy: names + stats only (user, 2026-12-10)"))
+        db.commit()
+    planner = {"action": plan["action"], "plan": plan, "envelope": envelope, "rules_said": rules_error.code}
+    if plan["action"] == "aggregate":
+        canonical = f"net sales by {plan['group_by']}" + (" last quarter" if plan["period"] == "last_quarter" else "")
+        agg, metric, assumptions = build_plan(canonical, plan_card_for(ds.profile_json, related), as_of)
+        action, steps = {"action": "aggregate", "question": canonical}, aggregate_steps(metric, agg.steps[0].args)
+    elif plan["action"] == "compare":
+        assumptions = []
+        action = {"action": "compare", "outcome": plan["outcome"], "group": plan["group"]}
+        steps = [f"Compare {plan['outcome'].replace('_', ' ')} across {plan['group'].replace('_', ' ')}; "
+                 "the engine picks the test from the data (group count, skew, sample size).",
+                 "Draw a box plot from the group summary and check it matches.",
+                 "Write one sentence that reports an association, not a cause; every number points to the result."]
+    else:
+        assumptions = []
+        action = {"action": "sql", "sql": plan["sql"], "purpose": plan.get("purpose") or question}
+        steps = ["Run a read-only query that the AI drafted (shown below); the SQL gate checks it first.",
+                 "Show the table with its SQL. No sentence: the engine does not narrate a query it did not build."]
+    return {"action": action, "planner": planner, "assumptions": assumptions, "steps": steps}
+
+
+def aggregate_steps(metric: dict, args: dict) -> list[str]:
+    group = args["group_by"][0].replace("_", " ")
+    period = f" in {args['period']['label']}" if args.get("period") else " over the whole file"
+    return [f"Add up {metric['name']} ({metric['definition']}) for each {group}{period}.",
+            "Check that the group totals add up to an independent total.",
+            "Draw a bar chart from the same table and check it matches.",
+            "Write one sentence; every number in it must point to a table cell."]
+
+
+def execute(db: Session, ds: Dataset, action: dict, as_of: date, planner: dict | None) -> dict:
+    if action["action"] == "aggregate":
+        return aggregate_core(db, ds, action["question"], as_of, planner)
+    if action["action"] == "compare":
+        return compare_core(db, ds, action["outcome"], action["group"], planner)
+    return sql_core(db, ds, action["sql"], action["purpose"], planner)
 
 
 def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict) -> dict:

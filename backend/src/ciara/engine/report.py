@@ -1,6 +1,5 @@
-"""Chart spec from a result table, chart = table check, and the HTML report."""
+"""Chart specs from result tables and the chart = table checks. Reports render in export.py."""
 
-import html
 import json
 
 import plotly.graph_objects as go
@@ -48,49 +47,6 @@ def check_chart_matches_table(figure: dict, result: dict) -> list[dict]:
     if chart != table:
         return [{"code": "CHART_TABLE_MISMATCH", "message": "Chart values differ from the result table"}]
     return []
-
-
-def render_html(*, title: str, question: str, sentence: str, result: dict, spec: dict, figure: dict,
-                assumptions: list[str], dataset: dict, checks: dict, run_id: str) -> str:
-    e = html.escape
-    meta = result["metadata"]
-    group, metric_id = result["columns"][0], meta["metric_id"]
-    fig_html = go.Figure(figure).to_html(full_html=False, include_plotlyjs=True, config={"displaylogo": False})
-    rows_html = "".join(
-        f"<tr><td>{e(str(r[group]))}</td><td class=n>{e(fmt(r[metric_id], 'inr'))}</td><td class=n>{r['row_count']:,}</td></tr>"
-        for r in result["rows"]
-    )
-    period = meta["period"]["label"] if meta["period"] else "whole file"
-    lis = "".join(f"<li>{e(a)}</li>" for a in assumptions)
-    check_lis = "".join(f"<li>{e(k)}: {'pass' if v else 'FAIL'}</li>" for k, v in checks.items())
-    return f"""<!DOCTYPE html>
-<html lang="en-IN"><head><meta charset="utf-8"><title>{e(title)}</title>
-<style>
-body{{font-family:Inter,system-ui,sans-serif;color:#2b2620;max-width:880px;margin:40px auto;padding:0 20px;line-height:1.5}}
-h1{{font-size:24px}} h2{{font-size:17px;margin-top:32px;border-bottom:1px solid #ece4d8;padding-bottom:4px}}
-.answer{{font-size:18px;background:#fbf3e4;padding:14px 18px;border-radius:8px}}
-table{{border-collapse:collapse;width:100%}} th,td{{text-align:left;padding:6px 10px;border-bottom:1px solid #ece4d8}}
-.n{{text-align:right;font-variant-numeric:tabular-nums}} code,pre{{font-size:12px;background:#f6f2ea;padding:2px 4px}}
-pre{{padding:10px;overflow:auto}} .muted{{color:#7a7064;font-size:13px}}
-</style></head><body>
-<h1>{e(title)}</h1>
-<p class="muted">Question: “{e(question)}” · Run {e(run_id)}</p>
-<h2>Answer</h2><p class="answer">{e(sentence)}</p>
-<h2>Scope and data</h2>
-<p>File <b>{e(dataset['filename'])}</b> (SHA-256 <code>{e(dataset['sha256'][:16])}…</code>) · period: {e(period)} ·
-rows in scope: {meta['rows_in_scope']:,} of {dataset['row_count']:,}.</p>
-<h2>Findings</h2>
-<table><caption class="muted">{e(spec['title'])}</caption>
-<thead><tr><th>{e(group.title())}</th><th class=n>{e(meta['metric'])} (₹)</th><th class=n>Rows</th></tr></thead>
-<tbody>{rows_html}</tbody></table>
-<figure role="img" aria-label="{e(spec['alt_text'])}">{fig_html}</figure>
-<h2>Method and validation</h2>
-<p>Definition: <code>{e(meta['definition'])}</code>. Computed by DuckDB from the raw file:</p>
-<pre>{e(meta['sql'])}
-params: {e(json.dumps(meta['params']))}</pre>
-<ul>{check_lis}</ul>
-<h2>Limitations and assumptions</h2><ul>{lis}<li>Descriptive only: no cause is implied.</li></ul>
-</body></html>"""
 
 
 def box_figure(res: dict, group: str, outcome: str, unit: str | None) -> tuple[dict, dict]:

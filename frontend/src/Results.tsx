@@ -9,7 +9,7 @@ const METHOD: Record<string, string> = {
 }
 const p = (x: number) => (x < 0.001 ? '< 0.001' : x.toFixed(3))
 
-function PlannerBadge({ planner }: { planner: Planner }) {
+export function PlannerBadge({ planner }: { planner: Planner }) {
   if (!planner) return null
   const e = planner.envelope
   return (
@@ -22,6 +22,18 @@ function PlannerBadge({ planner }: { planner: Planner }) {
 function Warnings({ items }: { items: { code: string; message: string }[] }) {
   if (!items.length) return null
   return <ul className="warnings">{items.map((w) => <li key={w.code + w.message}><code>{w.code}</code> {w.message}</li>)}</ul>
+}
+
+function Exports({ url, errors }: { url: string | null; errors: { code: string }[] }) {
+  if (!url) return <p className="error">Report blocked: {errors.map((e) => e.code).join(', ') || 'checks did not pass'}</p>
+  const base = url.replace(/\.html$/, '')
+  return (
+    <p className="exports">
+      <a className="report" href={url} target="_blank" rel="noreferrer">Open HTML report</a>
+      <a className="report" href={`${base}.pdf`} download>Download PDF</a>
+      <a className="report" href={`${base}.xlsx`} download>Download Excel</a>
+    </p>
+  )
 }
 
 function AggregateView({ run }: { run: Analysis }) {
@@ -46,11 +58,7 @@ function AggregateView({ run }: { run: Analysis }) {
         {Object.entries(run.checks).map(([k, ok]) => <li key={k} className={ok ? 'ok' : 'bad'}>{ok ? '✓' : '✗'} {k}</li>)}
       </ul>
       <ul className="muted">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>
-      {run.report_url ? (
-        <a className="report" href={run.report_url} target="_blank" rel="noreferrer">Open HTML report</a>
-      ) : (
-        <p className="error">Report blocked: {run.errors.map((e) => e.code).join(', ')}</p>
-      )}
+      <Exports url={run.report_url} errors={run.errors} />
     </>
   )
 }
@@ -99,6 +107,7 @@ function CompareView({ run }: { run: CompareRun }) {
         )}
       </details>
       <Warnings items={[...run.warnings, ...run.errors]} />
+      <Exports url={run.report_url} errors={run.errors} />
     </>
   )
 }
