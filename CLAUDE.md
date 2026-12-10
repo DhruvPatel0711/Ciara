@@ -26,6 +26,7 @@ evidence-linked reports (HTML / PDF / XLSX). First domain: India retail / e-comm
 - Backend: `cd backend && uv sync && uv run ciara` → http://127.0.0.1:8010 (docs at `/api/docs`; port 8000 belongs to another local project)
 - Frontend: `cd frontend && npm install && npm run dev` → http://127.0.0.1:5180 (proxies `/api` to 8010)
 - Schema change: edit `db.py`, then `cd backend && uv run alembic revision --autogenerate -m "..."` (applied on startup).
+- Gold pack (40 tasks, seeded synthetic data): `cd backend && uv run python -m gold`; also runs inside pytest.
 - Sample data: `data/sample/india_sales.csv` (synthetic; regenerate with `python data/sample/make_sample.py`).
 
 ## Check, cheapest first

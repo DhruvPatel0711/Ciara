@@ -46,6 +46,7 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]  # the gold pack (backend/gold) runs as a test too
 
 [tool.ruff]
 line-length = 160

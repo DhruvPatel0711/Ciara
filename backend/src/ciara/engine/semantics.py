@@ -59,8 +59,8 @@ def classify(col: dict) -> dict:
             warnings.append({"code": "EXCEL_EPOCH_AMBIGUOUS", "column": name, "message": f"'{name}' looks like Excel date numbers; confirm 1900 or 1904 date system."})
         elif name_has(name, "percentage") and col["min"] >= 0 and col["max"] <= 100:
             sem = "percentage"; evidence.append("name says rate/percent, values within 0–100")
-        elif name_has(name, "identifier") and col["integer"] and uniq >= 0.999:
-            sem = "identifier"; evidence.append("whole numbers, unique, id-like name")
+        elif name_has(name, "identifier") and col["integer"] and uniq >= 0.98:  # 99.8% unique codes are still IDs (gold 15)
+            sem = "identifier"; evidence.append("whole numbers, (nearly) unique, id-like name")
         elif name_has(name, "currency"):
             sem = "currency"; unit = "INR" if re.search(r"inr|₹|rs", name.lower()) else None
             evidence.append("money-like name")
@@ -160,7 +160,8 @@ def additivity(sem: str, name: str) -> str:
 
 def candidate_metrics(cols: list[dict]) -> list[dict]:
     """Propose working metrics from roles (research 15-Phase/03). The user accepts or edits them."""
-    money = [c["name"] for c in cols if c["semantic_type"] == "currency" and c["role"] == "measure"]
+    # balances and prices are never summed into a metric (gold 16)
+    money = [c["name"] for c in cols if c["semantic_type"] == "currency" and c["role"] == "measure" and c.get("additive", "additive") == "additive"]
     ids = [c["name"] for c in cols if c["semantic_type"] == "identifier"]
     out = []
     gross = next((m for m in money if "gross" in m.lower()), None)
