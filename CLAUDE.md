@@ -43,5 +43,5 @@ Ruff checks errors only; there is no formatter, and the house style uses long li
   `code-review`. Small tasks need no skill.
 
 ## Out of scope (v1)
-Writeback, autonomous actions, custom code execution, remote DB connectors, causal claims without a design,
+Writeback, autonomous actions, custom code execution, write access to databases, causal claims without a design,
 forecasting without a baseline, regulated decisions (finance statements, clinical, HR, credit), multi-user/auth/roles.
