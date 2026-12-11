@@ -36,6 +36,7 @@ function Exports({ url, errors }: { url: string | null; errors: { code: string }
       <a className="report" href={url} target="_blank" rel="noreferrer">Open HTML report</a>
       <a className="report" href={`${base}.pdf`} download>Download PDF</a>
       <a className="report" href={`${base}.xlsx`} download>Download Excel</a>
+      <a className="report" href={`${base}.docx`} download>Download Word</a>
     </p>
   )
 }

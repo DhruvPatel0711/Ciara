@@ -22,7 +22,7 @@ from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_clai
 from ..engine.report import (box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table,
                              check_forecast_matches_table, forecast_figure)
 from ..engine.forecast import build_forecast, forecast_claim, forecast_result, forecast_series, is_forecast, monthly_series
-from ..engine.export import render_html, render_pdf, render_xlsx
+from ..engine.export import render_docx, render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
 from ..engine.pii import is_personal, mask
 from ..engine.planner import plan_question, refuse_question
@@ -239,12 +239,13 @@ def save_report(db: Session, run_id: str, report: dict) -> str:
     """Report object + its HTML. PDF and XLSX render from the same object on first download."""
     save_artifact(db, run_id, "report_object", "report.json", json.dumps(report, default=str))
     save_artifact(db, run_id, "report_html", "report.html", render_html(report))
-    return f"/api/analyses/{run_id}/report.html"  # .pdf / .xlsx sit beside it
+    return f"/api/analyses/{run_id}/report.html"  # .pdf / .xlsx / .docx sit beside it
 
 
 EXPORTS = {"html": ("text/html", None),
            "pdf": ("application/pdf", render_pdf),
-           "xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", render_xlsx)}
+           "xlsx": ("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", render_xlsx),
+           "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document", render_docx)}
 
 
 @router.get("/{run_id}/report.{ext}")

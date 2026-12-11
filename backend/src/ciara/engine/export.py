@@ -1,4 +1,4 @@
-"""One report object, three renderers: HTML (interactive), PDF (ReportLab + kaleido PNG) and XLSX (openpyxl).
+"""One report object, four renderers: HTML (interactive), PDF (ReportLab + kaleido PNG), DOCX (python-docx) and XLSX (openpyxl).
 
 Report object: {title, question, run_id, sentence, dataset{filename, sha256, row_count}, scope,
 tables[{caption, columns[{key, label, style}], rows}], charts[{spec, figure}],
@@ -181,6 +181,67 @@ def render_pdf(rep: dict) -> bytes:
         canvas.drawRightString(A4[0] - 0.7 * inch, 0.45 * inch, f"Page {d.page}")
 
     doc.build(story, onFirstPage=footer, onLaterPages=footer)
+    return buf.getvalue()
+
+
+# ---------- DOCX ----------
+
+def render_docx(rep: dict) -> bytes:
+    """Same sections as the PDF, as an editable Word file. Cells hold the formatted text the other renderers print."""
+    from docx import Document
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Inches, Pt, RGBColor
+
+    doc = Document()
+    doc.core_properties.title, doc.core_properties.subject = rep["title"], rep["question"]
+    doc.core_properties.author, doc.core_properties.language = "Ciara", "en-IN"
+    muted = RGBColor(0x7A, 0x70, 0x64)
+
+    def small(text: str):
+        run = doc.add_paragraph().add_run(text)
+        run.font.size, run.font.color.rgb = Pt(8.5), muted
+
+    ds, m = rep["dataset"], rep["method"]
+    doc.add_heading(rep["title"], 0)
+    small(f"Question: “{rep['question']}” · Run {rep['run_id']}")
+    doc.add_heading("Answer", 1)
+    doc.add_paragraph(rep["sentence"])
+    doc.add_heading("Scope and data", 1)
+    doc.add_paragraph(f"File {ds['filename']} (SHA-256 {ds['sha256'][:16]}…) · {rep['scope']}")
+    doc.add_heading("Findings", 1)
+    for i, tb in enumerate(rep["tables"]):
+        small(tb["caption"])
+        cols = tb["columns"]
+        table = doc.add_table(rows=1, cols=len(cols))
+        table.style = "Light List"
+        for cell, c in zip(table.rows[0].cells, cols):
+            cell.text = c["label"]
+        for r in tb["rows"]:
+            for cell, c in zip(table.add_row().cells, cols):
+                cell.text = cell_text(r.get(c["key"]), c["style"])
+        for row in table.rows:
+            for cell, c in zip(row.cells, cols):
+                if c["style"] != "text":
+                    cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.RIGHT
+        if i < len(rep["charts"]):
+            ch = rep["charts"][i]
+            doc.add_picture(io.BytesIO(chart_png(ch["figure"])), width=Inches(6.3))
+            doc.inline_shapes[-1]._inline.docPr.set("descr", ch["spec"]["alt_text"])  # alt text for screen readers
+            small("Chart description: " + ch["spec"]["alt_text"])
+    doc.add_heading("Method and validation", 1)
+    for x in m["lines"]:
+        doc.add_paragraph(x)
+    if m.get("sql"):
+        run = doc.add_paragraph().add_run(f"{m['sql']}\nparams: {json.dumps(m.get('params', []))}")
+        run.font.name, run.font.size = "Courier New", Pt(8)
+    for k, v in rep["checks"].items():
+        doc.add_paragraph(f"{k}: {'pass' if v else 'FAIL'}", style="List Bullet")
+    doc.add_heading("Limitations and assumptions", 1)
+    for a in rep["assumptions"]:
+        doc.add_paragraph(a, style="List Bullet")
+    doc.sections[0].footer.paragraphs[0].text = f"Ciara · run {rep['run_id']}"
+    buf = io.BytesIO()
+    doc.save(buf)
     return buf.getvalue()
 
 

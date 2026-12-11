@@ -242,6 +242,21 @@ def test_report_pdf_and_xlsx(run):
     assert c.get(base + ".exe").status_code == 404
 
 
+def test_report_docx(run):
+    import io
+    from docx import Document
+
+    c, _, body = run
+    r = c.get(body["report_url"].removesuffix(".html") + ".docx")
+    assert r.status_code == 200 and "attachment" in r.headers["content-disposition"]
+    doc = Document(io.BytesIO(r.content))
+    text = [p.text for p in doc.paragraphs]
+    assert body["sentence"] in text and "Limitations and assumptions" in text
+    table = doc.tables[0]
+    assert len(table.rows) == len(body["result"]["rows"]) + 1  # header + one row per result row
+    assert doc.inline_shapes and doc.core_properties.language == "en-IN"  # chart embedded as PNG
+
+
 def test_xlsx_cells_cannot_run_formulas():
     from ciara.engine.export import safe_cell
 

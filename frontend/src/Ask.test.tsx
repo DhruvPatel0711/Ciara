@@ -41,6 +41,7 @@ test('asks the question and shows the bound sentence, Indian-format table and re
   expect(screen.getByRole('link', { name: 'Open HTML report' }).getAttribute('href')).toBe(run.report_url)
   expect(screen.getByRole('link', { name: 'Download PDF' }).getAttribute('href')).toBe('/api/analyses/r1/report.pdf')
   expect(screen.getByRole('link', { name: 'Download Excel' }).getAttribute('href')).toBe('/api/analyses/r1/report.xlsx')
+  expect(screen.getByRole('link', { name: 'Download Word' }).getAttribute('href')).toBe('/api/analyses/r1/report.docx')
   expect(fetchMock.mock.calls[0][0]).toBe('/api/analyses/plan')
   expect(JSON.parse((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string)).toEqual({ dataset_id: 'd1', question: 'net sales by region last quarter' })
   expect(fetchMock.mock.calls[1][0]).toBe('/api/analyses/plans/p1/approve')
