@@ -24,6 +24,7 @@ from ..engine.export import render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
 from ..engine.pii import is_personal, mask
 from ..engine.planner import plan_question
+from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
 from ..llm.router import PlannerUnavailable, plan_json
@@ -431,7 +432,7 @@ def edit_plan(plan_id: str, req: PlanEdit, db: Session = Depends(get_session)):
     if req.sql is not None and p["action"]["action"] == "sql":
         note = "You edited the SQL; the SQL gate checks it again before it runs."
         question = row.question
-        new = {"action": {**p["action"], "sql": req.sql}, "planner": p["planner"], "steps": p["steps"],
+        new = {"action": {**{k: v for k, v in p["action"].items() if k != "template"}, "sql": req.sql}, "planner": p["planner"], "steps": p["steps"],
                "assumptions": p["assumptions"] + ([note] if note not in p["assumptions"] else [])}
     elif req.question is not None and req.sql is None:
         question = req.question
@@ -473,6 +474,9 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
                           "If the current period is not complete, compare every period on the same first days only.",
                           "Compute the percent changes in the engine; the sentence leads with the same period last year."]}
     card = plan_card_for(ds.profile_json, related)
+    tpl = shape_sql(question, ds.profile_json)  # skill S1.3: a common shape filled into a fixed SQL template
+    if tpl and tpl["name"] in ("top_n", "median", "share"):  # these words change the aggregation: never a plain total from the rules below
+        return template_plan(db, ds, tpl, related)
     if hit := compare_intent(question, card):  # skill S1.2: compare wording, read by rules
         outcome, group = hit
         guard_group(db, ds, group, related)
@@ -489,6 +493,8 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
         if e.code not in PLANNER_FALLBACK:
             raise
         rules_error = e
+    if tpl:
+        return template_plan(db, ds, tpl, related)
     # Policy (plan: Privacy): a file with personal or sensitive columns is planned by the local model only.
     data_class = ds.profile_json.get("data_class", "internal")
     cloud_ok = data_class not in ("personal", "sensitive") or settings.cloud_with_personal
@@ -527,6 +533,14 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
     return {"action": action, "planner": planner, "assumptions": assumptions, "steps": steps}
 
 
+def template_plan(db: Session, ds: Dataset, tpl: dict, related: dict) -> dict:
+    guard_group(db, ds, tpl["group"], related)
+    return {"action": {"action": "sql", "sql": tpl["sql"], "purpose": tpl["purpose"], "template": tpl["name"]}, "planner": None,
+            "assumptions": [f"Read as: {tpl['purpose']} (a fixed query template; the SQL is shown below)."],
+            "steps": ["Run a fixed read-only query template that the rules filled in (shown below); the SQL gate checks it first.",
+                      "Show the table with its SQL."]}
+
+
 def compare_steps(outcome: str, group: str) -> list[str]:
     return [f"Compare {outcome.replace('_', ' ')} across {group.replace('_', ' ')}; "
             "the engine picks the test from the data (group count, skew, sample size).",
@@ -550,10 +564,10 @@ def execute(db: Session, ds: Dataset, action: dict, as_of: date, planner: dict |
         return compare_core(db, ds, action["outcome"], action["group"], planner)
     if action["action"] == "change":
         return change_core(db, ds, action["question"], as_of)
-    return sql_core(db, ds, action["sql"], action["purpose"], planner)
+    return sql_core(db, ds, action["sql"], action["purpose"], planner, action.get("template"))
 
 
-def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict) -> dict:
+def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict | None, template: str | None = None) -> dict:
     """Read-only query result shown as a table with its SQL. No sentence: the model wrote the query, so the engine
     does not narrate numbers it cannot bind to a checked calculation."""
     try:
@@ -565,12 +579,14 @@ def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict) ->
     result["rows"] = [{k: mask(v) if k in personal else v for k, v in r.items()} for r in result["rows"]]
     run_id = str(uuid.uuid4())
     db.add(AnalysisRun(id=run_id, question=purpose, plan_json={"tool": "execute_readonly_sql", "sql": result["sql"], "planner": planner,
-                                                       "replay": action_replay(ds, {"action": "sql", "sql": sql, "purpose": purpose}, None, planner)},
-                       model_id=planner["envelope"]["model"], temperature=0, status="complete"))
+                                                       "replay": action_replay(ds, {"action": "sql", "sql": sql, "purpose": purpose, "template": template}, None, planner)},
+                       model_id=planner["envelope"]["model"] if planner else f"rules:{template}" if template else "user:sql", temperature=0, status="complete"))
     save_artifact(db, run_id, "sql_result", "result.json", json.dumps(result, default=str))
     db.commit()
-    return {"kind": "sql", "run_id": run_id, "result": result, "sentence": None, "planner": planner, "errors": [],
-            "warnings": [{"code": "MODEL_WRITTEN_SQL", "message": "This table comes from a query the AI drafted; check the SQL before relying on it."}]}
+    warning = ({"code": "RULES_TEMPLATE_SQL", "message": "This table comes from a fixed query template the rules filled in; the SQL is shown."} if template
+               else {"code": "MODEL_WRITTEN_SQL", "message": "This table comes from a query the AI drafted; check the SQL before relying on it."} if planner
+               else {"code": "EDITED_SQL", "message": "This table comes from SQL you edited; check it before relying on it."})
+    return {"kind": "sql", "run_id": run_id, "result": result, "sentence": None, "planner": planner, "errors": [], "warnings": [warning]}
 
 
 def related_for(db: Session, ds: Dataset) -> dict:

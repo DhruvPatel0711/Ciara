@@ -103,7 +103,8 @@ def test_indian_grouping():
 def test_unclear_questions_ask_instead_of_guessing():
     cols = {"region", "gross_amount_inr", "discount_inr", "return_amount_inr", "invoice_date"}
     for q, code in [("profit by region", "METRIC_UNDEFINED"), ("net sales by store", "COLUMN_NOT_FOUND"),
-                    ("net sales by region in March", "NEEDS_CLARIFICATION"), ("how are net sales", "NEEDS_CLARIFICATION")]:
+                    ("net sales by region in March", "NEEDS_CLARIFICATION"), ("how are net sales", "NEEDS_CLARIFICATION"),
+                    ("median net sales by region", "NEEDS_CLARIFICATION"), ("share of sales by region", "NEEDS_CLARIFICATION")]:
         with pytest.raises(AnalysisError) as e:
             parse_intent(q, cols)
         assert e.value.code == code, q
@@ -142,6 +143,26 @@ def test_compare_skill_reads_compare_wording_and_abstains_when_unsure():
               "does net sales per order differ by region", "do sales differ by invoice no", "does qty vary by invoice date",
               "does net sales differ by region and channel", "does channel affect net sales"]:
         assert compare_intent(q, card) is None, q
+
+
+def test_shape_templates_fill_only_clear_slots_and_pass_the_gate():
+    from ciara.engine.shapes import shape_sql
+    from ciara.engine.sqlgate import check_sql
+
+    def c(name, t, sem, role="dimension"):
+        return {"name": name, "physical_type": t, "semantic_type": sem, "role": role, "parse": None}
+    card = {"columns": [c("region", "VARCHAR", "category"), c("qty", "BIGINT", "count", "measure"), {**c("phone", "VARCHAR", "phone", "sensitive"), "data_class": "personal"},
+                        c("gross_inr", "DOUBLE", "currency", "measure"), c("invoice_date", "DATE", "date", "timestamp")],
+            "candidate_metrics": [{"id": "sum_gross_inr", "name": "Total gross_inr", "kind": "sum", "unit": "INR", "format": "inr", "formula": "sum(gross_inr)",
+                                   "say": ["total gross inr", "gross inr"], "columns": ["gross_inr"], "formula_ast": {"agg": "sum", "expr": {"col": "gross_inr"}}}]}
+    for q, name in [("top 3 regions by spend", "top_n"), ("bottom 3 region by total gross inr", "top_n"), ("gross inr by month", "trend"),
+                    ("daily spend", "trend"), ("median qty by region", "median"), ("units sold by region", "units"), ("share of spend by region", "share")]:
+        t = shape_sql(q, card)
+        assert t and t["name"] == name, q
+        check_sql(t["sql"], {x["name"] for x in card["columns"]})
+    for q in ["top 3 regions", "top 500 regions by spend", "median spend by region", "units sold by phone", "spend by quarter",
+              "top 3 regions by profit", "gross inr by month last quarter", "median qty by phone"]:
+        assert shape_sql(q, card) is None, q
 
 
 def test_period_question_refused_on_ambiguous_dates(run):

@@ -69,6 +69,8 @@ METRIC_WORDS = {
 # A word that changes the aggregation: the skill abstains rather than return a plain total (precision over recall).
 # Change words (change, growth, vs) are not here: the change path sends its whole question through find_metric.
 AGG_WORDS = re.compile(r"\b(median|mean|average|avg|max|maximum|min|minimum|highest|lowest|per|share|percent|percentage)\b|%")
+# The same idea for the card's own phrases; 'per' is left out there ('net sales per region' reads as 'by region').
+RESHAPE_WORDS = re.compile(r"\b(median|mean|average|avg|max|maximum|min|minimum|highest|lowest|share|percent|percentage)\b|%")
 COUNT_WORDS = re.compile(r"\b(how many|number of|count)\b")
 
 
@@ -148,7 +150,13 @@ def parse_intent(question: str, columns: set[str], metrics: list[dict] | None = 
     if not metric:
         known = ", ".join(m["name"].lower() for m in metrics or []) or "net sales"
         raise AnalysisError("METRIC_UNDEFINED", f"I can't find a defined metric in the question. Known: {known}.")
-    by = re.search(r"\bby\s+(.+?)(?:\s+(?:in|for|during|over|last|this|previous|calendar|q[1-4]|fy\s?\d*)\b|$)", q)
+    rest = q
+    for p in sorted(next((m.get("say") or [] for m in metrics or [] if m["id"] == metric), SYNONYMS.get(metric, [])), key=len, reverse=True):
+        rest = re.sub(rf"\b{re.escape(p)}\b", " ", rest)
+    if w := RESHAPE_WORDS.search(rest):  # 'median net sales by region' is not the total: never answer it as one
+        raise AnalysisError("NEEDS_CLARIFICATION", f"'{w.group(0)}' asks for something other than the total, which these rules add up. "
+                            "Ask for the total by a column, or rephrase.")
+    by =re.search(r"\bby\s+(.+?)(?:\s+(?:in|for|during|over|last|this|previous|calendar|q[1-4]|fy\s?\d*)\b|$)", q)
     if not by:
         raise AnalysisError("NEEDS_CLARIFICATION", "Which column should I group by (for example region)?")
     wanted = norm(by.group(1))

@@ -1108,6 +1108,55 @@ def t52(env: Env):
     return "3 compare wordings matched direct compare without the planner; 3 unclear ones went to the planner"
 
 
+@task(53, "skill: top N, trend by month, median by group, units sold and share by group run as gated SQL templates; values match gold")
+def t53(env: Env):
+    import ciara.api.analyses as analyses
+    rows = synth.sales_rows(400, seed=53)
+    ds = env.upload("g53_shapes.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    net = {}
+    for r in rows:
+        net[r["region"]] = net.get(r["region"], 0) + r["gross_amount_inr"] - r["discount_inr"] - r["return_amount_inr"]
+    month, units, qty_by = {}, {}, {}
+    for r in rows:
+        m = str(r["invoice_date"])[:7]
+        month[m] = month.get(m, 0) + r["gross_amount_inr"] - r["discount_inr"] - r["return_amount_inr"]
+        units[r["channel"]] = units.get(r["channel"], 0) + r["qty"]
+        qty_by.setdefault(r["category"], []).append(r["gross_amount_inr"])
+    calls = []
+
+    def planner(system, user, schema, allow_cloud=True):
+        calls.append(user)
+        raise analyses.PlannerUnavailable("gold stub")
+    real = analyses.plan_json
+    analyses.plan_json = planner
+    try:
+        def run(q):
+            r = env.ask(ds["id"], q)
+            assert r.status_code == 200 and r.json()["kind"] == "sql", (q, r.text[:300])
+            assert r.json()["warnings"][0]["code"] == "RULES_TEMPLATE_SQL", r.json()["warnings"]
+            return r.json()["result"]["rows"]
+        top = run("top 2 regions by spend")
+        want = sorted(net.items(), key=lambda kv: -kv[1])[:2]
+        assert [(x["region"], round(x["net_sales"], 2)) for x in top] == [(k, round(v, 2)) for k, v in want], (top, want)
+        trend = run("monthly net sales")
+        assert {str(x["month"])[:7]: round(x["net_sales"], 2) for x in trend} == {k: round(v, 2) for k, v in month.items()}, trend
+        med = run("median gross amount inr by category")
+        assert {x["category"]: x["median_gross_amount_inr"] for x in med} == {k: float(np.median(v)) for k, v in qty_by.items()}, med
+        sold = run("units sold by channel")
+        assert {x["channel"]: x["units_sold"] for x in sold} == units, sold
+        share = run("share of revenue by region")
+        assert abs(sum(x["share_pct"] for x in share) - 100) < 1e-9 and {x["region"]: round(x["net_sales"], 2) for x in share} == {
+            k: round(v, 2) for k, v in net.items()}, share
+        assert not calls, "a template question reached the planner"
+        for q in ["top 2 regions by profit", "median net sales by region", "share of orders by region", "net sales by month last quarter",
+                  "top 2 regions"]:
+            r = env.ask(ds["id"], q)
+            assert r.status_code != 200 or r.json().get("kind") != "sql", (q, "filled a template without a clear reading")
+    finally:
+        analyses.plan_json = real
+    return "5 template shapes match gold without the planner; 5 unclear wordings were not templated"
+
+
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")
 def t40(env: Env):
     """Default 20 MB keeps the pack fast; the release benchmark runs it once with GOLD_BIG_MB=2048."""
