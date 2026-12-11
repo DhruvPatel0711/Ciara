@@ -43,6 +43,7 @@ export type Profile = {
   warnings: Warning[]
   candidate_metrics: CandidateMetric[]
   candidate_questions: string[]
+  masked_columns?: string[]  // personal columns: values shown with only the last 2 characters
   table_id?: string
   reader: { kind: string; read_path: string }
   workbook?: { tables: WorkbookTable[]; selected: string }

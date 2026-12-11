@@ -22,6 +22,7 @@ from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_clai
 from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table
 from ..engine.export import render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
+from ..engine.pii import is_personal, mask
 from ..engine.planner import plan_question
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
@@ -342,6 +343,8 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     as_of = req.as_of or date.today()
     try:
         p = plan_core(db, ds, req.question, as_of)
+        if p["planner"] and ds.profile_json.get("data_class") in ("personal", "sensitive"):
+            return {"kind": "plan", **save_plan(db, ds, req.question, as_of, p)}  # AI-read question on personal data: user approves first
         return execute(db, ds, p["action"], as_of, p["planner"])
     except (AnalysisError, StatsError) as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
@@ -356,8 +359,12 @@ def plan_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
         p = plan_core(db, ds, req.question, as_of)
     except AnalysisError as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
+    return save_plan(db, ds, req.question, as_of, p)
+
+
+def save_plan(db: Session, ds: Dataset, question: str, as_of: date, p: dict) -> dict:
     plan_id = str(uuid.uuid4())
-    db.add(AnalysisRun(id=plan_id, question=req.question, status="waiting_for_user", temperature=0,
+    db.add(AnalysisRun(id=plan_id, question=question, status="waiting_for_user", temperature=0,
                        plan_json={**p, "dataset_id": ds.id, "as_of": as_of.isoformat()},
                        model_id=p["planner"]["envelope"]["model"] if p["planner"] else "rules"))
     db.commit()
@@ -412,6 +419,7 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
                           "Compute the percent changes in the engine; the sentence leads with the same period last year."]}
     try:
         plan, metric, assumptions = build_plan(question, plan_card_for(ds.profile_json, related), as_of)
+        guard_group(db, ds, plan.steps[0].args["group_by"][0], related)
         return {"action": {"action": "aggregate", "question": question}, "planner": None, "assumptions": assumptions,
                 "steps": aggregate_steps(metric, plan.steps[0].args)}
     except AnalysisError as e:
@@ -436,10 +444,13 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
                           user_decision="policy: names + stats only (user, 2026-12-10)"))
         db.commit()
     planner = {"action": plan["action"], "plan": plan, "envelope": envelope, "rules_said": rules_error.code}
+    if plan["action"] in ("aggregate", "compare"):
+        guard_group(db, ds, plan["group_by"] if plan["action"] == "aggregate" else plan["group"], related)
     if plan["action"] == "aggregate":
         say = next(m for m in ds.profile_json["candidate_metrics"] if m["id"] == plan["metric"])["say"][0]
         canonical = f"{say} by {plan['group_by']}" + (" last quarter" if plan["period"] == "last_quarter" else "")
         agg, metric, assumptions = build_plan(canonical, plan_card_for(ds.profile_json, related), as_of)
+        assumptions.insert(0, f"The AI read your question as {metric['name']} ({metric['definition']}). Check this is what you meant before you run it.")
         action, steps = {"action": "aggregate", "question": canonical}, aggregate_steps(metric, agg.steps[0].args)
     elif plan["action"] == "compare":
         assumptions = []
@@ -482,6 +493,9 @@ def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict) ->
         result = execute_readonly_sql(sql, ds.profile_json, settings.storage_dir / "derived")
     except SqlDenied as e:
         raise AnalysisError(e.code, e.message)
+    # shortcut: masks personal columns only when returned under their own name; an alias slips through (the SQL is shown for approval)
+    personal = {c["name"] for c in ds.profile_json["columns"] if is_personal(c)} & set(result["columns"])
+    result["rows"] = [{k: mask(v) if k in personal else v for k, v in r.items()} for r in result["rows"]]
     run_id = str(uuid.uuid4())
     db.add(AnalysisRun(id=run_id, question=purpose, plan_json={"tool": "execute_readonly_sql", "sql": result["sql"], "planner": planner},
                        model_id=planner["envelope"]["model"], temperature=0, status="complete"))
@@ -497,10 +511,19 @@ def related_for(db: Session, ds: Dataset) -> dict:
     return related_columns(ds.id, ds.profile_json, rels, cards)
 
 
+def guard_group(db: Session, ds: Dataset, column: str, related: dict) -> None:
+    """No table, chart or test is broken down by a personal column: each group label would name a person."""
+    cards = [ds.profile_json] + ([db.get(Dataset, related[column]["rel"]["right_dataset_id"]).profile_json] if column in related else [])
+    if any(c["name"] == column and is_personal(c) for card in cards for c in card["columns"]):
+        raise AnalysisError("PII_GROUP_BLOCKED", f"'{column}' holds personal data, so results are not broken down by it "
+                            "(each group would name a person). Group by a category such as a city or channel instead.")
+
+
 def table_opener(db: Session, ds: Dataset, column: str, related: dict):
     """Opener for view t over the current snapshot, joined to an approved related file when `column` lives there."""
     card, derived = ds.profile_json, settings.storage_dir / "derived"
     columns = {c["name"] for c in card["columns"]}
+    guard_group(db, ds, column, related)
     if column not in related:
         r = card["reader"]
         return (lambda con: open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False)), columns, None

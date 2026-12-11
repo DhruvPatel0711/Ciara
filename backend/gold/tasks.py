@@ -731,6 +731,49 @@ def t39(env: Env):
     return "router told local-only; cloud reply refused"
 
 
+@task(41, "table or chart grouped by a personal column → PII_GROUP_BLOCKED, no names in any output")
+def t41(env: Env):
+    rng = random.Random(41)
+    rows = [{"customer_email": f"buyer{i % 12}@example.in", "city": rng.choice(["Pune", "Goa"]), "amount_inr": rng.randrange(100, 900)}
+            for i in range(60)]
+    ds = env.upload("g41_buyers.csv", synth.to_csv(rows))
+    r = env.ask(ds["id"], "total amount inr by customer_email")
+    p = env.c.post("/api/analyses/plan", json={"dataset_id": ds["id"], "question": "total amount inr by customer_email", "as_of": "2026-12-10"})
+    cmp = env.compare(ds["id"], "amount_inr", "customer_email")
+    got = [code_of(x) for x in (r, p, cmp)]
+    assert got == ["PII_GROUP_BLOCKED"] * 3, (got, r.text[:200])
+    assert not any("buyer" in x.text for x in (r, p, cmp)), "a personal value leaked into an error"
+    ok = env.ask(ds["id"], "total amount inr by city")
+    assert ok.status_code == 200, ok.text[:200]
+    return "ask, plan and compare refused; grouping by city still runs"
+
+
+@task(42, "personal file + local planner: 'median bill' stops at the plan and names the metric; never a silent sum")
+def t42(env: Env):
+    import ciara.api.analyses as analyses
+    rng = random.Random(42)
+    rows = [{"mobile": f"9{rng.randrange(10**8, 10**9)}", "city": rng.choice(["Pune", "Goa"]), "bill_inr": rng.randrange(100, 900)} for _ in range(40)]
+    ds = env.upload("g42_bills.csv", synth.to_csv(rows))
+    metric = ds["profile"]["candidate_metrics"][0]
+
+    def local(system, user, schema, allow_cloud=True):  # a weak local model reads 'median' as the sum metric
+        return ({k: None for k in schema["required"]} | {"action": "aggregate", "metric": metric["id"], "group_by": "city", "period": None},
+                {"provider": "ollama", "model": "fake-local", "sent": {"columns": [], "cell_values": False}})
+    real = analyses.plan_json
+    analyses.plan_json = local
+    try:
+        r = env.ask(ds["id"], "what is the median bill per city?")
+    finally:
+        analyses.plan_json = real
+    assert r.status_code == 200, r.text[:300]
+    body = r.json()
+    assert body.get("kind") == "plan" and body.get("plan_id") and "run_id" not in body, list(body)
+    assert any(metric["name"] in a for a in body["assumptions"]), body["assumptions"]
+    run = env.c.post(f"/api/analyses/plans/{body['plan_id']}/approve")
+    assert run.status_code == 200 and run.json()["kind"] == "aggregate", run.text[:200]
+    return f"stopped at the plan, named '{metric['name']}'; ran only after approval"
+
+
 def peak_rss_mb() -> float | None:
     """Peak working set of this process (Windows); None elsewhere."""
     try:

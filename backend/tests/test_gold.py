@@ -7,7 +7,7 @@ from gold.tasks import TASKS, run_all
 
 
 def test_gold_pack():
-    assert sorted(t.id for t in TASKS) == list(range(1, 41))
+    assert sorted(t.id for t in TASKS) == list(range(1, 43))
     with TestClient(app) as c:
         results = run_all(c)
     failed = [f"{r['id']}: {r['detail']}" for r in results if r["status"] == "fail"]

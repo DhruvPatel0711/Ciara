@@ -126,3 +126,4 @@ pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radi
 .plan .row { display: flex; gap: 8px; margin: 8px 0 4px; }
 .plan .secondary { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
 .exports { display: flex; flex-wrap: wrap; gap: 16px; }
+.masked { margin-left: 6px; padding: 1px 6px; border-radius: 10px; background: #e3e8f4; color: #2c3e6b; font-size: 11px; }

@@ -12,3 +12,21 @@ test('shows offline status and upload prompt when API is down', async () => {
   expect(await screen.findByText('API offline')).toBeTruthy()
   expect(screen.getByText('Upload a file to see its data card.')).toBeTruthy()
 })
+
+test('marks personal columns as Masked in the column profile', async () => {
+  const col = (name: string) => ({ name, physical_type: 'VARCHAR', null_pct: 0, distinct: 3, min: null, max: null, mean: null, q50: null,
+    semantic_type: 'category', role: 'dimension', role_confidence: 1, needs_confirmation: false, evidence: [], unit: null, additive: 'no' })
+  const profile = { row_count: 3, columns: [col('email'), col('city')], preview: [], warnings: [], candidate_metrics: [],
+    candidate_questions: [], reader: { kind: 'csv', read_path: 'x' }, masked_columns: ['email'] }
+  const body: Record<string, unknown> = {
+    '/api/health': { status: 'ok', db: 'ok', llm_provider: 'none' },
+    '/api/datasets': [{ id: 'd1', filename: 'buyers.csv', row_count: 3 }],
+    '/api/datasets/d1/profile': profile,
+  }
+  vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(body[path] ?? []) })))
+  render(<App />)
+  ;(await screen.findByText('buyers.csv')).click()
+  const badge = await screen.findByText('Masked')
+  expect(badge.closest('td')?.textContent).toBe('emailMasked')
+  expect(screen.getAllByText('Masked')).toHaveLength(1)
+})

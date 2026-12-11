@@ -145,7 +145,7 @@ export default function App() {
               <tbody>
                 {profile.columns.map((c) => (
                   <tr key={c.name}>
-                    <td>{c.name}</td>
+                    <td>{c.name}{profile.masked_columns?.includes(c.name) && <span className="masked" title="Personal data: values are masked here and never sent to a cloud model">Masked</span>}</td>
                     <td title={c.evidence.join('; ')}>{c.semantic_type.replace('_', ' ')}{c.unit ? ` (${c.unit})` : ''}</td>
                     <td>
                       {c.role.replace('_', ' ')}
