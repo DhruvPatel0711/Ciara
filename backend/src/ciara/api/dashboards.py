@@ -2,7 +2,7 @@
 through the same engine path (never the planner again) and stores old, new and delta per tracked value."""
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..db import AnalysisRun, Dashboard, DashboardTile, get_session, now
 from ..engine.analysis import AnalysisError
-from ..engine.dashboard import changes, tile_values
+from ..engine.dashboard import changes, tile_period, tile_values
 from ..engine.stats import StatsError
 from . import extra
 from .analyses import compare_core, dataset_or_404, execute
@@ -36,19 +36,40 @@ def default_dashboard(db: Session) -> Dashboard:
     return d
 
 
+def data_ends(card: dict) -> date | None:
+    """Latest date in the file's date column (the one metrics filter on), or None when there is none."""
+    col = next((c for c in card["columns"] if c["role"] == "timestamp"), None)
+    try:
+        return date.fromisoformat(str(col["max"])[:10]) if col and col.get("max") else None
+    except ValueError:
+        return None
+
+
 def rerun(db: Session, spec: dict) -> dict:
+    """Re-run a tile. "Last month" / "last quarter" count from the day after the data's latest date (user decision
+    2026-12-11): the same data always gives the same period, and the period moves only when newer rows arrive."""
     ds = dataset_or_404(db, spec["dataset_id"])
     kind = spec["kind"]
+    ends = data_ends(ds.profile_json)
     if kind == "action":
-        as_of = date.fromisoformat(spec["as_of"]) if spec.get("as_of") else date.today()
-        return execute(db, ds, spec["action"], as_of, spec.get("planner"))
-    if kind == "compare":
-        return compare_core(db, ds, planner=spec.get("planner"), **spec["args"])
-    if kind == "cohort_retention":
-        return extra.cohort(extra.CohortRequest(**spec["args"]), db)
-    if kind == "price_volume":
-        return extra.decompose(extra.DecomposeRequest(**spec["args"]), db)
-    raise ValueError(f"unknown tile kind {kind}")
+        as_of = ends + timedelta(days=1) if ends else date.today()
+        out = execute(db, ds, spec["action"], as_of, spec.get("planner"))
+    elif kind == "compare":
+        out = compare_core(db, ds, planner=spec.get("planner"), **spec["args"])
+    elif kind == "cohort_retention":
+        out = extra.cohort(extra.CohortRequest(**spec["args"]), db)
+    elif kind == "price_volume":
+        out = extra.decompose(extra.DecomposeRequest(**spec["args"]), db)
+    else:
+        raise ValueError(f"unknown tile kind {kind}")
+    return {**out, "data_ends": ends.isoformat() if ends else None}
+
+
+def entry_of(out: dict) -> dict:
+    errors = out.get("errors") or []
+    return {"run_id": out["run_id"], "status": "failed" if errors else "complete", "values": tile_values(out),
+            "error": errors[0] if errors else None, "period": tile_period(out), "data_ends": out["data_ends"],
+            "at": now().isoformat(), "changes": None}
 
 
 def error_of(e: Exception) -> dict:
@@ -62,16 +83,15 @@ def error_of(e: Exception) -> dict:
 def run_tile(db: Session, tile: DashboardTile) -> dict:
     """Re-run one tile and append the entry to its history. A failure is recorded, never raised."""
     try:
-        out = rerun(db, tile.spec_json)
-        errors = out.get("errors") or []
-        entry = {"run_id": out["run_id"], "status": "failed" if errors else "complete", "values": tile_values(out),
-                 "error": errors[0] if errors else None}
+        entry = entry_of(rerun(db, tile.spec_json))
     except Exception as e:  # one broken tile must not stop the others
         db.rollback()  # shared session: drop the failed run's pending rows
-        entry = {"run_id": None, "status": "failed", "values": {}, "error": error_of(e)}
+        entry = {"run_id": None, "status": "failed", "values": {}, "error": error_of(e), "at": now().isoformat(), "changes": None}
     prev = next((h for h in reversed(tile.history) if h["status"] == "complete"), None)
-    entry["at"] = now().isoformat()
-    entry["changes"] = changes(prev["values"], entry["values"]) if prev and entry["status"] == "complete" else None
+    if prev and entry["status"] == "complete":
+        entry["changes"] = changes(prev["values"], entry["values"])
+        if prev.get("period") != entry["period"]:  # the calendar moved on: before and now cover different periods
+            entry["period_moved"] = {"from": prev.get("period"), "to": entry["period"]}
     tile.history = [*tile.history, entry][-HISTORY_KEEP:]  # reassign: JSON columns do not track in-place edits
     db.commit()
     return entry
@@ -133,9 +153,7 @@ def pin(req: PinRequest, db: Session = Depends(get_session)):
     if out.get("errors"):
         raise HTTPException(422, out["errors"][0])
     tile = DashboardTile(id=str(uuid.uuid4()), dashboard_id=d.id, dataset_id=spec["dataset_id"], kind=out["kind"], spec_json=spec,
-                         title=req.title or run.question.replace("_", " "),
-                         history=[{"run_id": out["run_id"], "status": "complete", "values": tile_values(out), "error": None,
-                                   "at": now().isoformat(), "changes": None}])
+                         title=req.title or run.question.replace("_", " "), history=[entry_of(out)])
     db.add(tile)
     db.commit()
     return view(tile)

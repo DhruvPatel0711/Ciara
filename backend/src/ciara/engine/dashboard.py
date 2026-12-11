@@ -17,8 +17,9 @@ def cells(rows: list[dict], key: str, cols: list[str]) -> dict[str, float | None
 def tile_values(out: dict) -> dict[str, float | None]:
     """{label: value} for one finished run, keyed by (row key, column)."""
     kind, res = out["kind"], out["result"]
-    if kind == "aggregate":  # also period change: rows keyed by its first column
-        return cells(res["rows"], res["columns"][0], [res["metadata"]["metric_id"], "row_count"])
+    if kind == "aggregate":  # a period change keys rows by role (current, previous, last_year), so they survive a period move
+        key = "key" if res["rows"] and "key" in res["rows"][0] else res["columns"][0]
+        return cells(res["rows"], key, [res["metadata"]["metric_id"], "row_count"])
     if kind == "compare":
         rows = res.get("describe") or []
         key = next((k for k in (rows[0] if rows else {}) if k not in ("n", "mean", "sd", "median", "q1", "q3")), "")  # the group column
@@ -33,6 +34,13 @@ def tile_values(out: dict) -> dict[str, float | None]:
     if kind == "decomposition":
         return {k: num(v) for k, v in res["totals"].items()}
     raise ValueError(f"no tile values for run kind {kind}")
+
+
+def tile_period(out: dict) -> str | None:
+    """Label of the period a run covered ("Q3 FY…", "Nov 2026"), or None for whole-file and non-period runs."""
+    meta = (out.get("result") or {}).get("metadata") or {}
+    p = meta.get("period") if isinstance(meta, dict) else None
+    return p.get("label") if isinstance(p, dict) else None
 
 
 def changes(old: dict[str, float | None], new: dict[str, float | None]) -> list[dict]:

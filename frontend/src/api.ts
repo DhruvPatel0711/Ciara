@@ -146,7 +146,8 @@ export type RunState = 'queued' | 'profiling' | 'waiting_for_user' | 'running' |
 export type RunEvent = { seq: number; state: RunState; message: string | null; pct: number | null; at: string }
 export type Retention = { days: number; runs: number; derived_files: number; bytes: number }
 export type TileChange = { key: string; old: number | null; new: number | null; delta: number | null; changed: boolean }
-export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null }
+export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null
+  period?: string | null; data_ends?: string | null; period_moved?: { from: string | null; to: string | null } }
 export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; runs: number; last: TileRun | null }
 export type Dashboard = { id: string; name: string; last_refresh_run_id: string | null; tiles: Tile[] }
 export type NewDataMode = 'replace' | 'append'

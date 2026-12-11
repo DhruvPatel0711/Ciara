@@ -19,14 +19,17 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
         <p className="muted">
           {last.status === 'paused' ? 'New data' : 'Last run'} {new Date(last.at).toLocaleString('en-IN')}
           {last.status === 'paused' ? ' · waiting for you' : last.changes ? ` · ${changed ? `${changed} value${changed === 1 ? '' : 's'} changed since the run before` : 'no change since the run before'}` : last.status === 'complete' ? ' · first run' : ''}
+          {last.data_ends && ` · data to ${new Date(last.data_ends).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`}
+          {last.period && ` · period ${last.period}`}
         </p>
       )}
+      {last?.period_moved && <p role="status">Period moved: {last.period_moved.from ?? 'whole file'} → {last.period_moved.to ?? 'whole file'}. Before and Now cover different periods.</p>}
       {last?.status === 'failed' && <p className="error" role="alert">This tile could not re-run: {last.error?.code}: {last.error?.message}</p>}
       {last?.status === 'paused' && <p className="warning" role="alert">Paused after new data: {last.error?.message} Press Refresh to run it anyway.</p>}
       {last?.status === 'complete' && (
         <table>
           <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
-          <thead><tr><th>Value</th>{last.changes && <th className="n">Before</th>}<th className="n">Now</th>{last.changes && <th className="n">Change</th>}</tr></thead>
+          <thead><tr><th>Value</th>{last.changes && <th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</th>}<th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</th>{last.changes && <th className="n">Change</th>}</tr></thead>
           <tbody>
             {rows.map((c) => (
               <tr key={c.key} className={c.changed ? 'changed' : undefined}>

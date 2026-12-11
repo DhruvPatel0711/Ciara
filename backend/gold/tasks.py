@@ -927,6 +927,32 @@ def t47(env: Env):
     return "dropped 'region' paused the tile: " + t["last"]["error"]["message"][:80]
 
 
+@task(48, "a 'last month' tile counts from the data's latest date: same data keeps the period; next month's rows move it, and it says so")
+def t48(env: Env):
+    def dated(rows: list[dict], start: date, days: int, prefix: str) -> list[dict]:
+        for i, r in enumerate(rows):
+            r["invoice_no"], r["invoice_date"] = prefix + r["invoice_no"], (start + timedelta(days=i % days)).isoformat()
+        return rows
+    old = dated(synth.sales_rows(273, seed=48), date(2026, 9, 1), 91, "A")  # Sep-Nov, data ends 30 Nov
+    dec = dated(synth.sales_rows(93, seed=480), date(2026, 12, 1), 31, "D")
+    ds = env.upload("g48_sales.csv", synth.to_csv(old, synth.SALES_COLUMNS))
+    run = env.c.post("/api/analyses", json={"dataset_id": ds["id"], "question": "net sales by region last month", "as_of": "2026-12-10"}).json()
+    tile = env.c.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).json()
+    first = tile["last"]
+    nov = synth.gold_sum_by([x for x in old if x["invoice_date"].startswith("2026-11")], "region")
+    assert first["data_ends"] == "2026-11-30" and net_by_region(first["values"]) == nov, (first["period"], first["values"], nov)
+    same = refreshed(env)[tile["id"]]["last"]
+    assert same["period"] == first["period"] and "period_moved" not in same and all(c["delta"] == 0 for c in same["changes"]), same
+    pv, r = new_data(env, ds["id"], "g48_dec.csv", synth.to_csv(dec, synth.SALES_COLUMNS), "append")
+    assert r.status_code == 200 and not pv["pauses"], (r.text[:200], pv["pauses"])
+    last = tile_now(env, tile["id"])["last"]
+    assert last["data_ends"] == "2026-12-31" and last["period_moved"] == {"from": first["period"], "to": last["period"]}, last
+    assert net_by_region(last["values"]) == synth.gold_sum_by(dec, "region"), (last["values"],)
+    for c in last["changes"]:
+        assert c["delta"] == (None if c["old"] is None or c["new"] is None else c["new"] - c["old"]), c
+    return f"pinned {first['period']} from data to 30 Nov; December rows moved it to {last['period']}; equals gold"
+
+
 def peak_rss_mb() -> float | None:
     """Peak working set of this process (Windows); None elsewhere."""
     try:

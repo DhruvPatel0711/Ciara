@@ -62,3 +62,13 @@ def test_compare_reports_export(ds):
         assert page.status_code == 200 and escape(r["sentence"]) in page.text
         assert c.get(base + ".pdf").content.startswith(b"%PDF")
         assert c.get(base + ".xlsx").status_code == 200
+
+
+def test_zero_in_a_range_sentence_is_backed_by_its_assertion():
+    from ciara.engine.evidence import validate_claim
+    text = "The range includes zero: no clear difference."
+    claim = {"bindings": [], "assertions": [{"op": "includes_zero", "lo": "/derived/lo", "hi": "/derived/hi"}]}
+    assert validate_claim(text, [], claim, {"derived": {"lo": -1.5, "hi": 2.0}}) == []
+    assert validate_claim(text, [], {"bindings": [], "assertions": []}, {})[0]["code"] == "CLAIM_EVIDENCE_MISMATCH"  # no assertion: unbound
+    wrong = validate_claim(text, [], claim, {"derived": {"lo": 0.5, "hi": 2.0}})  # the range does not include zero
+    assert [e["code"] for e in wrong] == ["CLAIM_UNSUPPORTED_COMPARATIVE"]

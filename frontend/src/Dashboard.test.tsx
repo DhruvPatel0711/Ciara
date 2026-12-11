@@ -32,3 +32,14 @@ test('a paused tile says why and that Refresh runs it anyway', async () => {
   expect(alert.textContent).toContain('Press Refresh to run it anyway')
   expect(screen.getByText(/waiting for you/)).toBeTruthy()
 })
+
+test('a tile whose period moved says so and labels Before and Now', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board({ run_id: 'r3', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null,
+    period: 'Dec 2026', data_ends: '2026-12-31', period_moved: { from: 'Nov 2026', to: 'Dec 2026' },
+    changes: [{ key: 'North · net_sales', old: 100, new: 120, delta: 20, changed: true }] }) })))
+  render(<Dashboard />)
+  expect((await screen.findByText(/Period moved: Nov 2026 → Dec 2026/)).textContent).toContain('different periods')
+  expect(screen.getByRole('columnheader', { name: 'Before (Nov 2026)' })).toBeTruthy()
+  expect(screen.getByRole('columnheader', { name: 'Now (Dec 2026)' })).toBeTruthy()
+  expect(screen.getByText(/data to 31 Dec 2026/)).toBeTruthy()
+})

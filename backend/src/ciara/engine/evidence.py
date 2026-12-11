@@ -115,7 +115,11 @@ def render_claim(claim: dict, evidence: dict) -> tuple[str, list[dict]]:
 
 def validate_claim(text: str, spans: list[dict], claim: dict, evidence: dict) -> list[dict]:
     errors = []
+    # 'zero' in "the range includes/excludes zero" is checked by that assertion below, so it is not an unbound number
+    backed = {"zero"} if any(a["op"] in ("excludes_zero", "includes_zero") for a in claim.get("assertions", [])) else set()
     for m in NUMBER_RE.finditer(text):
+        if m.group().lower() in backed:
+            continue
         if not any(s["start"] <= m.start() and m.end() <= s["end"] for s in spans):
             errors.append({"code": "CLAIM_EVIDENCE_MISMATCH", "message": f"Unbound number '{m.group()}' at {m.start()}"})
     for s in spans:  # displayed text must equal the formatted bound value exactly
