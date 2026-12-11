@@ -1,10 +1,11 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Ask } from './Ask'
 
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+beforeEach(() => vi.stubGlobal('EventSource', class { addEventListener() {} close() {} }))  // run progress stream: tested in RunProgress.test
 
 const plan = { plan_id: 'p1', action: { action: 'aggregate', question: 'q' }, steps: ['Add up Net sales for each region.'], assumptions: [], planner: null }
 const ok = (body: unknown) => ({ ok: true, json: async () => body })
@@ -94,4 +95,27 @@ test('renders a SQL table with its query and caution', async () => {
   expect(await screen.findByText('Pune')).toBeTruthy()
   expect(screen.getByText('MODEL_WRITTEN_SQL')).toBeTruthy()
   expect(screen.getByText(sql.result.sql)).toBeTruthy()
+})
+
+test('Edit re-plans from new words; with Ask me first off the question runs at once', async () => {
+  const edited = { ...plan, plan_id: 'p2', steps: ['Add up Net sales for each channel.'] }
+  const fetchMock = vi.fn((url: string) => Promise.resolve(ok(url.endsWith('/edit') ? edited : url.endsWith('/plan') ? plan : run)))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  fireEvent.change(screen.getByLabelText('Question'), { target: { value: 'net sales by channel' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
+  expect(await screen.findByText(edited.steps[0])).toBeTruthy()
+  expect(fetchMock.mock.calls[1][0]).toBe('/api/analyses/plans/p1/edit')
+  expect(JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string)).toEqual({ question: 'net sales by channel' })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Plan to approve' })).toBeNull())
+  fireEvent.click(screen.getByRole('checkbox', { name: /Ask me first/ }))
+  expect(localStorage.getItem('ciara.askFirst')).toBe('off')
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  expect(await screen.findByText(run.sentence)).toBeTruthy()
+  expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/analyses')
+  localStorage.clear()
 })

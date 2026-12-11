@@ -8,6 +8,7 @@ from ..config import settings
 from ..db import Dataset, SessionLocal, get_session
 from ..engine.ingest import store_upload
 from ..engine.profile import preview_file, profile_file
+from .runs import emit
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
@@ -15,10 +16,10 @@ PREVIEW_MB = 100  # CSVs above this get a head-only preview at once and the full
 FULL_CARD_TIMEOUT_S = 300  # Scale budget: cancel the background profile at 5 min
 
 
-def finish_profile(dataset_id: str, path, kind: str) -> None:
+def finish_profile(dataset_id: str, path, kind: str, run_id: str | None = None) -> None:
     """Background stage 2: replace the preview card with the full one, or record why it failed."""
     try:
-        card = profile_file(path, kind, timeout_s=FULL_CARD_TIMEOUT_S)
+        card = profile_file(path, kind, timeout_s=FULL_CARD_TIMEOUT_S, progress=lambda pct: emit(run_id, "profiling", "Building the full data card", pct))
     except Exception as e:  # stored on the dataset, so the UI can show it
         card = None
         err = {"code": "PROFILE_TIMEOUT" if "INTERRUPT" in type(e).__name__.upper() else "PARSE_FAILED", "message": str(e)[:300]}
@@ -30,16 +31,23 @@ def finish_profile(dataset_id: str, path, kind: str) -> None:
             ds.profile_json = ds.raw_profile_json = card
             ds.row_count = card["row_count"]
         db.commit()
+    emit(run_id, "failed" if card is None else "complete", err["message"] if card is None else "Data card ready")
 
 
 @router.post("")
 async def upload(file: UploadFile, background: BackgroundTasks, db: Session = Depends(get_session)):
     stored = await store_upload(file, settings.storage_dir / "raw", settings.max_upload_mb * 2**20)
     big = stored["kind"] == "csv" and stored["path"].stat().st_size > PREVIEW_MB * 2**20
+    run_id = str(uuid.uuid4())
+    emit(run_id, "queued", stored["filename"])
+    emit(run_id, "profiling", "Reading the start of the file" if big else "Building the data card", 0)
     try:
         profile = preview_file(stored["path"], stored["path"].parent.parent / "derived") if big else profile_file(stored["path"], stored["kind"])
     except Exception as e:  # parser failure is reported, never hidden
+        emit(run_id, "failed", str(e)[:300])
         raise HTTPException(422, {"code": "PARSE_FAILED", "message": str(e)[:300]})
+    if big:
+        profile["run_id"] = run_id  # a reopened file still profiling can follow the same event stream
     ds = Dataset(
         id=str(uuid.uuid4()), sha256=stored["sha256"], filename=stored["filename"],
         source_type=stored["kind"], raw_uri=str(stored["path"]), row_count=profile["row_count"], profile_json=profile, raw_profile_json=profile,
@@ -47,8 +55,10 @@ async def upload(file: UploadFile, background: BackgroundTasks, db: Session = De
     db.add(ds)
     db.commit()
     if big:
-        background.add_task(finish_profile, ds.id, stored["path"], stored["kind"])
-    return {"id": ds.id, "filename": ds.filename, "row_count": ds.row_count, "profile": profile}
+        background.add_task(finish_profile, ds.id, stored["path"], stored["kind"], run_id)
+    else:
+        emit(run_id, "complete", "Data card ready")
+    return {"id": ds.id, "run_id": run_id, "filename": ds.filename, "row_count": ds.row_count, "profile": profile}
 
 
 @router.get("")

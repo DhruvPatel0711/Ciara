@@ -115,7 +115,9 @@ def sample(con: duckdb.DuckDBPyConnection, view: str, q: str) -> list[str]:
         f"SELECT {q}::VARCHAR FROM {view} WHERE {q} IS NOT NULL USING SAMPLE reservoir({SAMPLE_ROWS} ROWS) REPEATABLE (42)").fetchall()]
 
 
-def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout_s: float | None = None) -> dict:
+def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout_s: float | None = None, progress=None) -> dict:
+    """progress(pct) is called as stages finish: file read 10, counts 20, then each column up to 100."""
+    progress = progress or (lambda pct: None)
     derived_dir = derived_dir or path.parent.parent / "derived"
     if kind == "xlsx":
         return profile_workbook(path, derived_dir)
@@ -128,10 +130,12 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout
         timer.start()
     try:
         reader = open_table(con, path, kind, derived_dir)
+        progress(10)
         rows, dupes = con.execute("SELECT count(*), count(*) - count(DISTINCT t) FROM t").fetchone()  # exact copies of a whole row
         summary = con.execute("SUMMARIZE t").df()
+        progress(20)
         columns = []
-        for r in summary.itertuples():
+        for i, r in enumerate(summary.itertuples(), 1):
             stats = column_stats(con, r.column_name, r.column_type, has_raw=kind == "csv")
             card = classify(stats)
             card.update(personal_data(r.column_name, stats["samples"], card))
@@ -145,6 +149,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout
                 "min": tidy(r.min), "max": tidy(r.max), "mean": tidy(r.avg), "q50": tidy(r.q50),
                 "top_values": top, **{k: v for k, v in card.items()},
             })
+            progress(20 + 80 * i // len(summary))
         cur = con.execute(f"SELECT * FROM t LIMIT {PREVIEW_ROWS}")
         names = [d[0] for d in cur.description]
         preview = [{n: None if v is None else str(v) for n, v in zip(names, row)} for row in cur.fetchall()]

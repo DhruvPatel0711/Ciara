@@ -28,6 +28,7 @@ from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
+from .runs import current_run, emit, step
 from ..tools.schemas import AggregateMetricArgs
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -77,6 +78,7 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
     evidence = {**result, "derived": derived}
     spec, figure = build_figure(chart_spec(result), result)
     claim = build_claim(result, derived)
+    step("validating", "Checking the chart and every number in the sentence")
     sentence, spans = render_claim(claim, evidence)
     errors = check_chart_matches_table(figure, result) + validate_claim(sentence, spans, claim, evidence)
     checks = {
@@ -128,6 +130,7 @@ def change_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
     spec_c = chart_spec(result)
     spec_c["sort"], spec_c["title"] = "natural", f"{meta['metric']}: {derived['cur_label']} against earlier periods"
     spec_c, figure = build_figure(spec_c, result)
+    step("validating", "Checking the chart and every number in the sentence")
     sentence, spans = render_claim(claim, evidence)
     errors = check_chart_matches_table(figure, result) + validate_claim(sentence, spans, claim, evidence)
     checks = {"percent changes computed by the engine from the table": True,
@@ -262,6 +265,7 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
         r[req.group] = r.pop("g")
     claim, derived = stats_claim(res, req.outcome, req.group, unit)
     evidence = {"stats": res, "derived": derived}
+    step("validating", "Checking the chart and every number in the sentence")
     sentence, spans = render_claim(claim, evidence)
     errors = validate_claim(sentence, spans, claim, evidence)
     chart = None
@@ -368,6 +372,8 @@ def save_plan(db: Session, ds: Dataset, question: str, as_of: date, p: dict) -> 
                        plan_json={**p, "dataset_id": ds.id, "as_of": as_of.isoformat()},
                        model_id=p["planner"]["envelope"]["model"] if p["planner"] else "rules"))
     db.commit()
+    emit(plan_id, "queued", question)
+    emit(plan_id, "waiting_for_user", "Plan ready; nothing runs until you approve it")
     return {"plan_id": plan_id, **p}
 
 
@@ -384,19 +390,60 @@ def approve_plan(plan_id: str, db: Session = Depends(get_session)):
     p = row.plan_json
     row.status = "approved"
     db.commit()
+    emit(plan_id, "running", "Calculating in the engine")
+    token = current_run.set(plan_id)
     try:
         out = execute(db, dataset_or_404(db, p["dataset_id"]), p["action"], date.fromisoformat(p["as_of"]), p["planner"])
     except (AnalysisError, StatsError) as e:
+        emit(plan_id, "failed", f"{e.code}: {e.message}")
         raise HTTPException(422, {"code": e.code, "message": e.message})
+    except Exception:
+        emit(plan_id, "failed", "Internal error")
+        raise
+    finally:
+        current_run.reset(token)
     row.plan_json = {**p, "run_id": out["run_id"]}
     db.commit()
+    errors = out.get("errors") or []
+    emit(plan_id, "failed" if errors else "complete", f"{errors[0]['code']}: {errors[0]['message']}" if errors else out["run_id"])
     return out
+
+
+class PlanEdit(BaseModel):
+    question: str | None = Field(None, min_length=3, max_length=300)  # re-plan from new words
+    sql: str | None = Field(None, min_length=1, max_length=4000)  # replace the AI-drafted SQL; the gate checks it at run time
+
+
+@router.post("/plans/{plan_id}/edit")
+def edit_plan(plan_id: str, req: PlanEdit, db: Session = Depends(get_session)):
+    """Replace a waiting plan with an edited one. The old plan is closed; the new one waits for approval like any plan."""
+    row = pending_plan(db, plan_id)
+    p = row.plan_json
+    ds, as_of = dataset_or_404(db, p["dataset_id"]), date.fromisoformat(p["as_of"])
+    if req.sql is not None and p["action"]["action"] == "sql":
+        note = "You edited the SQL; the SQL gate checks it again before it runs."
+        question = row.question
+        new = {"action": {**p["action"], "sql": req.sql}, "planner": p["planner"], "steps": p["steps"],
+               "assumptions": p["assumptions"] + ([note] if note not in p["assumptions"] else [])}
+    elif req.question is not None and req.sql is None:
+        question = req.question
+        try:
+            new = plan_core(db, ds, question, as_of)
+        except AnalysisError as e:
+            raise HTTPException(422, {"code": e.code, "message": e.message})
+    else:
+        raise HTTPException(422, {"code": "PLAN_EDIT_INVALID", "message": "Send a new question, or new SQL for a SQL plan."})
+    row.status = "edited"
+    db.commit()
+    emit(plan_id, "cancelled", "Edited; replaced by a new plan")
+    return {**save_plan(db, ds, question, as_of, new), "replaces": plan_id}
 
 
 @router.post("/plans/{plan_id}/cancel")
 def cancel_plan(plan_id: str, db: Session = Depends(get_session)):
     pending_plan(db, plan_id).status = "cancelled"
     db.commit()
+    emit(plan_id, "cancelled", "Cancelled by you")
     return {"plan_id": plan_id, "status": "cancelled"}
 
 

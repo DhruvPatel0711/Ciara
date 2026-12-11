@@ -173,6 +173,18 @@ class LineageEvent(Base):
     at: Mapped[datetime] = mapped_column(default=now)
 
 
+class RunEvent(Base):
+    """State log of one run (an upload's profiling or a plan's life), streamed by GET /api/runs/{id}/events."""
+
+    __tablename__ = "run_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(36), index=True)
+    state: Mapped[str] = mapped_column(String(24))  # queued | profiling | waiting_for_user | running | validating | complete | failed | cancelled
+    message: Mapped[str | None] = mapped_column(Text)
+    pct: Mapped[int | None] = mapped_column(Integer)
+    at: Mapped[datetime] = mapped_column(default=now)
+
+
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
 engine = create_engine(settings.metadata_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)

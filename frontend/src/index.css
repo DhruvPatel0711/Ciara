@@ -127,3 +127,10 @@ pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radi
 .plan .secondary { background: var(--panel); color: var(--ink); border: 1px solid var(--line); }
 .exports { display: flex; flex-wrap: wrap; gap: 16px; }
 .masked { margin-left: 6px; padding: 1px 6px; border-radius: 10px; background: #e3e8f4; color: #2c3e6b; font-size: 11px; }
+.progress { display: flex; flex-wrap: wrap; gap: 6px 16px; list-style: none; padding: 0; margin: 8px 0; font-size: 13px; color: var(--muted); }
+.progress li::before { content: "✓ "; }
+.progress li.current { color: var(--ink); font-weight: 600; }
+.progress li.current::before { content: "● "; color: var(--accent); }
+.progress li.failed, .progress li.cancelled { color: var(--bad); }
+.progress li.failed::before, .progress li.cancelled::before { content: "✕ "; }
+.toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-top: 6px; }

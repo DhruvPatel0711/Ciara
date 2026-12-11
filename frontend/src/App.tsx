@@ -5,6 +5,7 @@ import { Ask } from './Ask'
 import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
 import { Relationships } from './Relationships'
+import { RunProgress } from './RunProgress'
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
@@ -48,18 +49,12 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    if (profile?.stage !== 'preview' || !active) return
-    const id = active.id
-    const t = setInterval(async () => {
-      const p = await api.profile(id).catch(() => null)
-      if (p && p.stage !== 'preview') {
-        setProfile(p)
-        setDatasets((ds) => ds.map((d) => (d.id === id ? { ...d, row_count: p.row_count } : d)))
-      }
-    }, 2000)
-    return () => clearInterval(t)
-  }, [profile?.stage, active])
+  async function fullCardReady(id: string) {
+    const p = await api.profile(id).catch(() => null)
+    if (!p) return
+    setProfile((cur) => (cur && active?.id === id ? p : cur))
+    setDatasets((ds) => ds.map((d) => (d.id === id ? { ...d, row_count: p.row_count } : d)))
+  }
 
   const nullChart = useMemo(() => {
     if (!profile || profile.stage) return null
@@ -107,7 +102,10 @@ export default function App() {
           <>
             <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
             {profile.stage === 'preview'
-              ? <p className="muted" role="status"><ThinkingOrb state="searching" size={20} theme="light" aria-hidden /> First look from the start of the file. Building the full data card…</p>
+              ? <>
+                  <p className="muted" role="status"><ThinkingOrb state="searching" size={20} theme="light" aria-hidden /> First look from the start of the file. Building the full data card…</p>
+                  {profile.run_id && <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} />}
+                </>
               : <p className="error" role="alert">The full data card could not be built: {profile.error?.message}</p>}
             <table>
               <caption>First rows</caption>

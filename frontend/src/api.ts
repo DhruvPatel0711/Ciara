@@ -36,6 +36,7 @@ export type WorkbookTable = { id: string; sheet: string; hidden: boolean; range:
 export type Profile = {
   row_count: number
   stage?: 'preview' | 'failed'  // big CSV: head-only card while the full one builds
+  run_id?: string  // preview stage: event stream of the full card
   row_count_estimated?: boolean
   error?: { code: string; message: string }
   columns: ColumnProfile[]
@@ -112,6 +113,8 @@ export type JoinPreview = {
   totals: { measure: string; before: number; after: number }[]
   guards: (Guard & { options?: string[] })[]
 }
+export type RunState = 'queued' | 'profiling' | 'waiting_for_user' | 'running' | 'validating' | 'complete' | 'failed' | 'cancelled'
+export type RunEvent = { seq: number; state: RunState; message: string | null; pct: number | null; at: string }
 export type Health = { status: string; db: string; llm_provider: string }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -128,6 +131,8 @@ export const api = {
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
   plan: (dataset_id: string, question: string) => call<Plan>('/api/analyses/plan', json({ dataset_id, question })),
+  ask: (dataset_id: string, question: string) => call<Run | ({ kind: 'plan' } & Plan)>('/api/analyses', json({ dataset_id, question })),
+  edit: (planId: string, change: { question: string } | { sql: string }) => call<Plan>(`/api/analyses/plans/${planId}/edit`, json(change)),
   approve: (planId: string) => call<Run>(`/api/analyses/plans/${planId}/approve`, { method: 'POST' }),
   cancel: (planId: string) => call<{ status: string }>(`/api/analyses/plans/${planId}/cancel`, { method: 'POST' }),
   previewTransform: (id: string, fix: Fix) => call<TransformPreview>(`/api/datasets/${id}/transforms/preview`, json(fix)),
@@ -143,6 +148,6 @@ export const api = {
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return call<DatasetSummary & { profile: Profile }>('/api/datasets', { method: 'POST', body: form })
+    return call<DatasetSummary & { run_id: string; profile: Profile }>('/api/datasets', { method: 'POST', body: form })
   },
 }
