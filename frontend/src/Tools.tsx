@@ -165,7 +165,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
         {tool === 'codebook' && <>
           <Pick label="Text column" value={text} options={texts} onChange={(v) => { setText(v); setDraft(null) }} />
           <button type="button" disabled={busy || !text} onClick={propose}>Draft themes with the local model</button>
-          {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.</p>}
+          {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.{draft.dropped_keywords.length > 0 && ` Dropped because no answer contains them: ${draft.dropped_keywords.join('; ')}.`}</p>}
           <label>Themes <small className="muted">(one a line: Name: keyword, keyword)</small>
             <textarea rows={6} value={codes} onChange={(e) => setCodes(e.target.value)} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} />
           </label>

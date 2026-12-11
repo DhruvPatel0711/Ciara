@@ -14,7 +14,7 @@ def test_propose_is_local_masked_and_validated(monkeypatch):
 
     def model(system, user, schema, allow_cloud=True):
         seen.update(allow_cloud=allow_cloud, user=user)
-        return {"codes": [{"name": "Delivery", "keywords": ["Late", "delivery", "late"]}]}, {"provider": "ollama", "model": "x"}
+        return {"codes": [{"name": "Delivery", "keywords": ["Late", "delivery", "late", "delayed"]}, {"name": "Made up", "keywords": ["xyzzy"]}]}, {"provider": "ollama", "model": "x"}
     monkeypatch.setattr(advanced, "plan_json", model)
     with TestClient(app) as c:
         ds = c.post("/api/datasets", files={"file": ("fb.csv", CSV.encode(), "text/csv")}).json()
@@ -23,6 +23,7 @@ def test_propose_is_local_masked_and_validated(monkeypatch):
         body = r.json()
         assert seen["allow_cloud"] is False and "9876543210" not in seen["user"] and "late delivery" in seen["user"]
         assert body["draft"]["codes"] == [{"name": "Delivery", "keywords": ["delivery", "late"]}] and body["profile"]["answered"] == 80
+        assert body["dropped_keywords"] == ["Delivery: delayed", "Made up: xyzzy"]
         monkeypatch.setattr(advanced, "plan_json", lambda *a, **k: ({"codes": []}, {}))
         bad = c.post("/api/analyses/codebook/propose", json={"dataset_id": ds["id"], "column": "feedback"})
         assert bad.json()["detail"]["code"] == "CODEBOOK_INVALID"

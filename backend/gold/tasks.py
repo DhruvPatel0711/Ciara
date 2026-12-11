@@ -1309,16 +1309,21 @@ def t59(env: Env):
     import re
     rng = random.Random(59)
     texts = ["delivery was late again", "the package arrived late and damaged", "great price for the quality", "cheap and good value",
-             "staff were rude at the counter", "rude delivery boy", "call me on 9876543210 about my refund", "nothing to add", "ok"]
+             "staff were rude at the counter", "rude delivery boy", "call me on 9876543210 about my refund", "nothing to add", "ok",
+             "डिलीवरी में देरी हुई", "देरीपन नहीं"]  # Hindi: 'देरी' is a whole word in the first only
     rows = [{"order_id": f"O{i:05d}", "feedback": rng.choice(texts) if rng.random() > 0.1 else ""} for i in range(500)]
     ds = env.upload("g59_feedback.csv", synth.to_csv(rows))
-    codes = [{"name": "Delivery", "keywords": ["late", "delivery", "arrived"]}, {"name": "Price", "keywords": ["price", "cheap", "value"]},
+    codes = [{"name": "Delivery", "keywords": ["late", "delivery", "arrived", "देरी"]}, {"name": "Price", "keywords": ["price", "cheap", "value"]},
              {"name": "Staff", "keywords": ["staff", "rude"]}, {"name": "Refund", "keywords": ["refund"]}]
     r = env.c.post("/api/analyses/codebook", json={"dataset_id": ds["id"], "column": "feedback", "codes": codes})
     assert r.status_code == 200, r.text[:300]
     res = r.json()["result"]
     answered = [x["feedback"] for x in rows if x["feedback"].strip()]
-    hit = lambda t, kw: any(re.search(rf"\b{re.escape(k)}\b", t.lower()) for k in kw)  # noqa: E731
+    import unicodedata
+    word = lambda ch: ch == "_" or unicodedata.category(ch)[0] in "LMN"  # noqa: E731  (a word edge in any script)
+    whole = lambda t, k: any(not (i and word(t[i - 1])) and not (i + len(k) < len(t) and word(t[i + len(k)]))  # noqa: E731
+                             for i in range(len(t)) if t.startswith(k, i))
+    hit = lambda t, kw: any(whole(t.lower(), k) for k in kw)  # noqa: E731
     got = {c["code"]: c["responses"] for c in res["codes"]}
     gold = {c["name"]: sum(hit(t, c["keywords"]) for t in answered) for c in codes}
     uncoded = sum(not any(hit(t, c["keywords"]) for c in codes) for t in answered)

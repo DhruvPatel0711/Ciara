@@ -118,7 +118,7 @@ export type ReportRun = {
   report: { title: string; sentence: string; scope: string; tables: ReportTable[]; method: { lines: string[] }; checks: Record<string, boolean>; assumptions: string[] }
 }
 export type Code = { name: string; keywords: string[] }
-export type CodebookDraft = { profile: { answered: number; missing: number; distinct: number }; sample_size: number; draft: { codes: Code[] }; envelope: { provider: string; model: string } }
+export type CodebookDraft = { profile: { answered: number; missing: number; distinct: number }; sample_size: number; draft: { codes: Code[] }; dropped_keywords: string[]; envelope: { provider: string; model: string } }
 export type DidArgs = { outcome: string; unit: string; treated: string[]; start: string }
 export type Run = Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun | ReportRun
 export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string }

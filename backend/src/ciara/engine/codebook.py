@@ -67,8 +67,22 @@ def prompt(column: str, texts: list[str]) -> str:
 
 
 def pattern(keywords: list[str]) -> str:
-    # RE2 rejects re.escape's escaped spaces, so escape only the metacharacters
-    return r"\b(" + "|".join(re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", k) for k in keywords) + r")\b"
+    # RE2 rejects re.escape's escaped spaces, so escape only the metacharacters. RE2's \b is ASCII-only and misses Hindi
+    # words, so a word edge is the text's start/end or any character that is not a letter, mark, digit or underscore.
+    words = "|".join(re.sub(r"([.^$*+?()\[\]{}|\\])", r"\\\1", k) for k in keywords)
+    return rf"(?:^|[^\pL\pM\pN_])({words})(?:[^\pL\pM\pN_]|$)"
+
+
+def keep_found(con: duckdb.DuckDBPyConnection, column: str, draft: dict) -> tuple[list[dict], list[str]]:
+    """A drafted keyword no answer contains is dropped (a model can invent words); a code left with none is dropped too."""
+    c, kept, dropped = qi(column), [], []
+    for code in draft["codes"]:
+        found = [k for k in code["keywords"] if con.execute(
+            f"SELECT count(*) > 0 FROM t WHERE regexp_matches(lower({c}::VARCHAR), ?)", [pattern([k])]).fetchone()[0]]
+        dropped += [f"{code['name']}: {k}" for k in code["keywords"] if k not in found]
+        if found:
+            kept.append({"name": code["name"], "keywords": found})
+    return kept, dropped
 
 
 def apply(con: duckdb.DuckDBPyConnection, column: str, book: Codebook) -> dict:
@@ -90,5 +104,5 @@ def apply(con: duckdb.DuckDBPyConnection, column: str, book: Codebook) -> dict:
         codes.append({"code": code.name, "keywords": ", ".join(code.keywords), "responses": n, "share": n / answered, "quotes": quotes})
     uncoded = con.execute(f"SELECT count(*) FROM ans WHERE NOT ({' OR '.join(any_hit)})").fetchone()[0]
     return {"answered": answered, "codes": codes, "uncoded": uncoded, "coverage": 1 - uncoded / answered,
-            "method": "A response carries a code when one of the code's approved keywords appears in it as a whole word (case ignored). "
+            "method": "A response carries a code when one of the code's approved keywords appears in it as a whole word (case ignored; any script). "
                       "A response can carry more than one code, so the shares can add up to more than 100%. Shares divide by answered responses."}

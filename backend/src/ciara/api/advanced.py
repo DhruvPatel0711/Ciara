@@ -60,7 +60,7 @@ def bayes(req: BayesRequest, db: Session = Depends(get_session)):
             if not values <= {"0", "1", "true", "false", "0.0", "1.0"}:
                 raise AnalysisError("OUTCOME_NOT_BINARY", f"Bayesian A/B here reads a yes/no outcome (0/1 or true/false); '{req.outcome}' has other values. "
                                     "For an amount, use Compare groups.")
-            rows = con.execute(f"SELECT {g}::VARCHAR, count(*), sum(CASE WHEN {y}::VARCHAR IN ('1', 'true', '1.0') THEN 1 ELSE 0 END) "
+            rows = con.execute(f"SELECT {g}::VARCHAR, count(*), sum(CASE WHEN lower({y}::VARCHAR) IN ('1', 'true', '1.0') THEN 1 ELSE 0 END) "
                                f"FROM t WHERE {y} IS NOT NULL AND {g} IS NOT NULL GROUP BY 1").fetchall()
         counts = {k: (int(n), int(c)) for k, n, c in rows}
         srm = srm_check({k: n for k, (n, _) in counts.items()}, req.expected_split)  # raises before any effect
@@ -190,12 +190,16 @@ def propose(req: ProposeRequest, db: Session = Depends(get_session)):
         raise fail(e)
     try:
         obj, envelope = plan_json(cb.SYSTEM, cb.prompt(req.column, sample), cb.SCHEMA, allow_cloud=False)
-        draft = cb.Codebook.model_validate(obj)
+        with duckdb.connect() as con:
+            opener(con)
+            codes, dropped = cb.keep_found(con, req.column, cb.Codebook.model_validate(obj).model_dump())
+        draft = cb.Codebook(codes=codes)
     except PlannerUnavailable as e:
         raise HTTPException(503, {"code": "PLANNER_UNAVAILABLE", "message": f"The local model is not running ({e}); write the codes by hand."})
     except ValidationError:
-        raise HTTPException(422, {"code": "CODEBOOK_INVALID", "message": "The local model's draft did not fit the codebook shape; write the codes by hand or try again."})
-    return {"profile": profile, "sample_size": len(sample), "draft": draft.model_dump(), "envelope": envelope}
+        raise HTTPException(422, {"code": "CODEBOOK_INVALID", "message": "The local model's draft did not fit the codebook shape, or none of its keywords "
+                                  "appear in the answers; write the codes by hand or try again."})
+    return {"profile": profile, "sample_size": len(sample), "draft": draft.model_dump(), "dropped_keywords": dropped, "envelope": envelope}
 
 
 class ApplyRequest(cb.Codebook):
