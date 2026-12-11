@@ -2,11 +2,11 @@
   --bg: #fbf8f3;
   --panel: #ffffff;
   --ink: #2b2620;
-  --muted: #7a7064;
+  --muted: #6b6157;
   --line: #ece4d8;
   --accent: #d4a24c;
   --bad: #b4483c;
-  --ok: #4c8a5a;
+  --ok: #3d7549;
   font-family: 'Inter', system-ui, sans-serif;
   color: var(--ink);
   background: var(--bg);
@@ -53,7 +53,7 @@ th { color: var(--muted); font-weight: 500; }
 .ask label { display: block; font-weight: 600; margin-bottom: 6px; }
 .ask .row { display: flex; gap: 8px; }
 .ask input { flex: 1; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
-.ask button { padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: #fff; cursor: pointer; }
+.ask button { padding: 8px 16px; border: 0; border-radius: 6px; background: var(--accent); color: var(--ink); cursor: pointer; }
 .ask button:disabled { opacity: 0.5; cursor: default; }
 .working { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .upload canvas { vertical-align: middle; }
@@ -86,7 +86,7 @@ th { color: var(--muted); font-weight: 500; }
 .fixes { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-left: 6px; }
 .fixes button, .cleaning .row button { padding: 3px 10px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); color: var(--ink); font-size: 12px; cursor: pointer; }
 .cleaning .row { display: flex; gap: 8px; margin-top: 8px; }
-.cleaning .row button:first-child:not(.secondary) { background: var(--accent); color: #fff; }
+.cleaning .row button:first-child:not(.secondary) { background: var(--accent); color: var(--ink); }
 .cleaning button:disabled { opacity: 0.5; cursor: default; }
 .preview { border: 1px solid var(--accent); border-radius: 8px; padding: 12px 16px; margin: 0 0 16px; background: var(--panel); }
 .preview h3, .history h3 { font-size: 15px; margin: 0 0 6px; }
@@ -99,7 +99,7 @@ th { color: var(--muted); font-weight: 500; }
 .left .nav { width: 100%; margin-top: 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); text-align: left; cursor: pointer; }
 .left .nav.active, .left .nav:hover { background: #f6eedf; }
 .relationships button { padding: 4px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--panel); cursor: pointer; font-size: 13px; }
-.relationships button.primary { background: var(--accent); color: #fff; border: 0; padding: 7px 14px; border-radius: 6px; }
+.relationships button.primary { background: var(--accent); color: var(--ink); border: 0; padding: 7px 14px; border-radius: 6px; }
 .relationships button:disabled { opacity: 0.5; cursor: default; }
 .graph { width: 100%; max-width: 640px; margin: 16px 0; }
 .graph .edge { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }

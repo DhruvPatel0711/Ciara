@@ -6,11 +6,13 @@ import { parseSplit, Tools } from './Tools'
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
-const col = (name: string, physical_type: string, semantic_type: string, role = 'dimension') => ({ name, physical_type, semantic_type, role })
+const col = (name: string, physical_type: string, semantic_type: string, role = 'dimension', additive = 'non_additive') => ({ name, physical_type, semantic_type, role, additive })
 const profile = {
   columns: [col('invoice_date', 'DATE', 'date', 'timestamp'), col('customer_id', 'VARCHAR', 'identifier', 'foreign_key'), col('variant', 'VARCHAR', 'category'),
-    col('region', 'VARCHAR', 'category'), col('qty', 'BIGINT', 'count', 'measure')],
-  candidate_metrics: [{ id: 'net_sales', name: 'Net sales', formula: '', confidence: 1, rationale: '' }],
+    col('region', 'VARCHAR', 'category'), col('qty', 'BIGINT', 'count', 'measure', 'additive'),
+    col('unit_price_inr', 'DOUBLE', 'money', 'measure')],
+  candidate_metrics: [{ id: 'net_sales', name: 'Net sales', formula: '', confidence: 1, rationale: '', kind: 'sum' },
+    { id: 'aov', name: 'Average order value', formula: '', confidence: 1, rationale: '', kind: 'ratio' }],
 } as unknown as Profile
 
 test('parseSplit reads group=share pairs and rejects bad input', () => {
@@ -41,8 +43,10 @@ test('price and volume needs both periods before it runs', () => {
   fireEvent.click(screen.getByRole('radio', { name: 'Price and volume' }))
   const run = screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement
   expect(run.disabled).toBe(true)
-  for (const [i, v] of ['2026-01-01', '2026-04-01', '2026-04-01', '2026-07-01'].entries()) {
-    fireEvent.change(screen.getAllByLabelText(/^(From|To)$/)[i], { target: { value: v } })
+  const revenue = [...(screen.getByLabelText('Revenue') as HTMLSelectElement).options].map((o) => o.value)
+  expect(revenue).toEqual(['net_sales', 'qty'])  // no ratio metric, no unit price
+  for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
+    fireEvent.change(screen.getByLabelText(name), { target: { value: v } })
   }
   expect(run.disabled).toBe(false)
 })

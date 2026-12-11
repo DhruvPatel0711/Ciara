@@ -161,7 +161,7 @@ function CohortView({ run }: { run: CohortRun }) {
     <>
       <p className="answer">Share of each monthly cohort still buying in each later month.</p>
       <p className="muted">{r.total_customers.toLocaleString('en-IN')} customers · data to {r.last_month}</p>
-      <div className="scroll">
+      <div className="scroll" tabIndex={0} role="region" aria-label="Retention by cohort, scrolls sideways">
         <table>
           <caption>Retention by cohort (share of the cohort active)</caption>
           <thead><tr><th>Cohort</th><th className="n">Customers</th>{months.map((m) => <th key={m} className="n">Month {m.slice(6)}</th>)}</tr></thead>
@@ -211,7 +211,7 @@ function DecompositionView({ run }: { run: DecompositionRun }) {
           <tr><th>Total change</th><td className="n">{signed(t.change)}</td></tr>
         </tbody>
       </table>
-      <div className="scroll">
+      <div className="scroll" tabIndex={0} role="region" aria-label="By item, scrolls sideways">
         <table>
           <caption>By item</caption>
           <thead><tr><th>Item</th><th className="n">Base</th><th className="n">Current</th>{EFFECTS.map((k) => <th key={k} className="n">{k[0].toUpperCase() + k.slice(1)}</th>)}<th className="n">Change</th></tr></thead>

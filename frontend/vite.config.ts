@@ -3,6 +3,6 @@ import { defineConfig } from 'vite'
 
 export default defineConfig({
   plugins: [react()],
-  server: { host: '127.0.0.1', port: 5180, strictPort: true, proxy: { '/api': 'http://127.0.0.1:8010' } },
-  test: { environment: 'jsdom' },
+  server: { host: '127.0.0.1', port: 5180, strictPort: true, proxy: { '/api': process.env.CIARA_API ?? 'http://127.0.0.1:8010' } },
+  test: { environment: 'jsdom', exclude: ['e2e/**', 'node_modules/**'] },
 })

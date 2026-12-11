@@ -52,3 +52,10 @@ def test_decompose_refuses_personal_item(ds):
     r = c.post("/api/analyses/decompose", json={"dataset_id": up["id"], "item": "email", "qty": "qty", "revenue": "amount_inr",
                                                 "base": ["2026-01-01", "2026-04-01"], "current": ["2026-04-01", "2026-07-01"]})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "PII_GROUP_BLOCKED"
+
+
+def test_decompose_refuses_unit_price_as_revenue(ds):
+    c, i = ds
+    r = c.post("/api/analyses/decompose", json={"dataset_id": i, "item": "category", "qty": "qty", "revenue": "unit_price_inr",
+                                                "base": ["2026-01-01", "2026-04-01"], "current": ["2026-04-01", "2026-07-01"]})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "METRIC_NOT_ADDITIVE"

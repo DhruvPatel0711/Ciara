@@ -1,0 +1,127 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
+
+/** WCAG 2.2 AA scan of the page as it is now; fails on serious or critical issues. */
+async function axe(page: Page, what: string) {
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+  expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`), `axe on ${what}`).toEqual([])
+}
+
+async function upload(page: Page, path: string) {
+  const name = path.split(/[\\/]/).pop()!
+  await page.getByLabel('Upload CSV / XLSX').setInputFiles(path)
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
+}
+
+test.beforeEach(async ({ page }) => { await page.goto('/') })
+
+test('upload, fix a warning, ask, approve, download the report', async ({ page }) => {
+  await upload(page, sample('messy_sales.csv'))
+  await axe(page, 'data card')
+
+  const warnings = page.getByRole('list', { name: 'Data warnings' })
+  await warnings.getByRole('button').first().click()
+  const preview = page.getByRole('dialog', { name: 'Preview change' })
+  await expect(preview).toBeVisible()
+  for (const box of await preview.getByRole('checkbox').all()) await box.check()
+  await axe(page, 'cleaning preview')
+  await preview.getByRole('button', { name: 'Apply' }).click()
+  await expect(page.getByRole('heading', { name: 'Cleaning steps' })).toBeVisible()
+
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByLabel('Ask about this file').fill('orders by region')
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click()
+  const plan = page.getByRole('region', { name: 'Plan to approve' })
+  await expect(plan).toBeVisible()
+  await axe(page, 'plan')
+  await plan.getByRole('button', { name: 'Run' }).click()
+  await expect(ask.locator('.answer')).toBeVisible({ timeout: 60_000 })
+  await axe(page, 'answer')
+
+  const download = page.waitForEvent('download')
+  await ask.getByRole('link', { name: 'Download PDF' }).click()
+  expect((await download).suggestedFilename()).toMatch(/\.pdf$/)
+})
+
+test('compare groups', async ({ page }) => {
+  await upload(page, sample('india_sales.csv'))
+  const tools = page.getByRole('region', { name: 'Analysis tools' })
+  await tools.getByLabel('Group by').selectOption('channel')
+  await tools.getByRole('button', { name: 'Run' }).click()
+  await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
+  await expect(tools.getByRole('table', { name: 'By group' })).toBeVisible()
+  await axe(page, 'compare result')
+})
+
+test('cohort retention, by keyboard only', async ({ page }) => {
+  await upload(page, sample('india_sales.csv'))
+  const tools = page.getByRole('region', { name: 'Analysis tools' })
+  await tools.getByRole('radio', { name: 'Cohort retention' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(tools.getByRole('radio', { name: 'Cohort retention' })).toHaveAttribute('aria-checked', 'true')
+  await page.keyboard.press('Tab')  // past the third tool
+  await page.keyboard.press('Tab')
+  await expect(tools.getByLabel('Months to follow')).toBeFocused()
+  await page.keyboard.press('Enter')  // submits the form
+  await expect(tools.getByRole('table', { name: /Retention by cohort/ })).toBeVisible({ timeout: 60_000 })
+  await expect(tools.getByRole('link', { name: 'Download Excel' })).toBeVisible()
+  await axe(page, 'cohort result')
+})
+
+test('price and volume bridge', async ({ page }) => {
+  await upload(page, sample('india_sales.csv'))
+  const tools = page.getByRole('region', { name: 'Analysis tools' })
+  await tools.getByRole('radio', { name: 'Price and volume' }).click()
+  await tools.getByLabel('Item').selectOption('category')
+  await tools.getByLabel('Quantity').selectOption('qty')
+  await expect(tools.getByLabel('Revenue').locator('option', { hasText: 'unit_price_inr' })).toHaveCount(0)
+  for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
+    await tools.getByLabel(name).fill(v)
+  }
+  await tools.getByRole('button', { name: 'Run' }).click()
+  await expect(tools.getByRole('table', { name: 'Bridge from base to current' })).toBeVisible({ timeout: 60_000 })
+  await expect(tools.getByText('✓ volume + price + new + lost equals the total change')).toBeVisible()
+  await axe(page, 'price and volume result')
+})
+
+test('combine two files with a renamed column', async ({ page }, info) => {
+  const [head, ...rows] = readFileSync(sample('india_sales.csv'), 'utf8').trim().split('\n')
+  const a = info.outputPath('sales_jan.csv'), b = info.outputPath('sales_feb.csv')
+  writeFileSync(a, [head, ...rows.slice(0, 100)].join('\n'))
+  writeFileSync(b, [head.replace('gross_amount_inr', 'gross_value_inr'), ...rows.slice(100, 180)].join('\n'))
+  await upload(page, a)
+  await upload(page, b)
+  await page.getByRole('button', { name: 'Combine files' }).click()
+  const view = page.getByRole('region', { name: 'Combine files' })
+  await view.getByRole('checkbox', { name: /sales_jan\.csv/ }).check()
+  await view.getByRole('checkbox', { name: /sales_feb\.csv/ }).check()
+  await view.getByRole('button', { name: 'Preview column mapping' }).click()
+  const rename = view.getByRole('checkbox', { name: /Rename gross_value_inr → gross_amount_inr/ })
+  await expect(rename).toBeVisible()
+  await expect(view.getByRole('button', { name: 'Confirm every suggested rename first' })).toBeDisabled()
+  await rename.check()
+  await axe(page, 'combine preview')
+  await view.getByRole('button', { name: 'Combine into a new dataset' }).click()
+  await expect(page.getByRole('heading', { level: 2, name: /· 180 rows$/ })).toBeVisible({ timeout: 60_000 })
+})
+
+test('find and approve a relationship', async ({ page }) => {
+  await upload(page, sample('india_sales.csv'))
+  await upload(page, sample('customers.csv'))
+  await page.getByRole('button', { name: 'Relationships between files' }).click()
+  const view = page.getByRole('region', { name: 'Relationships between files' })
+  await view.getByRole('button', { name: 'Find relationships' }).click()
+  const item = view.getByRole('listitem').filter({ hasText: /india_sales\.csv.*customer_id.*customers\.csv/ }).first()
+  await item.getByRole('button', { name: 'Check join' }).click()
+  await expect(item.getByRole('table', { name: 'Totals before and after the join' })).toBeVisible()
+  for (const box of await item.getByRole('checkbox').all()) await box.check()
+  await axe(page, 'join preview')
+  await item.getByRole('button', { name: 'Approve relationship' }).click()
+  await expect(view.getByText('approved', { exact: true }).first()).toBeVisible()
+  await expect(view.getByRole('img', { name: /\(approved\)/ })).toBeVisible()
+})

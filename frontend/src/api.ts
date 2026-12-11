@@ -31,7 +31,7 @@ export type TransformPreview = {
   guards: Guard[]
 }
 export type TransformStep = { id: string; seq: number; operation: string; args: Record<string, unknown>; status: string; rows_in: number; rows_out: number; values_lost: number | null }
-export type CandidateMetric = { id: string; name: string; formula: string; confidence: number; rationale: string }
+export type CandidateMetric = { id: string; name: string; formula: string; confidence: number; rationale: string; kind?: string }  // kind: sum | ratio | count_distinct
 export type WorkbookTable = { id: string; sheet: string; hidden: boolean; range: string; header_rows: number; data_rows: number }
 export type Profile = {
   row_count: number

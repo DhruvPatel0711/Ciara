@@ -33,6 +33,7 @@ evidence-linked reports (HTML / PDF / XLSX). First domain: India retail / e-comm
 - Backend: `uv run ruff check .` (errors only: pyflakes + syntax; no formatter, house style uses long lines),
   then only the touched tests (`uv run pytest tests/test_x.py -q`); the full suite once before pushing.
 - Frontend: `npx tsc -b`, targeted `npx vitest run src/area`; `npm test && npm run build` once before pushing.
+- End-to-end + axe (WCAG 2.2 AA): `cd frontend && npm run e2e` (Playwright on Edge; own servers on 8011/5181, temp storage, planner off).
 - Try changes on `data/sample/` (synthetic India sales, no real personal data).
 
 ## Work routine

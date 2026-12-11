@@ -107,6 +107,8 @@ def decompose(req: DecomposeRequest, db: Session = Depends(get_session)):
         rev_sql, unit, kind = outcome_expr(req.revenue, card, cols)
         if kind != "numeric":
             raise AnalysisError("COLUMN_NEEDS_PARSING", f"'{req.revenue}' is not numeric.")
+        if req.revenue in cols and cols[req.revenue].get("additive") != "additive":  # a unit price summed is not revenue
+            raise AnalysisError("METRIC_NOT_ADDITIVE", f"'{req.revenue}' is a price, rate or balance, so its total means nothing; pick a revenue column or metric.")
         when = column_of(card, req.date, ("timestamp",))
         guard_group(db, ds, req.item, {})
         opener, _, _ = table_opener(db, ds, "", {})

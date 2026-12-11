@@ -33,8 +33,8 @@ function DateRange({ label, value, onChange }: { label: string; value: [string, 
   return (
     <fieldset>
       <legend>{label} <small className="muted">(end not included)</small></legend>
-      <label>From <input type="date" value={value[0]} onChange={(e) => onChange([e.target.value, value[1]])} /></label>
-      <label>To <input type="date" value={value[1]} onChange={(e) => onChange([value[0], e.target.value])} /></label>
+      <label>From <input type="date" aria-label={`${label} from`} value={value[0]} onChange={(e) => onChange([e.target.value, value[1]])} /></label>
+      <label>To <input type="date" aria-label={`${label} to`} value={value[1]} onChange={(e) => onChange([value[0], e.target.value])} /></label>
     </fieldset>
   )
 }
@@ -43,9 +43,13 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
   const cols = profile.columns.filter((c) => !profile.masked_columns?.includes(c.name))
   const numeric = cols.filter((c) => NUMERIC.test(c.physical_type) && c.semantic_type !== 'identifier').map((c) => c.name)
   const groups = cols.filter((c) => c.semantic_type !== 'identifier' && c.role !== 'timestamp').map((c) => c.name)
-  const measures = [...profile.candidate_metrics.map((m) => m.id), ...numeric]
+  // ratios and distinct counts have no per-row value; prices and rates do not add up to revenue
+  const sums = profile.candidate_metrics.filter((m) => (m.kind ?? 'sum') === 'sum').map((m) => m.id)
+  const measures = [...sums, ...numeric]
+  const revenues = [...sums, ...numeric.filter((n) => cols.find((c) => c.name === n)?.additive === 'additive')]
   const [tool, setTool] = useState<Tool>('compare')
   const [outcome, setOutcome] = useState(measures[0] ?? '')
+  const [revenue, setRevenue] = useState(revenues[0] ?? '')
   const [group, setGroup] = useState(groups.find((g) => !numeric.includes(g)) ?? groups[0] ?? '')
   const [segment, setSegment] = useState('')
   const [split, setSplit] = useState('')
@@ -66,7 +70,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     try {
       if (tool === 'compare') setRun(await api.compare(datasetId, { outcome, group, segment: segment || undefined, expected_split: parseSplit(split) }))
       else if (tool === 'cohort') setRun(await api.cohort(datasetId, months))
-      else setRun(await api.decompose(datasetId, { item, qty, revenue: outcome, base, current }))
+      else setRun(await api.decompose(datasetId, { item, qty, revenue, base, current }))
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -74,7 +78,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     }
   }
 
-  const ready = tool === 'compare' ? outcome && group : tool === 'cohort' ? true : item && qty && outcome && [...base, ...current].every(Boolean)
+  const ready = tool === 'compare' ? outcome && group : tool === 'cohort' ? true : item && qty && revenue && [...base, ...current].every(Boolean)
   return (
     <section className="tools" aria-label="Analysis tools">
       <h3>Analysis tools <small className="muted">(rules only, no AI)</small></h3>
@@ -98,7 +102,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
         {tool === 'decompose' && <>
           <Pick label="Item" value={item} options={groups} onChange={setItem} />
           <Pick label="Quantity" value={qty} options={numeric} onChange={setQty} />
-          <Pick label="Revenue" value={outcome} options={measures} onChange={setOutcome} />
+          <Pick label="Revenue" value={revenue} options={revenues} onChange={setRevenue} />
           <DateRange label="Base period" value={base} onChange={setBase} />
           <DateRange label="Current period" value={current} onChange={setCurrent} />
         </>}
