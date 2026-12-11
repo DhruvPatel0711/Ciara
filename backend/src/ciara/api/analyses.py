@@ -88,7 +88,8 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
         "every number in the sentence is bound to the result": not any(e["code"].startswith("CLAIM") for e in errors),
     }
 
-    db.add(AnalysisRun(id=run_id, question=question, plan_json={**plan.model_dump(), "planner": planner},
+    db.add(AnalysisRun(id=run_id, question=question, plan_json={**plan.model_dump(), "planner": planner,
+                                                                    "replay": action_replay(ds, {"action": "aggregate", "question": question}, as_of, planner)},
                        model_id=planner["envelope"]["model"] if planner else "rules", temperature=0, status="failed" if errors else "complete"))
     save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
     save_artifact(db, run_id, "chart_spec", "chart.json", json.dumps({"spec": spec, "figure": figure}))
@@ -137,7 +138,8 @@ def change_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
               "chart values equal table values": not any(e["code"] == "CHART_TABLE_MISMATCH" for e in errors),
               "every number in the sentence is bound to the result": not any(e["code"].startswith("CLAIM") for e in errors)}
     run_id = str(uuid.uuid4())
-    db.add(AnalysisRun(id=run_id, question=question, plan_json={"tool": "period_change", "periods": [r["period"] for r in result["rows"]]},
+    db.add(AnalysisRun(id=run_id, question=question, plan_json={"tool": "period_change", "periods": [r["period"] for r in result["rows"]],
+                                                      "replay": action_replay(ds, {"action": "change", "question": question}, as_of, None)},
                        model_id="rules", temperature=0, status="failed" if errors else "complete"))
     save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
     db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
@@ -162,6 +164,11 @@ def change_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
             "result": {"columns": result["columns"], "rows": result["rows"], "metadata": meta},
             "chart": {"spec": spec_c, "figure": figure}, "sentence": sentence, "claim": claim, "spans": spans,
             "warnings": result["warnings"], "checks": checks, "errors": errors, "report_url": report_url, "derived": derived}
+
+
+def action_replay(ds: Dataset, action: dict, as_of: date | None, planner: dict | None) -> dict:
+    """What a dashboard tile re-runs: the approved action through execute(), never the planner again."""
+    return {"dataset_id": ds.id, "kind": "action", "action": action, "as_of": as_of.isoformat() if as_of else None, "planner": planner}
 
 
 def dataset_view(ds: Dataset) -> dict:
@@ -274,7 +281,8 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
         errors += check_box_matches_table(fig, res, req.group)
         chart = {"spec": spec, "figure": fig}
     run_id = str(uuid.uuid4())
-    db.add(AnalysisRun(id=run_id, question=f"compare {req.outcome} by {req.group}", plan_json={"tool": "run_stats", "method": res["method"], "args": req.model_dump(), "planner": planner},
+    db.add(AnalysisRun(id=run_id, question=f"compare {req.outcome} by {req.group}", plan_json={"tool": "run_stats", "method": res["method"], "args": req.model_dump(), "planner": planner,
+                                                                                         "replay": {"dataset_id": ds.id, "kind": "compare", "args": req.model_dump(exclude={"dataset_id"}), "planner": planner}},
                        model_id=planner["envelope"]["model"] if planner else "rules:router", temperature=0, status="failed" if errors else "complete"))
     save_artifact(db, run_id, "stats_result", "stats.json", json.dumps(evidence, default=str))
     db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
@@ -544,7 +552,8 @@ def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict) ->
     personal = {c["name"] for c in ds.profile_json["columns"] if is_personal(c)} & set(result["columns"])
     result["rows"] = [{k: mask(v) if k in personal else v for k, v in r.items()} for r in result["rows"]]
     run_id = str(uuid.uuid4())
-    db.add(AnalysisRun(id=run_id, question=purpose, plan_json={"tool": "execute_readonly_sql", "sql": result["sql"], "planner": planner},
+    db.add(AnalysisRun(id=run_id, question=purpose, plan_json={"tool": "execute_readonly_sql", "sql": result["sql"], "planner": planner,
+                                                       "replay": action_replay(ds, {"action": "sql", "sql": sql, "purpose": purpose}, None, planner)},
                        model_id=planner["envelope"]["model"], temperature=0, status="complete"))
     save_artifact(db, run_id, "sql_result", "result.json", json.dumps(result, default=str))
     db.commit()

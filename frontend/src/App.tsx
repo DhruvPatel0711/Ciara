@@ -4,6 +4,7 @@ import { ThinkingOrb } from 'thinking-orbs'
 import { Ask } from './Ask'
 import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
+import { Dashboard } from './Dashboard'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
 import { Tools } from './Tools'
@@ -17,7 +18,7 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<'dataset' | 'relationships' | 'union' | 'storage'>('dataset')
+  const [view, setView] = useState<'dataset' | 'dashboard' | 'relationships' | 'union' | 'storage'>('dataset')
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
@@ -92,6 +93,9 @@ export default function App() {
             </li>
           ))}
         </ul>
+        <button type="button" className={`nav ${view === 'dashboard' ? 'active' : ''}`} onClick={() => setView('dashboard')}>
+          Dashboard
+        </button>
         <button type="button" className={`nav ${view === 'relationships' ? 'active' : ''}`} onClick={() => setView('relationships')}>
           Relationships between files
         </button>
@@ -106,6 +110,7 @@ export default function App() {
       <main className="centre">
         {view === 'relationships' && <Relationships />}
         {view === 'storage' && <Storage />}
+        {view === 'dashboard' && <Dashboard />}
         {view === 'union' && <Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {view === 'dataset' && error && <p className="error" role="alert">{error}</p>}
         {view === 'dataset' && !profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}

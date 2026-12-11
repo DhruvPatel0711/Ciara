@@ -1,0 +1,24 @@
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import { Dashboard } from './Dashboard'
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const tile = (last: object) => ({ id: 't1', title: 'net sales by region', kind: 'aggregate', dataset_id: 'd', runs: 2, last })
+const board = (last: object) => ({ id: 'b', name: 'My dashboard', last_refresh_run_id: null, tiles: [tile(last)] })
+
+test('refresh shows before, now and the engine delta; a failed tile shows its error', async () => {
+  const refreshed = board({ run_id: 'r2', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null,
+    changes: [{ key: 'North · net_sales', old: 100, new: 150.5, delta: 50.5, changed: true }, { key: 'South · net_sales', old: 7, new: 7, delta: 0, changed: false }] })
+  const fetchMock = vi.fn((url: string) => Promise.resolve({ ok: true, json: async () => (url === '/api/dashboard/refresh' ? refreshed
+    : board({ run_id: 'r1', at: '2026-12-11T09:00:00', status: 'failed', values: {}, changes: null, error: { code: 'COLUMN_NOT_FOUND', message: 'No column region' } })) }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Dashboard />)
+  expect((await screen.findByRole('alert')).textContent).toContain('COLUMN_NOT_FOUND')
+  fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+  const table = await screen.findByRole('table', { name: 'Changed since last run' })
+  const north = within(table).getByText('North · net_sales').closest('tr')!
+  expect(north.textContent).toContain('+50.5')
+  expect(screen.getByText(/1 value changed since the run before/)).toBeTruthy()
+  expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/dashboard', '/api/dashboard/refresh'])
+})

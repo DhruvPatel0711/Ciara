@@ -41,7 +41,7 @@ def column_of(card: dict, name: str | None, roles: tuple[str, ...], pattern: str
 
 def record(db: Session, ds: Dataset, kind: str, args: dict, result: dict, report: dict) -> tuple[str, str]:
     run_id = str(uuid.uuid4())
-    db.add(AnalysisRun(id=run_id, question=kind, plan_json={"tool": kind, "args": args}, model_id="rules", temperature=0, status="complete"))
+    db.add(AnalysisRun(id=run_id, question=kind, plan_json={"tool": kind, "args": args, "replay": {"dataset_id": ds.id, "kind": kind, "args": args}}, model_id="rules", temperature=0, status="complete"))
     save_artifact(db, run_id, "result_table", "result.json", json.dumps(result, default=str))
     url = save_report(db, run_id, {"question": kind.replace("_", " "), "run_id": run_id, "dataset": dataset_view(ds), "charts": [],
                                    "assumptions": ["Descriptive only: no cause is implied."], **report})

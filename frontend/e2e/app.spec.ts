@@ -125,3 +125,22 @@ test('find and approve a relationship', async ({ page }) => {
   await expect(view.getByText('approved', { exact: true }).first()).toBeVisible()
   await expect(view.getByRole('img', { name: /\(approved\)/ })).toBeVisible()
 })
+
+test('pin an answer, refresh the dashboard, see what changed', async ({ page }) => {
+  await upload(page, sample('india_sales.csv'))
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByLabel('Ask about this file').fill('net sales by region')
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click()
+  const plan = page.getByRole('region', { name: 'Plan to approve' })
+  await plan.getByRole('button', { name: 'Run' }).click()
+  await expect(ask.locator('.answer')).toBeVisible({ timeout: 60_000 })
+  await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
+  await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
+
+  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.getByRole('table', { name: 'Changed since last run' }).first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText(/no change since the run before/).first()).toBeVisible()
+  await axe(page, 'dashboard')
+})

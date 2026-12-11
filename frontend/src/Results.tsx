@@ -1,4 +1,6 @@
 import type { Analysis, CohortRun, CompareRun, DecompositionRun, Planner, Run, SqlRun } from './api'
+import { useState } from 'react'
+import { api } from './api'
 import { Chart } from './Chart'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
@@ -232,10 +234,35 @@ function DecompositionView({ run }: { run: DecompositionRun }) {
   )
 }
 
+/** Pin a finished run to the dashboard; the server re-runs it once and refuses it if it cannot replay. */
+function Pin({ runId }: { runId: string }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'pinned'>('idle')
+  const [error, setError] = useState<string | null>(null)
+  async function pin() {
+    setState('busy')
+    setError(null)
+    try {
+      await api.pin(runId)
+      setState('pinned')
+    } catch (e) {
+      setError((e as Error).message)
+      setState('idle')
+    }
+  }
+  return (
+    <p className="pin">
+      <button type="button" disabled={state !== 'idle'} onClick={pin}>{state === 'pinned' ? 'Pinned to dashboard' : state === 'busy' ? 'Pinning…' : 'Pin to dashboard'}</button>
+      {error && <span className="error" role="alert"> {error}</span>}
+    </p>
+  )
+}
+
 export function Result({ run }: { run: Run }) {
+  const blocked = 'errors' in run && run.errors.length > 0
   return (
     <div className="result">
       <PlannerBadge planner={run.planner ?? null} />
+      {!blocked && <Pin key={run.run_id} runId={run.run_id} />}
       {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} />
         : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} /> : <AggregateView run={run} />}
     </div>

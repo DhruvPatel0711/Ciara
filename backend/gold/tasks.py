@@ -774,6 +774,78 @@ def t42(env: Env):
     return f"stopped at the plan, named '{metric['name']}'; ran only after approval"
 
 
+def dashboard_rows(seed: int) -> list[dict]:
+    """Sales where Online sells 3x more per order, so the compare tile has a clear effect (a CI that 'includes zero' trips
+    CLAIM_EVIDENCE_MISMATCH today, which blocks pinning: tracked separately)."""
+    rows = synth.sales_rows(300, seed=seed)
+    for r in rows:
+        if r["channel"] == "Online":
+            r["gross_amount_inr"] = round(r["gross_amount_inr"] * 3, 2)
+            r["discount_inr"] = round(r["discount_inr"] * 3, 2)
+            r["return_amount_inr"] = r["gross_amount_inr"] if r["return_amount_inr"] else 0.0
+    return rows
+
+
+def pin_three(env: Env, ds_id: str) -> dict[str, dict]:
+    """Pin an ask, a compare and a cohort run; returns the tiles by kind."""
+    runs = {"aggregate": env.ask(ds_id, "net sales by region"), "compare": env.compare(ds_id, "net_sales", "channel"),
+            "cohort": env.c.post("/api/analyses/cohort", json={"dataset_id": ds_id})}
+    tiles = {}
+    for kind, r in runs.items():
+        assert r.status_code == 200, f"{kind}: {r.text[:200]}"
+        p = env.c.post("/api/dashboard/tiles", json={"run_id": r.json()["run_id"]})
+        assert p.status_code == 200, f"pin {kind}: {p.text[:200]}"
+        tiles[kind] = p.json()
+    return tiles
+
+
+def refreshed(env: Env) -> dict[str, dict]:
+    r = env.c.post("/api/dashboard/refresh")
+    assert r.status_code == 200, r.text[:200]
+    return {t["id"]: t for t in r.json()["tiles"]}
+
+
+@task(43, "dashboard: a pinned plan re-run on the same data gives identical numbers (ask, compare, cohort)")
+def t43(env: Env):
+    rows = dashboard_rows(43)
+    ds = env.upload("g43_sales.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    tiles = pin_three(env, ds["id"])
+    after = refreshed(env)
+    for kind, t in tiles.items():
+        last = after[t["id"]]["last"]
+        assert last["status"] == "complete" and last["values"] == t["last"]["values"], (kind, last.get("error"))
+        assert last["changes"] and not any(c["changed"] or c["delta"] != 0 for c in last["changes"]), (kind, last["changes"][:3])
+    agg = after[tiles["aggregate"]["id"]]["last"]["values"]
+    gold = synth.gold_sum_by(rows, "region")
+    assert {k.split(" · ")[0]: round(v, 2) for k, v in agg.items() if k.endswith("· net_sales")} == gold, (agg, gold)
+    return f"{len(tiles)} tiles re-ran with identical values; net sales by region equals gold"
+
+
+@task(44, "dashboard: on changed data every delta equals new minus old exactly, and the new values equal gold")
+def t44(env: Env):
+    rows = dashboard_rows(44)
+    ds = env.upload("g44_sales.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    tiles = pin_three(env, ds["id"])
+    t = env.c.post(f"/api/datasets/{ds['id']}/transforms", json={"operation": "remove_rows", "args": {"column": "region", "op": "eq", "value": "North"},
+                                                                 "overrides": ["FILTER_REMOVES_MANY"]})
+    assert t.status_code == 200, t.text[:200]
+    after = refreshed(env)
+    n = 0
+    for kind, tile in tiles.items():
+        last = after[tile["id"]]["last"]
+        assert last["status"] == "complete", (kind, last.get("error"))
+        old = tile["last"]["values"]
+        for c in last["changes"]:
+            assert c["old"] == old.get(c["key"]) and c["new"] == last["values"].get(c["key"]), (kind, c)
+            assert c["delta"] == (None if c["old"] is None or c["new"] is None else c["new"] - c["old"]), (kind, c)
+            n += 1
+    agg = after[tiles["aggregate"]["id"]]["last"]
+    gold = synth.gold_sum_by([x for x in rows if x["region"] != "North"], "region")
+    assert {k.split(" · ")[0]: round(v, 2) for k, v in agg["values"].items() if k.endswith("· net_sales")} == gold, (agg["values"], gold)
+    assert any(c["changed"] for c in agg["changes"]), "removing rows changed nothing"
+    return f"{n} tracked values: every delta = new − old; net sales by region equals gold after the filter"
+
+
 def peak_rss_mb() -> float | None:
     """Peak working set of this process (Windows); None elsewhere."""
     try:

@@ -146,3 +146,7 @@ pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radi
 .scroll { overflow-x: auto; }
 .picks { list-style: none; padding: 0; margin: 8px 0 12px; }
 .picks li { padding: 3px 0; }
+
+.tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; background: var(--panel); }
+.tile tr.changed td { background: #f6eedf; }
+.pin { margin: 4px 0 8px; }

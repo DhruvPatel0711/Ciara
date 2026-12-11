@@ -185,6 +185,28 @@ class RunEvent(Base):
     at: Mapped[datetime] = mapped_column(default=now)
 
 
+class Dashboard(Base):
+    __tablename__ = "dashboards"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255))
+    last_refresh_run_id: Mapped[str | None] = mapped_column(String(36))  # an open page follows its events
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
+class DashboardTile(Base):
+    """A pinned analysis: the approved replay spec, never cached numbers as truth. history holds one entry per run."""
+
+    __tablename__ = "dashboard_tiles"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    dashboard_id: Mapped[str] = mapped_column(ForeignKey("dashboards.id"), index=True)
+    dataset_id: Mapped[str] = mapped_column(String(36), index=True)
+    title: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(24))
+    spec_json: Mapped[dict] = mapped_column(JSON)
+    history: Mapped[list] = mapped_column(JSON, default=list)  # [{run_id, at, status, values, changes, error}]
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
 engine = create_engine(settings.metadata_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
