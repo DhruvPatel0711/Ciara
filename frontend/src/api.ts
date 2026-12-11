@@ -146,9 +146,18 @@ export type RunState = 'queued' | 'profiling' | 'waiting_for_user' | 'running' |
 export type RunEvent = { seq: number; state: RunState; message: string | null; pct: number | null; at: string }
 export type Retention = { days: number; runs: number; derived_files: number; bytes: number }
 export type TileChange = { key: string; old: number | null; new: number | null; delta: number | null; changed: boolean }
-export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null }
+export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null }
 export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; runs: number; last: TileRun | null }
 export type Dashboard = { id: string; name: string; last_refresh_run_id: string | null; tiles: Tile[] }
+export type NewDataMode = 'replace' | 'append'
+export type NewDataPreview = {
+  mode: NewDataMode
+  upload_sha256: string
+  rows: { current: number; upload: number; duplicates: number; added: number; after: number }
+  columns: { missing: string[]; added: string[]; retyped: { column: string; was: string; now: string }[] }
+  pauses: Guard[]
+  blocked: boolean
+}
 export type Health = { status: string; db: string; llm_provider: string }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -191,6 +200,14 @@ export const api = {
   pin: (run_id: string) => call<Tile>('/api/dashboard/tiles', json({ run_id })),
   unpin: (id: string) => call<{ removed: string }>(`/api/dashboard/tiles/${id}`, { method: 'DELETE' }),
   refresh: () => call<Dashboard>('/api/dashboard/refresh', { method: 'POST' }),
+  previewNewData: (id: string, file: File, mode: NewDataMode) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('mode', mode)
+    return call<NewDataPreview>(`/api/datasets/${id}/new-data/preview`, { method: 'POST', body: form })
+  },
+  applyNewData: (id: string, upload_sha256: string, mode: NewDataMode) =>
+    call<NewDataPreview & { profile: Profile; refresh_run_id: string | null }>(`/api/datasets/${id}/new-data`, json({ upload_sha256, mode })),
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)

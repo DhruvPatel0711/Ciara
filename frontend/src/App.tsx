@@ -5,6 +5,7 @@ import { Ask } from './Ask'
 import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
 import { Dashboard } from './Dashboard'
+import { NewData } from './NewData'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
 import { Tools } from './Tools'
@@ -17,6 +18,7 @@ export default function App() {
   const [active, setActive] = useState<DatasetSummary | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
+  const [version, setVersion] = useState(0)  // bumped when new data replaces the dataset's rows
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<'dataset' | 'dashboard' | 'relationships' | 'union' | 'storage'>('dataset')
 
@@ -141,7 +143,12 @@ export default function App() {
                 {profile.workbook.tables.map((t) => `${t.id}${t.hidden ? ' (hidden)' : ''}`).join(' · ')}
               </p>
             )}
-            <Cleaning key={active.id} datasetId={active.id} profile={profile} onProfile={setProfile} />
+            <Cleaning key={`${active.id}:${version}`} datasetId={active.id} profile={profile} onProfile={setProfile} />
+            <NewData key={'n' + active.id} datasetId={active.id} onProfile={(p) => {
+              setProfile(p)
+              setVersion((v) => v + 1)
+              setDatasets((ds) => ds.map((d) => (d.id === active.id ? { ...d, row_count: p.row_count } : d)))
+            }} />
             {profile.candidate_metrics.length > 0 && (
               <div className="metrics">
                 <h3>Suggested metrics <small>(working definitions, not certified)</small></h3>

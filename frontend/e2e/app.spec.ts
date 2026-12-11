@@ -144,3 +144,34 @@ test('pin an answer, refresh the dashboard, see what changed', async ({ page }) 
   await expect(page.getByText(/no change since the run before/).first()).toBeVisible()
   await axe(page, 'dashboard')
 })
+
+test('append new data: cleaning replays and an open dashboard refreshes by itself', async ({ page, context }, info) => {
+  const lines = readFileSync(sample('india_sales.csv'), 'utf-8').trimEnd().split('\n')
+  const base = info.outputPath('d2_sales.csv')
+  const more = info.outputPath('d2_more.csv')
+  writeFileSync(base, lines.slice(0, 2001).join('\n') + '\n')  // header + 2,000 rows
+  writeFileSync(more, [lines[0], ...lines.slice(1901, 2601)].join('\n') + '\n')  // 100 rows already there, 600 new
+  await upload(page, base)
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByLabel('Ask about this file').fill('net sales by region')
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.getByRole('region', { name: 'Plan to approve' }).getByRole('button', { name: 'Run' }).click()
+  await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
+  await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
+
+  const board = await context.newPage()
+  await board.goto('/')
+  await board.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
+
+  await page.getByLabel('New file for this dataset').setInputFiles(more)
+  await page.getByRole('radio', { name: /Append/ }).check()
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect(page.getByText(/100 already here, 600 new/)).toBeVisible({ timeout: 60_000 })
+  await axe(page, 'new data preview')
+  await page.getByRole('button', { name: 'Append these rows' }).click()
+  await expect(page.getByRole('heading', { level: 2, name: /^d2_sales\.csv · 2,600 rows$/ })).toBeVisible({ timeout: 60_000 })
+
+  await expect(board.getByText(/values? changed since the run before/).last()).toBeVisible({ timeout: 30_000 })
+  await axe(board, 'dashboard after new data')
+})

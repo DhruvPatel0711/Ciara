@@ -150,3 +150,7 @@ pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radi
 .tile { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 16px 0; background: var(--panel); }
 .tile tr.changed td { background: #f6eedf; }
 .pin { margin: 4px 0 8px; }
+.newdata { margin: 16px 0; }
+.newdata fieldset { border: none; padding: 0; margin: 8px 0; }
+.newdata fieldset label { margin-right: 16px; }
+.warning { padding: 8px 12px; background: #fdf1ee; border-radius: 6px; }

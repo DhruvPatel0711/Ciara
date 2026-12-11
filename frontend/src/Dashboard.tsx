@@ -1,5 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
+import { RunProgress } from './RunProgress'
+
+const POLL_MS = 3000  // shortcut: polls for a new refresh run; a dashboard-wide event stream could replace it
 
 const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
 const show = (x: number | null) => (x === null ? '—' : num.format(x))
@@ -14,11 +17,12 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
       <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
       {last && (
         <p className="muted">
-          Last run {new Date(last.at).toLocaleString('en-IN')}
-          {last.changes ? ` · ${changed ? `${changed} value${changed === 1 ? '' : 's'} changed since the run before` : 'no change since the run before'}` : ' · first run'}
+          {last.status === 'paused' ? 'New data' : 'Last run'} {new Date(last.at).toLocaleString('en-IN')}
+          {last.status === 'paused' ? ' · waiting for you' : last.changes ? ` · ${changed ? `${changed} value${changed === 1 ? '' : 's'} changed since the run before` : 'no change since the run before'}` : last.status === 'complete' ? ' · first run' : ''}
         </p>
       )}
       {last?.status === 'failed' && <p className="error" role="alert">This tile could not re-run: {last.error?.code}: {last.error?.message}</p>}
+      {last?.status === 'paused' && <p className="warning" role="alert">Paused after new data: {last.error?.message} Press Refresh to run it anyway.</p>}
       {last?.status === 'complete' && (
         <table>
           <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
@@ -49,7 +53,20 @@ export function Dashboard() {
     try { await fn() } catch (e) { setError((e as Error).message) }
   }
 
-  useEffect(() => { act(async () => setBoard(await api.dashboard())) }, [])
+  const [live, setLive] = useState<string | null>(null)  // a refresh started elsewhere (new data) that this page follows
+  const seen = useRef<string | null | undefined>(undefined)
+
+  useEffect(() => {
+    const load = async () => {
+      const b = await api.dashboard()
+      if (seen.current !== undefined && b.last_refresh_run_id && b.last_refresh_run_id !== seen.current) setLive(b.last_refresh_run_id)
+      seen.current = b.last_refresh_run_id
+      setBoard(b)
+    }
+    act(load)
+    const timer = setInterval(() => { load().catch(() => {}) }, POLL_MS)
+    return () => clearInterval(timer)
+  }, [])
 
   return (
     <section aria-labelledby="dash-h">
@@ -58,9 +75,17 @@ export function Dashboard() {
       {board && board.tiles.length > 0 && (
         <button type="button" disabled={busy} onClick={() => act(async () => {
           setBusy(true)
-          try { setBoard(await api.refresh()) } finally { setBusy(false) }
+          try {
+            const b = await api.refresh()
+            seen.current = b.last_refresh_run_id
+            setBoard(b)
+          } finally { setBusy(false) }
         })}>{busy ? 'Refreshing…' : 'Refresh'}</button>
       )}
+      {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
+        setLive(null)
+        act(async () => setBoard(await api.dashboard()))
+      }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
       {board?.tiles.map((t) => (
         <TileView key={t.id} tile={t} onRemove={() => act(async () => {

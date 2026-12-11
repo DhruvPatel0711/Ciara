@@ -846,6 +846,87 @@ def t44(env: Env):
     return f"{n} tracked values: every delta = new − old; net sales by region equals gold after the filter"
 
 
+def new_data(env: Env, ds_id: str, name: str, data: bytes, mode: str) -> tuple[dict, object]:
+    pv = env.c.post(f"/api/datasets/{ds_id}/new-data/preview", files={"file": (name, data, "text/csv")}, data={"mode": mode})
+    assert pv.status_code == 200, pv.text[:300]
+    return pv.json(), env.c.post(f"/api/datasets/{ds_id}/new-data", json={"upload_sha256": pv.json()["upload_sha256"], "mode": mode})
+
+
+def tile_now(env: Env, tile_id: str) -> dict:
+    return next(t for t in env.c.get("/api/dashboard").json()["tiles"] if t["id"] == tile_id)
+
+
+def net_by_region(values: dict) -> dict:
+    return {k.split(" · ")[0]: round(v, 2) for k, v in values.items() if k.endswith("· net_sales") and v is not None}
+
+
+@task(45, "new data, append: overlap rows are not duplicated, a new identical row is kept, cleaning replays, tiles refresh exactly")
+def t45(env: Env):
+    rows = synth.sales_rows(300, seed=45)
+    base, extra = rows[:240], rows[200:] + [rows[250]]  # 40 overlap rows; row 250 twice in the new export is two real sales
+    ds = env.upload("g45_sales.csv", synth.to_csv(base, synth.SALES_COLUMNS))
+    t = env.c.post(f"/api/datasets/{ds['id']}/transforms", json={"operation": "remove_rows", "args": {"column": "region", "op": "eq", "value": "West"},
+                                                                 "overrides": ["FILTER_REMOVES_MANY"]})
+    assert t.status_code == 200, t.text[:200]
+    run = env.ask(ds["id"], "net sales by region").json()
+    tile = env.c.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).json()
+    pv, r = new_data(env, ds["id"], "g45_more.csv", synth.to_csv(extra, synth.SALES_COLUMNS), "append")
+    assert pv["rows"]["duplicates"] == 40 and pv["rows"]["added"] == 61 and not pv["pauses"], (pv["rows"], pv["pauses"])
+    assert r.status_code == 200, r.text[:300]
+    allrows = base + rows[240:] + [rows[250]]
+    kept = [x for x in allrows if x["region"] != "West"]
+    assert r.json()["profile"]["row_count"] == len(kept), (r.json()["profile"]["row_count"], len(kept))
+    steps = env.c.get(f"/api/datasets/{ds['id']}/transforms").json()
+    assert [s["status"] for s in steps] == ["superseded", "applied"], steps
+    last = tile_now(env, tile["id"])["last"]
+    assert last["status"] == "complete" and last["run_id"] != tile["last"]["run_id"], last
+    gold = synth.gold_sum_by(kept, "region")
+    assert net_by_region(last["values"]) == gold, (last["values"], gold)
+    for c in last["changes"]:
+        assert c["delta"] == (None if c["old"] is None or c["new"] is None else c["new"] - c["old"]), c
+    return "240 + 101 uploaded: 40 overlap dropped, 61 added (one identical pair kept); West filter replayed; tile equals gold"
+
+
+@task(46, "new data, replace: no old row survives; the old raw version stays on disk unchanged")
+def t46(env: Env):
+    old, new = synth.sales_rows(200, seed=46), synth.sales_rows(150, seed=460)
+    for r in new:
+        r["invoice_no"] = "N" + r["invoice_no"]
+    ds = env.upload("g46_sales.csv", synth.to_csv(old, synth.SALES_COLUMNS))
+    first = env.c.get(f"/api/datasets/{ds['id']}/profile").json()["reader"]["read_path"]
+    run = env.ask(ds["id"], "net sales by region").json()
+    tile = env.c.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).json()
+    pv, r = new_data(env, ds["id"], "g46_new.csv", synth.to_csv(new, synth.SALES_COLUMNS), "replace")
+    assert r.status_code == 200 and r.json()["profile"]["row_count"] == 150, r.text[:300]
+    invoices = set(parquet_values_any(r.json()["profile"]["reader"]["read_path"], "invoice_no"))
+    assert invoices == {x["invoice_no"] for x in new}, len(invoices)
+    assert Path(first).exists() and len(Path(first).read_bytes()) > 0
+    last = tile_now(env, tile["id"])["last"]
+    assert last["status"] == "complete" and net_by_region(last["values"]) == synth.gold_sum_by(new, "region"), last
+    return "150 new rows, none of the 200 old ones; old raw kept; tile equals gold for the new file"
+
+
+def parquet_values_any(path: str, column: str) -> list:
+    with duckdb.connect() as con:
+        src = f"read_csv('{Path(path).as_posix()}', header = true, all_varchar = true)" if path.endswith(".csv") else f"'{Path(path).as_posix()}'"
+        return [r[0] for r in con.execute(f'SELECT "{column}" FROM {src}').fetchall()]
+
+
+@task(47, "new data drops a column a tile uses → the refresh pauses with the reason; the tile is not re-run")
+def t47(env: Env):
+    rows = synth.sales_rows(200, seed=47)
+    ds = env.upload("g47_sales.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    run = env.ask(ds["id"], "net sales by region").json()
+    tile = env.c.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).json()
+    cols = [c for c in synth.SALES_COLUMNS if c != "region"]
+    pv, r = new_data(env, ds["id"], "g47_noregion.csv", synth.to_csv(synth.sales_rows(180, seed=470), cols), "replace")
+    assert pv["columns"]["missing"] == ["region"] and any(p["code"] == "TILE_COLUMN_MISSING" for p in pv["pauses"]), pv
+    assert r.status_code == 200 and r.json()["refresh_run_id"] is None, r.text[:300]
+    t = tile_now(env, tile["id"])
+    assert t["runs"] == 2 and t["last"]["status"] == "paused" and t["last"]["run_id"] is None and "region" in t["last"]["error"]["message"], t
+    return "dropped 'region' paused the tile: " + t["last"]["error"]["message"][:80]
+
+
 def peak_rss_mb() -> float | None:
     """Peak working set of this process (Windows); None elsewhere."""
     try:

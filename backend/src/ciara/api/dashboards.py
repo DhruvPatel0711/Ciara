@@ -77,11 +77,13 @@ def run_tile(db: Session, tile: DashboardTile) -> dict:
     return entry
 
 
-def refresh_tiles(db: Session, d: Dashboard, tiles: list[DashboardTile]) -> str:
-    run_id = str(uuid.uuid4())
-    d.last_refresh_run_id = run_id
-    db.commit()
-    emit(run_id, "queued", f"Refreshing {len(tiles)} tile(s)")
+def refresh_tiles(db: Session, d: Dashboard, tiles: list[DashboardTile], run_id: str | None = None) -> str:
+    """Re-run tiles one by one under one run id; an open dashboard follows its events. A given run_id was already queued."""
+    if not run_id:
+        run_id = str(uuid.uuid4())
+        d.last_refresh_run_id = run_id
+        db.commit()
+        emit(run_id, "queued", f"Refreshing {len(tiles)} tile(s)")
     token = current_run.set(run_id)
     failed = 0
     try:

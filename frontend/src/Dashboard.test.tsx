@@ -22,3 +22,13 @@ test('refresh shows before, now and the engine delta; a failed tile shows its er
   expect(screen.getByText(/1 value changed since the run before/)).toBeTruthy()
   expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/dashboard', '/api/dashboard/refresh'])
 })
+
+test('a paused tile says why and that Refresh runs it anyway', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board({ run_id: null, at: '2026-12-11T10:00:00', status: 'paused', values: {}, changes: null,
+    error: { code: 'TILE_COLUMN_MISSING', message: "Tile 'net sales by region' uses 'region', which the new data does not have." } }) })))
+  render(<Dashboard />)
+  const alert = await screen.findByRole('alert')
+  expect(alert.textContent).toContain("uses 'region'")
+  expect(alert.textContent).toContain('Press Refresh to run it anyway')
+  expect(screen.getByText(/waiting for you/)).toBeTruthy()
+})

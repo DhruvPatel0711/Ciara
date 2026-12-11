@@ -133,6 +133,7 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
               <li key={h.id} className={h.status}>
                 {OP_LABEL[h.operation] ?? h.operation} <small className="muted">{JSON.stringify(h.args)}</small>
                 {h.status === 'undone' && <small> (undone)</small>}
+                {h.status === 'superseded' && <small> (replayed on new data)</small>}
               </li>
             ))}
           </ol>
