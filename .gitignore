@@ -3,7 +3,11 @@
 node_modules/
 backend/storage/
 __pycache__/
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/hooks/
+!.claude/skills/
+CLAUDE.local.md
 # planning and research docs stay local
 task_plan.md
 findings.md

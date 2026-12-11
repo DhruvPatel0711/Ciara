@@ -1,0 +1,41 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python .claude/skills/verify/check.py*)",
+      "Bash(uv run ruff check*)",
+      "Bash(uv run pytest*)",
+      "Bash(uv run --no-sync pytest*)",
+      "Bash(uv run python -m gold*)",
+      "Bash(npx tsc -b*)",
+      "Bash(npx vitest*)",
+      "Bash(npm test*)",
+      "Bash(npm run build*)",
+      "Bash(npm run e2e*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Edit(./.env)",
+      "Write(./.env)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard.py\"" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [{ "type": "command", "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/lint.py\"" }]
+      }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [{ "type": "command", "command": "git status --short" }]
+      }
+    ]
+  }
+}
