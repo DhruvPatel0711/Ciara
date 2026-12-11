@@ -90,6 +90,9 @@ def refresh_tiles(db: Session, d: Dashboard, tiles: list[DashboardTile], run_id:
         for i, t in enumerate(tiles):
             emit(run_id, "running", f"Re-running {t.title}", round(100 * i / max(len(tiles), 1)))
             failed += run_tile(db, t)["status"] == "failed"
+    except Exception:  # the stream must still end, or an open dashboard waits until the stream limit
+        emit(run_id, "failed", "Refresh stopped: internal error")
+        raise
     finally:
         current_run.reset(token)
     emit(run_id, "complete", f"{len(tiles) - failed} of {len(tiles)} tile(s) refreshed" + (f"; {failed} failed" if failed else ""), 100)

@@ -63,7 +63,7 @@ def tile_columns(spec: dict, card: dict) -> set[str]:
 def build_version(ds: Dataset, upload: Path, kind: str, up_card: dict, mode: str, work: Path, keep: bool) -> tuple[Path, str, dict, dict]:
     """(path, sha256, raw card, row counts) of the new raw version. Append = current raw + upload rows not already in it."""
     if mode == "replace":
-        return upload, hashlib.sha256(upload.read_bytes()).hexdigest(), up_card, {"duplicates": 0, "added": up_card["row_count"]}
+        return upload, upload.stem, up_card, {"duplicates": 0, "added": up_card["row_count"]}
     old = ds.raw_profile_json
     r = old["reader"]
     # Two CSVs stay a CSV of the text as written: cleaning steps re-read that raw text (t_raw), so they replay the same way.
@@ -80,7 +80,8 @@ def build_version(ds: Dataset, upload: Path, kind: str, up_card: dict, mode: str
         added = con.execute("SELECT count(*) FROM fresh").fetchone()[0]
         fmt = "FORMAT csv, HEADER" if out_kind == "csv" else "FORMAT parquet"
         con.execute(f"COPY (SELECT {cols} FROM {o} UNION ALL SELECT * FROM fresh) TO {sql_str(out)} ({fmt})")
-    sha = hashlib.sha256(out.read_bytes()).hexdigest()
+    with out.open("rb") as f:
+        sha = hashlib.file_digest(f, "sha256").hexdigest()
     if keep:  # raw/, not derived/: retention never removes a version
         final = settings.storage_dir / "raw" / f"{sha}.{out_kind}"
         if final.exists():
@@ -99,7 +100,7 @@ def prepare(db: Session, ds: Dataset, upload: Path, kind: str, mode: str, work: 
         raise err(422, "INVALID_ARGUMENTS", "mode is replace or append")
     if "workbook" in ds.raw_profile_json or kind == "xlsx":
         raise err(422, "NEW_DATA_UNSUPPORTED", "New data for Excel workbooks is not supported yet; upload a CSV export.")  # shortcut: CSV/Parquet/JSON only
-    up_sha = hashlib.sha256(upload.read_bytes()).hexdigest()
+    up_sha = upload.stem  # store_upload names a raw file by its SHA-256
     if up_sha == ds.sha256:
         raise err(409, "NO_NEW_DATA", "This file is the same as the current data.")
     derived = settings.storage_dir / "derived"
@@ -157,7 +158,8 @@ def stored_upload(sha: str) -> tuple[Path, str]:
 
 @router.post("/preview")
 async def preview_new_data(dataset_id: str, file: UploadFile = File(...), mode: str = Form(...), db: Session = Depends(get_session)):
-    """Store the upload (immutable) and show what replace or append would do. Nothing changes until apply."""
+    """Store the upload (immutable) and show what replace or append would do. Nothing changes until apply.
+    shortcut: profiling runs on the event loop and apply repeats it; move both to a worker thread if big files stall the app."""
     ds = dataset_or_404(db, dataset_id)
     stored = await store_upload(file, settings.storage_dir / "raw", settings.max_upload_mb * 2**20)
     with tempfile.TemporaryDirectory() as work:

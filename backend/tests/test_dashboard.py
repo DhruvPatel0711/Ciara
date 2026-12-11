@@ -63,3 +63,25 @@ def test_failed_tile_is_recorded_and_others_still_run(client):
     broken, fine = d[tiles[0]["id"]]["last"], d[tiles[1]["id"]]["last"]
     assert broken["status"] == "failed" and broken["error"]["code"] and broken["changes"] is None
     assert fine["status"] == "complete" and fine["changes"]
+
+
+def test_sql_tile_tracks_one_column_and_numeric_keys():
+    one = {"kind": "sql", "result": {"columns": ["n"], "rows": [{"n": 41}]}}
+    assert tile_values(one) == {"row 1 · n": 41.0}  # a lone count is still tracked, so a change is never shown as "no change"
+    numeric_key = {"kind": "sql", "result": {"columns": ["year", "total"], "rows": [{"year": 2026, "total": 5}]}}
+    assert tile_values(numeric_key) == {"row 1 · year": 2026.0, "row 1 · total": 5.0}
+
+
+PV = ("invoice_date,item,qty,gross_amount_inr\n" + "".join(f"2026-0{1 + i % 6}-10,{['tea', 'rice', 'oil'][i % 3]},{1 + i % 4},{(1 + i % 4) * (50 + i % 3 * 10 + (i % 6 >= 3) * 5)}\n"
+                                                         for i in range(90))).encode()
+
+
+def test_price_volume_tile_replays(client):
+    ds = client.post("/api/datasets", files={"file": ("pv.csv", PV, "text/csv")}).json()
+    run = client.post("/api/analyses/decompose", json={"dataset_id": ds["id"], "item": "item", "qty": "qty", "revenue": "gross_amount_inr",
+                                                       "base": ["2026-01-01", "2026-04-01"], "current": ["2026-04-01", "2026-07-01"]})
+    assert run.status_code == 200, run.text
+    tile = client.post("/api/dashboard/tiles", json={"run_id": run.json()["run_id"]}).json()
+    assert tile["kind"] == "decomposition" and tile["last"]["values"]["change"] == run.json()["result"]["totals"]["change"]
+    t = next(x for x in client.post("/api/dashboard/refresh").json()["tiles"] if x["id"] == tile["id"])
+    assert t["last"]["status"] == "complete" and all(c["delta"] == 0 for c in t["last"]["changes"])

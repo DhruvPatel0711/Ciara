@@ -23,9 +23,11 @@ def tile_values(out: dict) -> dict[str, float | None]:
         rows = res.get("describe") or []
         key = next((k for k in (rows[0] if rows else {}) if k not in ("n", "mean", "sd", "median", "q1", "q3")), "")  # the group column
         return cells(rows, key, ["n", "mean", "median"]) | {"effect": num(res["effect"].get("value")), "p-value": num(res["test"]["p"])}
-    if kind == "sql":
-        cols = res["columns"]
-        return cells(res["rows"], cols[0], cols[1:]) if cols else {}
+    if kind == "sql":  # a text first column labels the rows; otherwise rows are keyed by position, so every column is tracked
+        cols, rows = res["columns"], res["rows"]
+        if cols and rows and isinstance(rows[0].get(cols[0]), str):
+            return cells(rows, cols[0], cols[1:])
+        return cells([{"_row": f"row {i + 1}", **r} for i, r in enumerate(rows)], "_row", cols)
     if kind == "cohort":
         return cells(res["pooled"], "month", ["retention", "at_risk", "active"])
     if kind == "decomposition":

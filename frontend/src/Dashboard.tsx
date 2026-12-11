@@ -73,14 +73,14 @@ export function Dashboard() {
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
       {board && board.tiles.length === 0 && <p className="muted">Nothing pinned yet. Run an analysis, then use “Pin to dashboard”.</p>}
       {board && board.tiles.length > 0 && (
-        <button type="button" disabled={busy} onClick={() => act(async () => {
+        <button type="button" disabled={busy || live !== null} onClick={() => act(async () => {
           setBusy(true)
           try {
             const b = await api.refresh()
             seen.current = b.last_refresh_run_id
             setBoard(b)
           } finally { setBusy(false) }
-        })}>{busy ? 'Refreshing…' : 'Refresh'}</button>
+        })}>{busy || live ? 'Refreshing…' : 'Refresh'}</button>
       )}
       {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
         setLive(null)
