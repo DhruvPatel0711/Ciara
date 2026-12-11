@@ -5,6 +5,7 @@ read only after its size and mtime stay the same across two checks (a half-copie
 goes through the D2 flow unchanged: immutable raw copy, cleaning replay, pause checks, tile refresh. Nothing goes to the
 network. One thread, one dataset at a time: the work stays inside the existing DuckDB and upload budgets."""
 
+import tempfile
 import threading
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..db import Dataset, SessionLocal, Watch, get_session, now
+from ..engine import dbsource
 from ..engine.ingest import ALLOWED, store_local
 from .newdata import commit_new_data, err, refresh_in_background
 from .transforms import dataset_or_404
@@ -114,6 +116,8 @@ def poll_watch(db: Session, w: Watch) -> None:
         db.delete(w)
         db.commit()
         return
+    if w.kind == "postgres":
+        return poll_database(db, ds, w)
     seen, pending = dict(w.state_json.get("seen", {})), dict(w.state_json.get("pending", {}))
     try:
         sigs = signatures(w)
@@ -137,6 +141,24 @@ def poll_watch(db: Session, w: Watch) -> None:
             continue
         seen[name] = sig
     w.state_json = {"seen": seen, "pending": pending}
+    w.checked_at = now()
+    db.commit()
+
+
+def poll_database(db: Session, ds: Dataset, w: Watch) -> None:
+    """D4: snapshot the table; only a pull whose rows differ from the last one goes through the D2 flow."""
+    source, table = w.path.split(":", 1)
+    with tempfile.TemporaryDirectory() as work:
+        try:
+            snap = dbsource.snapshot(source, table, Path(work))
+        except dbsource.SourceError as e:
+            w.status, w.message = "error", e.message
+        else:
+            if snap["sha256"] != w.state_json.get("sha256"):
+                take(db, ds, w, snap["path"])
+                w.state_json = {"sha256": snap["sha256"]}
+            elif w.status == "error" and w.state_json.get("sha256"):  # reachable again, same rows
+                w.status, w.message = "unchanged", None
     w.checked_at = now()
     db.commit()
 

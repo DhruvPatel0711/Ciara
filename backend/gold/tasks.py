@@ -35,6 +35,10 @@ def task(id: int, title: str, gap: str | None = None):
     return wrap
 
 
+class Skip(Exception):
+    """A task whose outside service (the test Postgres) is not there: reported as skipped with the reason, never as a pass."""
+
+
 def missing(id: int, title: str, gap: str):
     TASKS.append(Task(id, title, None, gap))
 
@@ -980,6 +984,55 @@ def t49(env: Env):
     return "200 rows + dropped export of 80 (20 overlap): 260 rows, tile equals gold; the export already there was ignored"
 
 
+@task(50, "database source: a seeded Postgres table gets new rows, the poll appends exactly those, the tile deltas are exact, an unchanged poll changes nothing")
+def t50(env: Env):
+    import uuid
+
+    import psycopg
+
+    from ciara.config import settings
+    if "test" not in settings.db_sources:
+        raise Skip("no 'test' source in DB_SOURCES (.env)")
+    try:
+        seed = psycopg.connect(settings.db_sources["test"].replace("postgresql+psycopg://", "postgresql://", 1), connect_timeout=5, autocommit=True)
+    except psycopg.Error as e:
+        raise Skip(f"the 'test' source is unreachable ({e.__class__.__name__})")
+    rows = synth.sales_rows(200, seed=50)
+    base, more = rows[:150], rows[150:]
+    schema = f"ciara_gold_{uuid.uuid4().hex[:8]}"
+    insert = lambda rs: seed.cursor().executemany(f"INSERT INTO {schema}.sales VALUES ({', '.join(['%s'] * len(synth.SALES_COLUMNS))})",
+                                                 [[r[c] for c in synth.SALES_COLUMNS] for r in rs])
+    try:
+        seed.execute(f"CREATE SCHEMA {schema}")
+        seed.execute(f"CREATE TABLE {schema}.sales (invoice_no text, invoice_date date, customer_id text, region text, channel text, category text, "
+                     "qty integer, gross_amount_inr numeric(12,2), discount_inr numeric(12,2), return_amount_inr numeric(12,2))")
+        insert(base)
+        r = env.c.post("/api/sources/test/import", json={"table": f"{schema}.sales", "mode": "append"})
+        assert r.status_code == 200 and r.json()["row_count"] == 150, r.text[:300]
+        ds = r.json()
+        run = env.ask(ds["id"], "net sales by region").json()
+        tile = env.c.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).json()
+        assert net_by_region(tile["last"]["values"]) == synth.gold_sum_by(base, "region"), (tile["last"]["values"],)
+        check = lambda: env.c.post(f"/api/datasets/{ds['id']}/watch/check").json()
+        rows_now = lambda: env.c.get(f"/api/datasets/{ds['id']}/profile").json()["row_count"]
+        assert check()["status"] == "watching" and tile_now(env, tile["id"])["runs"] == 1  # same rows as the import: nothing happens
+        insert(more)
+        w = check()
+        assert w["status"] == "updated" and rows_now() == 200, w
+        t = tile_now(env, tile["id"])
+        assert t["runs"] == 2 and net_by_region(t["last"]["values"]) == synth.gold_sum_by(rows, "region"), (t["last"],)
+        added = synth.gold_sum_by(more, "region")
+        for c in t["last"]["changes"]:
+            if c["key"].endswith("· net_sales"):
+                assert round(c["delta"], 2) == added.get(c["key"].split(" · ")[0], 0.0), c
+        assert check()["status"] == "updated" and tile_now(env, tile["id"])["runs"] == 2 and rows_now() == 200  # unchanged table: no new version
+        env.c.delete(f"/api/datasets/{ds['id']}/watch")
+    finally:
+        seed.execute(f"DROP SCHEMA IF EXISTS {schema} CASCADE")
+        seed.close()
+    return "150 seeded rows imported, 50 inserted: the poll appended exactly 50, tile deltas equal gold, an unchanged poll did nothing"
+
+
 def peak_rss_mb() -> float | None:
     """Peak working set of this process (Windows); None elsewhere."""
     try:
@@ -1054,6 +1107,8 @@ def run_all(client) -> list[dict]:
             try:
                 detail = t.check(env)
                 status = "gap_passes" if t.gap else "pass"
+            except Skip as e:
+                status, detail = "skip", str(e)
             except Exception as e:  # a failed check is a result, not a crash
                 status, detail = ("gap", f"{t.gap} ({type(e).__name__}: {str(e)[:120]})") if t.gap else ("fail", f"{type(e).__name__}: {str(e)[:300]}")
         out.append({"id": t.id, "title": t.title, "status": status, "detail": detail})

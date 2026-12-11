@@ -5,6 +5,7 @@ import { Ask } from './Ask'
 import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
 import { Dashboard } from './Dashboard'
+import { DbImport } from './DbImport'
 import { NewData } from './NewData'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
@@ -86,6 +87,7 @@ export default function App() {
           {busy ? <><ThinkingOrb state="searching" size={20} theme="light" aria-label="Profiling file" /> Profiling…</> : 'Upload CSV / XLSX'}
           <input type="file" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" disabled={busy} onChange={(e) => onUpload(e.target.files?.[0])} />
         </label>
+        <DbImport onImported={(d) => { setDatasets((ds) => [d, ...ds]); setView('dataset'); setActive(d); setProfile(d.profile) }} />
         <ul>
           {datasets.map((d) => (
             <li key={d.id}>

@@ -57,6 +57,8 @@ th { color: var(--muted); font-weight: 500; }
 .ask button:disabled { opacity: 0.5; cursor: default; }
 .working { display: flex; align-items: center; gap: 8px; color: var(--muted); }
 .upload canvas { vertical-align: middle; }
+.db-import { margin-bottom: 16px; font-size: 14px; }
+.db-import label, .db-import fieldset { display: block; margin: 8px 0; }
 .answer { font-size: 17px; background: #fbf3e4; padding: 12px 16px; border-radius: 8px; }
 .n { text-align: right; font-variant-numeric: tabular-nums; }
 .result table { margin-bottom: 16px; }

@@ -213,7 +213,7 @@ class Watch(Base):
     __tablename__ = "watches"
     dataset_id: Mapped[str] = mapped_column(String(36), primary_key=True)
     path: Mapped[str] = mapped_column(Text)
-    kind: Mapped[str] = mapped_column(String(8))  # file | folder
+    kind: Mapped[str] = mapped_column(String(8))  # file | folder | postgres (D4: path is "source:schema.table")
     mode: Mapped[str] = mapped_column(String(8))  # replace | append
     state_json: Mapped[dict] = mapped_column(JSON, default=dict)  # {"seen": {name: [size, mtime_ns]}, "pending": {...}}
     status: Mapped[str] = mapped_column(String(16), default="watching")  # watching | updated | paused | unchanged | error

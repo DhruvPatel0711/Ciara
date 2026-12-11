@@ -110,8 +110,8 @@ export function WatchSource({ datasetId, onProfile }: { datasetId: string; onPro
       {watch ? (
         <>
           <p role="status">
-            Watching the {watch.kind} <code>{watch.path}</code> ({watch.mode}, checked every {watch.interval_s} s).{' '}
-            {watch.message ?? (watch.kind === 'folder' ? 'New files that land here are taken; files already there are not.' : 'Changes to this file are taken.')}
+            {watch.kind === 'postgres' ? 'Following the database table' : `Watching the ${watch.kind}`} <code>{watch.path}</code> ({watch.mode}, checked every {watch.interval_s} s).{' '}
+            {watch.message ?? ({ folder: 'New files that land here are taken; files already there are not.', file: 'Changes to this file are taken.', postgres: 'Changes in the table are taken.' })[watch.kind]}
           </p>
           <button type="button" onClick={() => act(async () => setWatch(await api.checkWatch(datasetId)))}>Check now</button>{' '}
           <button type="button" onClick={() => act(async () => { await api.stopWatch(datasetId); setWatch(null) })}>Stop watching</button>

@@ -24,8 +24,8 @@ def main() -> int:
         results = run_all(c)
     for r in results:
         print(f"{r['id']:>2}  {r['status']:<10}  {r['title']}\n              {r['detail']}")
-    counts = {s: sum(r["status"] == s for r in results) for s in ("pass", "fail", "gap", "gap_passes")}
-    print(f"\n{counts['pass']} pass · {counts['fail']} fail · {counts['gap']} known gaps · {counts['gap_passes']} gaps now passing")
+    counts = {s: sum(r["status"] == s for r in results) for s in ("pass", "fail", "skip", "gap", "gap_passes")}
+    print(f"\n{counts['pass']} pass · {counts['fail']} fail · {counts['skip']} skipped · {counts['gap']} known gaps · {counts['gap_passes']} gaps now passing")
     if "--json" in sys.argv:
         Path(sys.argv[sys.argv.index("--json") + 1]).write_text(json.dumps(results, indent=1, ensure_ascii=False), encoding="utf-8")
     return 1 if counts["fail"] else 0

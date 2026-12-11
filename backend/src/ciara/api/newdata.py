@@ -185,6 +185,8 @@ def commit_new_data(db: Session, ds: Dataset, upload: Path, kind: str, mode: str
         p = prepare(db, ds, upload, kind, mode, Path(work), lambda i: snaps / f"{seq0 + i:04d}.parquet", keep=True)
     if p["blocked"]:
         raise err(422, "REPLAY_FAILED", p["pauses"][0]["message"] + " Undo or change that step first; nothing was changed.")
+    if mode == "append" and not p["rows"]["added"]:  # no new version, lineage event or refresh for zero new rows
+        raise err(409, "NO_NEW_DATA", "Every row is already in the current data.")
     old_sha = ds.sha256
     for t in applied(db, ds.id):
         t.status = "superseded"  # kept for the audit trail; undo works on the replayed chain
