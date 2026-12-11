@@ -63,6 +63,8 @@ export type CompareRun = {
     effect: Effect
     describe?: Record<string, string | number>[]
     posthoc?: { a: string; b: string; p: number; p_adjusted: number }[]
+    srm?: { p: number; observed: Record<string, number>; expected: Record<string, number> } | null
+    segments?: { segment: string; a: string; b: string; mean_a: number; mean_b: number; difference: number; n: number }[]
   }
   sentence: string
   chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } } | null
@@ -78,7 +80,33 @@ export type SqlRun = {
   warnings: Guard[]
   planner: Planner
 }
-export type Run = Analysis | CompareRun | SqlRun
+export type CohortRun = {
+  kind: 'cohort'
+  run_id: string
+  planner?: null
+  report_url: string | null
+  result: {
+    columns: string[]; rows: Record<string, string | number>[]; method: string; last_month: string; total_customers: number
+    pooled: { month: number; at_risk: number; active: number; retention: number }[]
+  }
+}
+export type Bridge = { volume: number; price: number; new: number; lost: number }
+export type DecompositionRun = {
+  kind: 'decomposition'
+  run_id: string
+  planner?: null
+  report_url: string | null
+  result: {
+    method: string; reconciled: boolean
+    rows: ({ item: string; revenue_base: number; revenue_current: number; change: number } & Bridge)[]
+    totals: Bridge & { base: number; current: number; change: number }
+  }
+}
+export type UnionEntry = { column: string; target: string; status: 'same' | 'renamed' | 'suggested' | 'extra'; why?: string }
+export type UnionPreview = { base: string; files: { dataset_id: string; filename: string; columns: UnionEntry[]; missing: string[] }[] }
+export type CompareArgs = { outcome: string; group: string; segment?: string; expected_split?: Record<string, number> }
+export type DecomposeArgs = { item: string; qty: string; revenue: string; base: [string, string]; current: [string, string] }
+export type Run = Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun
 export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string }
 export type Plan = { plan_id: string; action: PlanAction; steps: string[]; assumptions: string[]; planner: Planner }
 export type Analysis = {
@@ -86,7 +114,8 @@ export type Analysis = {
   planner: Planner
   run_id: string
   assumptions: string[]
-  result: { columns: string[]; rows: Record<string, string | number>[]; metadata: { metric: string; metric_id: string } }
+  result: { columns: string[]; rows: Record<string, string | number>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null> } }
+  warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
   chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } }
   sentence: string
   checks: Record<string, boolean>
@@ -145,6 +174,12 @@ export const api = {
   inferRelationships: () => call<Relationship[]>('/api/relationships/infer', { method: 'POST' }),
   previewJoin: (id: string) => call<JoinPreview>(`/api/relationships/${id}/preview`, { method: 'POST' }),
   approveRelationship: (id: string, overrides: string[]) => call<Relationship>(`/api/relationships/${id}/approve`, json({ overrides })),
+  compare: (dataset_id: string, args: CompareArgs) => call<CompareRun>('/api/analyses/compare', json({ dataset_id, ...args })),
+  cohort: (dataset_id: string, max_months: number) => call<CohortRun>('/api/analyses/cohort', json({ dataset_id, max_months })),
+  decompose: (dataset_id: string, args: DecomposeArgs) => call<DecompositionRun>('/api/analyses/decompose', json({ dataset_id, ...args })),
+  unionPreview: (dataset_ids: string[]) => call<UnionPreview>('/api/datasets/union/preview', json({ dataset_ids })),
+  union: (dataset_ids: string[], confirmed: Record<string, Record<string, string>>) =>
+    call<DatasetSummary & { profile: Profile }>('/api/datasets/union', json({ dataset_ids, confirmed })),
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)

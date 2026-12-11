@@ -1,0 +1,48 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { Profile } from './api'
+import { parseSplit, Tools } from './Tools'
+
+vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
+afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+const col = (name: string, physical_type: string, semantic_type: string, role = 'dimension') => ({ name, physical_type, semantic_type, role })
+const profile = {
+  columns: [col('invoice_date', 'DATE', 'date', 'timestamp'), col('customer_id', 'VARCHAR', 'identifier', 'foreign_key'), col('variant', 'VARCHAR', 'category'),
+    col('region', 'VARCHAR', 'category'), col('qty', 'BIGINT', 'count', 'measure')],
+  candidate_metrics: [{ id: 'net_sales', name: 'Net sales', formula: '', confidence: 1, rationale: '' }],
+} as unknown as Profile
+
+test('parseSplit reads group=share pairs and rejects bad input', () => {
+  expect(parseSplit('A=0.5, B=0.5')).toEqual({ A: 0.5, B: 0.5 })
+  expect(parseSplit('  ')).toBeUndefined()
+  expect(() => parseSplit('A=x')).toThrow(/Expected split/)
+})
+
+test('compare sends the segment and expected split, then shows the result', async () => {
+  const fetchMock = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve({ ok: true, json: async () => ({
+    kind: 'compare', run_id: 'c1', method: 'welch_t', rejected: [], planner: null, chart: null, warnings: [], errors: [], sentence: 'No clear difference.', report_url: null,
+    result: { n: 10, n_dropped_missing_or_suppressed: 0, sampled: false, test: { name: 'Welch t', p: 0.5 }, effect: { kind: 'mean_difference', value: 1 } },
+  }) }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Tools datasetId="d1" profile={profile} />)
+  fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'variant' } })
+  fireEvent.change(screen.getByLabelText('Check within segment'), { target: { value: 'region' } })
+  fireEvent.change(screen.getByLabelText(/Expected split/), { target: { value: 'A=0.5, B=0.5' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Run' }))
+  expect(await screen.findByText('No clear difference.')).toBeTruthy()
+  const [url, init] = fetchMock.mock.calls[0]
+  expect(url).toBe('/api/analyses/compare')
+  expect(JSON.parse(String(init!.body))).toEqual({ dataset_id: 'd1', outcome: 'net_sales', group: 'variant', segment: 'region', expected_split: { A: 0.5, B: 0.5 } })
+})
+
+test('price and volume needs both periods before it runs', () => {
+  render(<Tools datasetId="d1" profile={profile} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Price and volume' }))
+  const run = screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement
+  expect(run.disabled).toBe(true)
+  for (const [i, v] of ['2026-01-01', '2026-04-01', '2026-04-01', '2026-07-01'].entries()) {
+    fireEvent.change(screen.getAllByLabelText(/^(From|To)$/)[i], { target: { value: v } })
+  }
+  expect(run.disabled).toBe(false)
+})

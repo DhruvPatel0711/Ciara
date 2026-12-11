@@ -134,3 +134,15 @@ pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radi
 .progress li.failed, .progress li.cancelled { color: var(--bad); }
 .progress li.failed::before, .progress li.cancelled::before { content: "✕ "; }
 .toggle { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-top: 6px; }
+
+.tools { margin: 24px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.tools h3 { font-size: 15px; margin: 0 0 4px; }
+.tools .chip { padding: 4px 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--ink); font-size: 13px; cursor: pointer; }
+.tools .chip.active { border-color: var(--accent); background: #f6eedf; }
+.tool-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 16px; margin: 12px 0; font-size: 13px; }
+.tool-form label { display: flex; flex-direction: column; gap: 3px; }
+.tool-form fieldset { display: flex; gap: 8px; border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px 8px; }
+.tool-form legend { font-size: 12px; }
+.scroll { overflow-x: auto; }
+.picks { list-style: none; padding: 0; margin: 8px 0 12px; }
+.picks li { padding: 3px 0; }

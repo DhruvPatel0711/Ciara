@@ -1,0 +1,73 @@
+import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, expect, test, vi } from 'vitest'
+import type { Run } from './api'
+import { Result } from './Results'
+
+vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
+afterEach(cleanup)
+
+const chart = { spec: { title: 'Net sales: November 2026 against earlier periods', alt_text: 'Bar chart' }, figure: { data: [], layout: {} } }
+
+test('period change shows percent change per earlier period and the incomplete-period warning', () => {
+  const run = {
+    kind: 'aggregate', planner: null, run_id: 'r1', assumptions: [], chart, checks: {}, errors: [], report_url: '/api/analyses/r1/report.html',
+    sentence: 'Net sales rose against October 2026.',
+    warnings: [{ code: 'PERIOD_INCOMPLETE', message: 'November 2026 is not complete.' }, { code: 'NO_SEASONAL_BASELINE', message: 'No data for November 2025.' }],
+    result: {
+      columns: ['period', 'net_sales', 'row_count'],
+      rows: [{ period: 'November 2026', key: 'current', net_sales: 1200, row_count: 10 }, { period: 'October 2026', key: 'previous', net_sales: 1000, row_count: 9 }],
+      metadata: { metric: 'Net sales', metric_id: 'net_sales', pct_change: { previous: 0.2, last_year: null } },
+    },
+  } as unknown as Run
+  render(<Result run={run} />)
+  expect(screen.getByText('PERIOD_INCOMPLETE')).toBeTruthy()
+  expect(screen.getByText('NO_SEASONAL_BASELINE')).toBeTruthy()
+  expect(screen.getByText('Current vs this period')).toBeTruthy()
+  expect(screen.getByText('20%')).toBeTruthy()
+})
+
+test('compare shows the sample-ratio check and the within-segment table', () => {
+  const run = {
+    kind: 'compare', run_id: 'c1', method: 'welch_t', rejected: [], planner: null, chart: null, warnings: [{ code: 'SIMPSON_REVERSAL', message: 'Opposite sign inside every segment.' }],
+    errors: [], sentence: 'A and B differ.', report_url: '/api/analyses/c1/report.html',
+    result: {
+      n: 200, n_dropped_missing_or_suppressed: 0, sampled: false, test: { name: 'Welch t', p: 0.01 }, effect: { kind: 'mean_difference', value: 5 },
+      srm: { p: 0.8, observed: { A: 101, B: 99 }, expected: { A: 100, B: 100 } },
+      segments: [{ segment: 'North', a: 'A', b: 'B', mean_a: 10, mean_b: 12, difference: -2, n: 100 }],
+    },
+  } as unknown as Run
+  render(<Result run={run} />)
+  expect(screen.getByText(/Groups split as designed/).textContent).toContain('A 101 vs 100 expected')
+  expect(screen.getByText('Within each segment')).toBeTruthy()
+  expect(screen.getByText('SIMPSON_REVERSAL')).toBeTruthy()
+})
+
+test('cohort shows the retention grid, pooled rates, method, checks and exports', () => {
+  const run = {
+    kind: 'cohort', run_id: 'k1', report_url: '/api/analyses/k1/report.html',
+    result: {
+      columns: ['cohort', 'customers', 'month_0', 'month_1'], method: 'Cohort = month of first purchase.', last_month: '2026-02', total_customers: 30,
+      rows: [{ cohort: '2026-01', customers: 20, month_0: 1, month_1: 0.25 }, { cohort: '2026-02', customers: 10, month_0: 1 }],
+      pooled: [{ month: 0, at_risk: 30, active: 30, retention: 1 }, { month: 1, at_risk: 20, active: 5, retention: 0.25 }],
+    },
+  } as unknown as Run
+  render(<Result run={run} />)
+  expect(screen.getByText('Retention by cohort (share of the cohort active)')).toBeTruthy()
+  expect(screen.getAllByText('25%')).toHaveLength(2)
+  expect(screen.getByText(/pooled rate divides by customers at risk/)).toBeTruthy()
+  expect(screen.getByText('Download PDF').getAttribute('href')).toBe('/api/analyses/k1/report.pdf')
+})
+
+test('price/volume shows a bridge that adds up and per-item effects', () => {
+  const b = { volume: 300, price: -100, new: 50, lost: -50 }
+  const run = {
+    kind: 'decomposition', run_id: 'd1', report_url: '/api/analyses/d1/report.html',
+    result: { method: 'volume = (q1 − q0) × p0', reconciled: true, totals: { ...b, base: 1000, current: 1200, change: 200 },
+      rows: [{ item: 'Grocery', revenue_base: 1000, revenue_current: 1200, change: 200, ...b }] },
+  } as unknown as Run
+  render(<Result run={run} />)
+  expect(screen.getByText('Bridge from base to current')).toBeTruthy()
+  expect(screen.getAllByText('+₹300')).toHaveLength(2)
+  expect(screen.getByText(/equals the total change/).className).toBe('ok')
+  expect(screen.getByText('Download Excel').getAttribute('href')).toBe('/api/analyses/d1/report.xlsx')
+})

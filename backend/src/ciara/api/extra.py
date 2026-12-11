@@ -1,4 +1,5 @@
-"""Cohort retention, price/volume decomposition and multi-file union. Tables only: no narrated sentence yet."""
+"""Cohort retention, price/volume decomposition and multi-file union. Tables plus a report; the sentence holds no number,
+so nothing needs binding: every number is in a table the engine computed."""
 
 import hashlib
 import json
@@ -16,7 +17,7 @@ from ..db import AnalysisRun, Dataset, get_session
 from ..engine.analysis import AnalysisError
 from ..engine.analytics import cohort_retention, price_volume, union_mapping
 from ..engine.profile import open_table, profile_file, qi, sql_lit, sql_str
-from .analyses import dataset_or_404, outcome_expr, save_artifact, table_opener
+from .analyses import dataset_or_404, dataset_view, guard_group, outcome_expr, save_artifact, save_report, table_opener
 
 router = APIRouter(tags=["analyses"])
 
@@ -38,12 +39,14 @@ def column_of(card: dict, name: str | None, roles: tuple[str, ...], pattern: str
     return hit
 
 
-def record(db: Session, kind: str, args: dict, result: dict) -> str:
+def record(db: Session, ds: Dataset, kind: str, args: dict, result: dict, report: dict) -> tuple[str, str]:
     run_id = str(uuid.uuid4())
     db.add(AnalysisRun(id=run_id, question=kind, plan_json={"tool": kind, "args": args}, model_id="rules", temperature=0, status="complete"))
     save_artifact(db, run_id, "result_table", "result.json", json.dumps(result, default=str))
+    url = save_report(db, run_id, {"question": kind.replace("_", " "), "run_id": run_id, "dataset": dataset_view(ds), "charts": [],
+                                   "assumptions": ["Descriptive only: no cause is implied."], **report})
     db.commit()
-    return run_id
+    return run_id, url
 
 
 class CohortRequest(BaseModel):
@@ -67,7 +70,19 @@ def cohort(req: CohortRequest, db: Session = Depends(get_session)):
         raise fail(e)
     res["method"] = (f"Cohort = month of each {cust}'s first {when}. Retention in month k = customers active in month k ÷ cohort size, "
                      "only for cohorts whose month k is inside the data; the pooled rate divides by customers at risk.")
-    return {"kind": "cohort", "run_id": record(db, "cohort_retention", req.model_dump(), res), "result": res}
+    months = [c for c in res["columns"] if c.startswith("month_")]
+    run_id, url = record(db, ds, "cohort_retention", req.model_dump(), res, {
+        "title": "Customer retention by monthly cohort", "sentence": "Share of each monthly cohort still buying in each later month (tables below).",
+        "scope": f"customers: {res['total_customers']:,} · data to {res['last_month']}",
+        "tables": [{"caption": "Retention by cohort (share of the cohort active)", "rows": res["rows"], "columns": [
+                       {"key": "cohort", "label": "Cohort", "style": "text"}, {"key": "customers", "label": "Customers", "style": "int"},
+                       *[{"key": m, "label": f"Month {m[6:]}", "style": "pct"} for m in months]]},
+                   {"caption": "Pooled retention (customers at risk only)", "rows": res["pooled"], "columns": [
+                       {"key": "month", "label": "Month", "style": "int"}, {"key": "at_risk", "label": "At risk", "style": "int"},
+                       {"key": "active", "label": "Active", "style": "int"}, {"key": "retention", "label": "Retention", "style": "pct"}]}],
+        "method": {"lines": [res["method"]]},
+        "checks": {"retention shown only for months inside the data": True, "pooled rate divides by customers at risk": True}})
+    return {"kind": "cohort", "run_id": run_id, "result": res, "report_url": url}
 
 
 class DecomposeRequest(BaseModel):
@@ -89,10 +104,11 @@ def decompose(req: DecomposeRequest, db: Session = Depends(get_session)):
         for name in (req.item, req.qty):
             if name not in cols:
                 raise AnalysisError("COLUMN_NOT_FOUND", f"No column {name}")
-        rev_sql, _, kind = outcome_expr(req.revenue, card, cols)
+        rev_sql, unit, kind = outcome_expr(req.revenue, card, cols)
         if kind != "numeric":
             raise AnalysisError("COLUMN_NEEDS_PARSING", f"'{req.revenue}' is not numeric.")
         when = column_of(card, req.date, ("timestamp",))
+        guard_group(db, ds, req.item, {})
         opener, _, _ = table_opener(db, ds, "", {})
         with duckdb.connect() as con:
             opener(con)
@@ -100,7 +116,24 @@ def decompose(req: DecomposeRequest, db: Session = Depends(get_session)):
     except AnalysisError as e:
         raise fail(e)
     res["method"] = "volume = (q1 − q0) × p0; price = (p1 − p0) × q1; p = revenue ÷ quantity; items in one period only are new or lost."
-    return {"kind": "decomposition", "run_id": record(db, "price_volume", req.model_dump(mode="json"), res), "result": res}
+    money = "inr" if unit == "INR" else "num"
+    period = lambda p: f"{p[0]} to {p[1]} (end exclusive)"
+    effects = ("volume", "price", "new", "lost")
+    t = res["totals"]
+    run_id, url = record(db, ds, "price_volume", req.model_dump(mode="json"), res, {
+        "title": f"{req.revenue.replace('_', ' ').capitalize()} change: price, volume, new and lost {req.item.replace('_', ' ')}",
+        "sentence": "The change between the two periods splits into volume, price, new and lost items; the parts add up to the total change exactly.",
+        "scope": f"base {period(req.base)} · current {period(req.current)}",
+        "tables": [{"caption": "Bridge from base to current", "columns": [{"key": "part", "label": "", "style": "text"}, {"key": "value", "label": "Amount", "style": money}],
+                    "rows": [{"part": "Base period", "value": t["base"]}, *[{"part": k.capitalize(), "value": t[k]} for k in effects],
+                             {"part": "Current period", "value": t["current"]}, {"part": "Total change", "value": t["change"]}]},
+                   {"caption": f"By {req.item.replace('_', ' ')}", "rows": res["rows"], "columns": [
+                       {"key": "item", "label": req.item.replace("_", " ").title(), "style": "text"},
+                       {"key": "revenue_base", "label": "Base", "style": money}, {"key": "revenue_current", "label": "Current", "style": money},
+                       *[{"key": k, "label": k.capitalize(), "style": money} for k in effects], {"key": "change", "label": "Change", "style": money}]}],
+        "method": {"lines": [res["method"]]},
+        "checks": {"volume + price + new + lost equals the total change": res["reconciled"]}})
+    return {"kind": "decomposition", "run_id": run_id, "result": res, "report_url": url}
 
 
 class UnionRequest(BaseModel):

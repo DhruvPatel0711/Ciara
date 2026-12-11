@@ -6,6 +6,8 @@ import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
+import { Tools } from './Tools'
+import { Union } from './Union'
 
 export default function App() {
   const [health, setHealth] = useState<Health | null>(null)
@@ -14,7 +16,7 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<'dataset' | 'relationships'>('dataset')
+  const [view, setView] = useState<'dataset' | 'relationships' | 'union'>('dataset')
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
@@ -92,10 +94,14 @@ export default function App() {
         <button type="button" className={`nav ${view === 'relationships' ? 'active' : ''}`} onClick={() => setView('relationships')}>
           Relationships between files
         </button>
+        <button type="button" className={`nav ${view === 'union' ? 'active' : ''}`} onClick={() => setView('union')}>
+          Combine files
+        </button>
       </aside>
 
       <main className="centre">
         {view === 'relationships' && <Relationships />}
+        {view === 'union' && <Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {view === 'dataset' && error && <p className="error" role="alert">{error}</p>}
         {view === 'dataset' && !profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}
         {view === 'dataset' && profile?.stage && active && (
@@ -155,6 +161,7 @@ export default function App() {
                 ))}
               </tbody>
             </table>
+            <Tools key={'t' + profile.reader.read_path} datasetId={active.id} profile={profile} />
             <Ask key={profile.reader.read_path} datasetId={active.id} suggestions={profile.candidate_questions} />
           </>
         )}

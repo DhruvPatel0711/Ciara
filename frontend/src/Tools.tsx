@@ -1,0 +1,111 @@
+import { useState } from 'react'
+import { api, type Profile, type Run } from './api'
+import { Result } from './Results'
+
+const NUMERIC = /INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC/i
+type Tool = 'compare' | 'cohort' | 'decompose'
+
+/** "A=0.5, B=0.5" → { A: 0.5, B: 0.5 }; empty → undefined (the engine assumes an even split). */
+export function parseSplit(text: string): Record<string, number> | undefined {
+  const parts = text.split(',').map((x) => x.trim()).filter(Boolean)
+  if (!parts.length) return undefined
+  return Object.fromEntries(parts.map((x) => {
+    const [k, v] = x.split('=').map((y) => y.trim())
+    const n = Number(v)
+    if (!k || !(n > 0)) throw new Error(`Expected split: write group=share, e.g. A=0.5, B=0.5 (got "${x}")`)
+    return [k, n]
+  }))
+}
+
+function Pick({ label, value, options, onChange, optional }: { label: string; value: string; options: string[]; onChange: (v: string) => void; optional?: boolean }) {
+  return (
+    <label>
+      {label}
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {optional && <option value="">(none)</option>}
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </label>
+  )
+}
+
+function DateRange({ label, value, onChange }: { label: string; value: [string, string]; onChange: (v: [string, string]) => void }) {
+  return (
+    <fieldset>
+      <legend>{label} <small className="muted">(end not included)</small></legend>
+      <label>From <input type="date" value={value[0]} onChange={(e) => onChange([e.target.value, value[1]])} /></label>
+      <label>To <input type="date" value={value[1]} onChange={(e) => onChange([value[0], e.target.value])} /></label>
+    </fieldset>
+  )
+}
+
+export function Tools({ datasetId, profile }: { datasetId: string; profile: Profile }) {
+  const cols = profile.columns.filter((c) => !profile.masked_columns?.includes(c.name))
+  const numeric = cols.filter((c) => NUMERIC.test(c.physical_type) && c.semantic_type !== 'identifier').map((c) => c.name)
+  const groups = cols.filter((c) => c.semantic_type !== 'identifier' && c.role !== 'timestamp').map((c) => c.name)
+  const measures = [...profile.candidate_metrics.map((m) => m.id), ...numeric]
+  const [tool, setTool] = useState<Tool>('compare')
+  const [outcome, setOutcome] = useState(measures[0] ?? '')
+  const [group, setGroup] = useState(groups.find((g) => !numeric.includes(g)) ?? groups[0] ?? '')
+  const [segment, setSegment] = useState('')
+  const [split, setSplit] = useState('')
+  const [months, setMonths] = useState(12)
+  const [item, setItem] = useState(groups.find((g) => !numeric.includes(g)) ?? '')
+  const [qty, setQty] = useState(numeric.find((n) => /qty|quantity|units/i.test(n)) ?? numeric[0] ?? '')
+  const [base, setBase] = useState<[string, string]>(['', ''])
+  const [current, setCurrent] = useState<[string, string]>(['', ''])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [run, setRun] = useState<Run | null>(null)
+
+  async function go(e: React.FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    setRun(null)
+    try {
+      if (tool === 'compare') setRun(await api.compare(datasetId, { outcome, group, segment: segment || undefined, expected_split: parseSplit(split) }))
+      else if (tool === 'cohort') setRun(await api.cohort(datasetId, months))
+      else setRun(await api.decompose(datasetId, { item, qty, revenue: outcome, base, current }))
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const ready = tool === 'compare' ? outcome && group : tool === 'cohort' ? true : item && qty && outcome && [...base, ...current].every(Boolean)
+  return (
+    <section className="tools" aria-label="Analysis tools">
+      <h3>Analysis tools <small className="muted">(rules only, no AI)</small></h3>
+      <div className="chips" role="radiogroup" aria-label="Tool">
+        {([['compare', 'Compare groups'], ['cohort', 'Cohort retention'], ['decompose', 'Price and volume']] as const).map(([k, label]) => (
+          <button key={k} type="button" role="radio" aria-checked={tool === k} className={`chip ${tool === k ? 'active' : ''}`} onClick={() => { setTool(k); setRun(null) }}>{label}</button>
+        ))}
+      </div>
+      <form onSubmit={go} className="tool-form">
+        {tool === 'compare' && <>
+          <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} />
+          <Pick label="Group by" value={group} options={groups} onChange={setGroup} />
+          <Pick label="Check within segment" value={segment} options={groups.filter((g) => g !== group)} onChange={setSegment} optional />
+          <label>Expected split <small className="muted">(experiments, e.g. A=0.5, B=0.5)</small>
+            <input value={split} onChange={(e) => setSplit(e.target.value)} placeholder="even split" />
+          </label>
+        </>}
+        {tool === 'cohort' && (
+          <label>Months to follow <input type="number" min={1} max={36} value={months} onChange={(e) => setMonths(Number(e.target.value))} /></label>
+        )}
+        {tool === 'decompose' && <>
+          <Pick label="Item" value={item} options={groups} onChange={setItem} />
+          <Pick label="Quantity" value={qty} options={numeric} onChange={setQty} />
+          <Pick label="Revenue" value={outcome} options={measures} onChange={setOutcome} />
+          <DateRange label="Base period" value={base} onChange={setBase} />
+          <DateRange label="Current period" value={current} onChange={setCurrent} />
+        </>}
+        <button type="submit" disabled={busy || !ready}>{busy ? 'Calculating…' : 'Run'}</button>
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {run && <Result run={run} />}
+    </section>
+  )
+}
