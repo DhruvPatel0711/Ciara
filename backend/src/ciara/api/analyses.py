@@ -15,7 +15,7 @@ from ..db import AnalysisRun, Artifact, Claim, ConsentLog, Dataset, LineageEvent
 import duckdb
 from sqlalchemy import select
 
-from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, metric_contract, sql_expr
+from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, compare_intent, metric_contract, sql_expr
 from ..engine.joins import blocked_message, open_joined, related_columns
 from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
@@ -472,8 +472,16 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
                           "(the same period last year, when the data has it).",
                           "If the current period is not complete, compare every period on the same first days only.",
                           "Compute the percent changes in the engine; the sentence leads with the same period last year."]}
+    card = plan_card_for(ds.profile_json, related)
+    if hit := compare_intent(question, card):  # skill S1.2: compare wording, read by rules
+        outcome, group = hit
+        guard_group(db, ds, group, related)
+        return {"action": {"action": "compare", "outcome": outcome, "group": group}, "planner": None,
+                "assumptions": [f"Read as: is {outcome.replace('_', ' ')} different across {group.replace('_', ' ')}, or does it go with it? "
+                                "This shows an association, not a cause."],
+                "steps": compare_steps(outcome, group)}
     try:
-        plan, metric, assumptions = build_plan(question, plan_card_for(ds.profile_json, related), as_of)
+        plan, metric, assumptions = build_plan(question, card, as_of)
         guard_group(db, ds, plan.steps[0].args["group_by"][0], related)
         return {"action": {"action": "aggregate", "question": question}, "planner": None, "assumptions": assumptions,
                 "steps": aggregate_steps(metric, plan.steps[0].args)}
@@ -510,16 +518,20 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
     elif plan["action"] == "compare":
         assumptions = []
         action = {"action": "compare", "outcome": plan["outcome"], "group": plan["group"]}
-        steps = [f"Compare {plan['outcome'].replace('_', ' ')} across {plan['group'].replace('_', ' ')}; "
-                 "the engine picks the test from the data (group count, skew, sample size).",
-                 "Draw a box plot from the group summary and check it matches.",
-                 "Write one sentence that reports an association, not a cause; every number points to the result."]
+        steps = compare_steps(plan["outcome"], plan["group"])
     else:
         assumptions = []
         action = {"action": "sql", "sql": plan["sql"], "purpose": plan.get("purpose") or question}
         steps = ["Run a read-only query that the AI drafted (shown below); the SQL gate checks it first.",
                  "Show the table with its SQL. No sentence: the engine does not narrate a query it did not build."]
     return {"action": action, "planner": planner, "assumptions": assumptions, "steps": steps}
+
+
+def compare_steps(outcome: str, group: str) -> list[str]:
+    return [f"Compare {outcome.replace('_', ' ')} across {group.replace('_', ' ')}; "
+            "the engine picks the test from the data (group count, skew, sample size).",
+            "Draw a box plot from the group summary and check it matches.",
+            "Write one sentence that reports an association, not a cause; every number points to the result."]
 
 
 def aggregate_steps(metric: dict, args: dict) -> list[str]:

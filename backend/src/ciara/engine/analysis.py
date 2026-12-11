@@ -96,6 +96,51 @@ def skill_metric(q: str, metrics: list[dict]) -> tuple[str, str] | None:
     return fits[0]["id"], word
 
 
+# Skill S1.2: compare wording sent to the existing compare action. Causal words ('affect', 'cause', 'drive') are not here.
+COMPARE_RE = re.compile(r"\b(differ|differs|different|difference|differences|vary|varies|variation|linked to|link between|related to|"
+                        r"relationship between|associated with|association between|correlated?|correlation|depends? on)\b")
+
+
+def numeric_col(c: dict) -> bool:
+    return (any(t in c["physical_type"].upper() for t in NUMERIC) and c["semantic_type"] not in ("identifier", "category", "boolean", "date", "datetime"))
+
+
+def compare_intent(question: str, card: dict) -> tuple[str, str] | None:
+    """(outcome, group) when the question asks whether one thing differs by, or goes with, another, and names exactly two
+    things the engine knows: a column or a per-row (sum) metric, plus a column. Otherwise None (rules go on, then the planner)."""
+    q = norm(question)
+    if not COMPARE_RE.search(q):
+        return None
+    metrics, cols = card.get("candidate_metrics", []), {c["name"]: c for c in card["columns"]}
+    words = [(norm(c), c) for c in cols]  # a column first: 'gross amount inr' is the column, not the metric summing it
+    words += [(p, m["id"]) for m in metrics for p in [*(m.get("say") or []), *METRIC_WORDS.get(metric_type(m) or "", [])]]
+    found = {}
+    for p, thing in words:
+        for h in re.finditer(rf"\b{re.escape(norm(p))}s?\b", q):
+            found.setdefault(h.span(), thing)
+    spans = [(a, b, t) for (a, b), t in found.items() if not any(a2 <= a and b <= b2 and b2 - a2 > b - a for a2, b2 in found)]
+    things = list(dict.fromkeys(t for _, _, t in sorted(spans)))  # in the order the question names them
+    if len(things) != 2 or AGG_WORDS.search(q):
+        return None
+    metric_ids = {m["id"]: m for m in metrics}
+    if any(t in metric_ids and metric_ids[t].get("kind", "sum") != "sum" for t in things):
+        return None  # a ratio or distinct count has no per-row value to test
+    if any(t in metric_ids for t in things):
+        outcome, group = sorted(things, key=lambda t: t not in metric_ids)
+        if group in metric_ids:
+            return None
+    else:
+        num = [t for t in things if numeric_col(cols[t])]
+        if not num:
+            return None  # two categories: which one is the outcome is not clear
+        # two numbers: the first named is the outcome ('is Y linked to X', 'does Y depend on X')
+        outcome, group = things if len(num) == 2 else (num[0], next(t for t in things if t != num[0]))
+    g = cols.get(group)
+    if not g or g["semantic_type"] in ("identifier", "date", "datetime") or g["role"] == "timestamp":
+        return None
+    return outcome, group
+
+
 def parse_intent(question: str, columns: set[str], metrics: list[dict] | None = None, as_of: date | None = None) -> Intent:
     """shortcut: keyword rules for the question shape '<metric> by <column> [last quarter]'; the LLM planner replaces this."""
     q = question.lower().strip()

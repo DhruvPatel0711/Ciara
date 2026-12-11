@@ -1080,6 +1080,34 @@ def t51(env: Env):
     return "4 everyday wordings equal their canonical answers without the planner; 3 aggregation words went to the planner"
 
 
+@task(52, "skill: compare wording (differ, linked to, depend on) runs the compare action by rules, same result as asking compare directly")
+def t52(env: Env):
+    import ciara.api.analyses as analyses
+    ds = env.upload("g52_compare.csv", synth.to_csv(synth.sales_rows(300, seed=52), synth.SALES_COLUMNS))
+    calls = []
+
+    def planner(system, user, schema, allow_cloud=True):
+        calls.append(user)
+        raise analyses.PlannerUnavailable("gold stub")
+    real = analyses.plan_json
+    analyses.plan_json = planner
+    try:
+        for q, outcome, group in [("do net sales vary between channels?", "net_sales", "channel"), ("is spending linked to qty", "net_sales", "qty"),
+                                  ("does discount inr depend on region", "discount_inr", "region")]:
+            got, want = env.ask(ds["id"], q), env.compare(ds["id"], outcome, group)
+            assert got.status_code == 200 and want.status_code == 200, (q, got.text[:200])
+            g, w = got.json(), want.json()
+            assert g["kind"] == "compare" and g["planner"] is None and (g["method"], g["result"]) == (w["method"], w["result"]), q
+        assert not calls, "a confident compare question reached the planner"
+        for q in ["do region and channel differ?", "does spend differ?", "does channel affect net sales"]:
+            r = env.ask(ds["id"], q)
+            assert r.status_code != 200 or r.json().get("kind") != "compare", (q, "compared without a clear reading")
+        assert len(calls) == 3, len(calls)
+    finally:
+        analyses.plan_json = real
+    return "3 compare wordings matched direct compare without the planner; 3 unclear ones went to the planner"
+
+
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")
 def t40(env: Env):
     """Default 20 MB keeps the pack fast; the release benchmark runs it once with GOLD_BIG_MB=2048."""

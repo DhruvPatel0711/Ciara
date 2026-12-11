@@ -124,6 +124,26 @@ def test_metric_words_skill_maps_everyday_words_and_abstains_when_unsure():
     assert find_metric("spend by city", two_money) is None
 
 
+def test_compare_skill_reads_compare_wording_and_abstains_when_unsure():
+    from ciara.engine.analysis import compare_intent
+
+    def c(name, t, sem, role="dimension"):
+        return {"name": name, "physical_type": t, "semantic_type": sem, "role": role}
+    card = {"columns": [c("region", "VARCHAR", "category"), c("channel", "VARCHAR", "category"), c("qty", "BIGINT", "count", "measure"),
+                        c("discount_inr", "DOUBLE", "currency", "measure"), c("invoice_no", "VARCHAR", "identifier"),
+                        c("invoice_date", "DATE", "date", "timestamp")],
+            "candidate_metrics": [{"id": "net_sales", "kind": "sum", "unit": "INR", "say": ["net sales", "sales"]},
+                                  {"id": "aov", "kind": "ratio", "unit": "INR", "say": ["average order value"]}]}
+    for q, want in [("does net sales differ across regions?", ("net_sales", "region")), ("is spend linked to qty", ("net_sales", "qty")),
+                    ("does discount inr depend on channel", ("discount_inr", "channel")), ("is channel related to qty?", ("qty", "channel")),
+                    ("is qty correlated with discount inr", ("qty", "discount_inr"))]:
+        assert compare_intent(q, card) == want, q
+    for q in ["net sales by region", "does net sales differ", "do region and channel differ", "does average order value vary by region",
+              "does net sales per order differ by region", "do sales differ by invoice no", "does qty vary by invoice date",
+              "does net sales differ by region and channel", "does channel affect net sales"]:
+        assert compare_intent(q, card) is None, q
+
+
 def test_period_question_refused_on_ambiguous_dates(run):
     c, _, _ = run
     import io
