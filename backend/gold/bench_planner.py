@@ -1,6 +1,7 @@
 """Planner benchmark (P6): free-form questions the rules cannot read, on a synthetic sales data card (schema only, no cell
 values), scored per model. Run: `uv run python -m gold.bench_planner [groq|gemini|ollama[:model] ...]` from backend/. Writes a JSON line per
-model to stdout. Each case lists the acceptable answers; extra fields are ignored. Groq calls send the planner card only."""
+model to stdout. `rules` scores the rules and S1 skills alone; `rules+<spec>` asks the model only when the rules pass
+(the app's order). Each case lists the acceptable answers; extra fields are ignored. Groq calls send the planner card only."""
 
 import json
 import statistics
@@ -96,14 +97,55 @@ def call(spec: str):
     return model, run
 
 
+def rules_plan(q: str, c: dict) -> dict | None:
+    """What plan_core does before the planner, as a bench plan; None when the rules hand the question on."""
+    from datetime import date
+
+    from ciara.api.analyses import PLANNER_FALLBACK
+    from ciara.engine.analysis import build_plan, compare_intent
+    from ciara.engine.planner import refuse_question
+    from ciara.engine.shapes import shape_sql
+    try:
+        refuse_question(q, c)
+        tpl = shape_sql(q, c)
+        if tpl and tpl["name"] in ("top_n", "median", "share"):
+            return SQL
+        if hit := compare_intent(q, c):
+            return C(*hit)
+        try:
+            plan, _, _ = build_plan(q, c, date(2026, 12, 10))
+            a = plan.steps[0].args
+            return A(a["metric"], a["group_by"][0], "last_quarter" if a.get("period") else None)
+        except AnalysisError as e:
+            if e.code not in PLANNER_FALLBACK:
+                raise
+        return SQL if tpl else None
+    except AnalysisError:
+        return ASK  # a refusal or a clear 'cannot' is the rules asking back
+
+
 def bench(spec: str, c: dict) -> dict:
-    provider = spec.partition(":")[0]
-    model, run = call(spec)
+    rules_first, spec = spec.startswith("rules+"), spec.removeprefix("rules+")
+    if spec == "rules":
+        model, run, provider = "rules", None, "rules"
+    else:
+        provider = spec.partition(":")[0]
+        model, run = call(spec)
+        model = f"rules+{model}" if rules_first else model
     sent = planner_card(c, {})
     assert not any(k in json.dumps(sent) for k in ("INV000", "C000")), "cell values in the planner card"
     out = {"provider": provider, "model": model, "cases": len(CASES), "schema_valid": 0, "gate_passed": 0, "correct": 0, "latency_s": [], "misses": []}
     for q, accept in CASES:
         t0 = time.time()
+        ruled = rules_plan(q, c) if spec == "rules" or rules_first else None
+        if ruled or spec == "rules":
+            out["latency_s"].append(time.time() - t0)
+            out["by_rules"] = out.get("by_rules", 0) + bool(ruled)
+            if ruled and any(matches(ruled, ok) for ok in accept):
+                out["correct"] += 1
+            else:
+                out["misses"].append({"q": q, "rules": ruled})
+            continue
         try:
             plan = run(SYSTEM, json.dumps({"question": q, "data": sent}))
         except Exception as e:  # network, timeout, bad JSON: a failed case

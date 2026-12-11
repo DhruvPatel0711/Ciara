@@ -22,7 +22,7 @@ Optional `.env` in the repo root (never commit it), for the AI planner; without 
 ```
 GROQ_API_KEY=...
 ```
-Local fallback planner: Ollama with `qwen2.5-coder:7b`. Data stays in `backend/storage/`; old runs and cache files
+Local fallback planner: Ollama with `llama3.2` (`ollama pull llama3.2`). Data stays in `backend/storage/`; old runs and cache files
 can be removed from **Storage clean-up** in the UI (raw uploads are never removed).
 
 ## Develop

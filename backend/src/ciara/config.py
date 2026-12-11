@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     # Picked by the planner benchmark in gap_research.md §6.
     model_plan: str = "openai/gpt-oss-120b"
     model_plan_fallback: str = "gemini-3.5-flash"
-    model_local: str = "qwen2.5-coder:7b"
+    model_local: str = "llama3.2"  # S1 bench: rules+llama3.2 16/30 at 4 s; rules+qwen2.5-coder:7b 14/30 at 12 s
     model_narrate: str = "llama3.2"
 
 
