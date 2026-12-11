@@ -12,8 +12,8 @@ import tempfile
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="ciara-dabench-"))  # throwaway database and storage, never backend/storage
-os.environ["METADATA_URL"] = f"sqlite:///{(_TMP / 'bench.db').as_posix()}"
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
+os.environ["THROWAWAY_DB"] = "bench"  # fresh Postgres database, dropped at exit
 
 from fastapi.testclient import TestClient  # noqa: E402
 

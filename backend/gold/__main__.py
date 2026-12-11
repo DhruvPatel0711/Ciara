@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="ciara-gold-"))
-os.environ["METADATA_URL"] = f"sqlite:///{(_TMP / 'gold.db').as_posix()}"
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
+os.environ["THROWAWAY_DB"] = "gold"  # fresh Postgres database, dropped at exit
 os.environ["PLANNER_ENABLED"] = "false"  # deterministic: no real model is called
 
 

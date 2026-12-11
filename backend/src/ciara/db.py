@@ -4,7 +4,7 @@ from pathlib import Path
 from sqlalchemy import JSON, BigInteger, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint, create_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
-from .config import settings
+from .config import settings, throwaway_database
 
 
 def now() -> datetime:
@@ -153,7 +153,7 @@ class ConsentLog(Base):
     data_class: Mapped[str] = mapped_column(String(24))
     fields_sent: Mapped[list] = mapped_column(JSON)
     purpose: Mapped[str] = mapped_column(Text)
-    user_decision: Mapped[str] = mapped_column(String(16))
+    user_decision: Mapped[str] = mapped_column(String(128))  # holds the policy text, e.g. "policy: names + stats only (user, 2026-12-10)"
     at: Mapped[datetime] = mapped_column(default=now)
 
 
@@ -224,6 +224,8 @@ class Watch(Base):
 
 
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
+if settings.throwaway_db:
+    throwaway_database(settings.throwaway_db)
 engine = create_engine(settings.metadata_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)
 

@@ -4,11 +4,11 @@ Local-first data analysis and reporting agent: upload a CSV/XLSX, get a profiled
 ask questions, and get validated statistics, charts and evidence-linked reports.
 
 **Stack:** React + Vite (TS) · FastAPI · LangGraph · DuckDB + Pandas · SciPy + Statsmodels ·
-Plotly (+ kaleido) · SQLite metadata (Postgres later) · ReportLab + openpyxl · Groq / Ollama.
+Plotly (+ kaleido) · Postgres metadata · ReportLab + openpyxl + python-docx · Groq / Ollama.
 
 ## Quick start (Windows, PowerShell)
 
-Needs [uv](https://docs.astral.sh/uv/) and Node 24.
+Needs [uv](https://docs.astral.sh/uv/), Node 24 and PostgreSQL (an empty database, e.g. `createdb -U postgres ciara`).
 
 ```powershell
 git clone <repo> ciara; cd ciara
@@ -18,8 +18,10 @@ git clone <repo> ciara; cd ciara
 Open http://127.0.0.1:8010. The script builds the UI once (`-Rebuild` after pulling UI changes), syncs the
 backend and starts it on localhost only. Try it with `data/sample/india_sales.csv` (synthetic).
 
-Optional `.env` in the repo root (never commit it), for the AI planner; without it, questions use the built-in rules:
+`.env` in the repo root (never commit it). `DATABASE_URL` is required (metadata; tests and the gold pack make and drop
+their own `ciara_*` databases on the same server). `GROQ_API_KEY` is optional; without it, questions use the built-in rules:
 ```
+DATABASE_URL=postgresql://postgres:<password>@localhost:5432/ciara
 GROQ_API_KEY=...
 ```
 Local fallback planner: Ollama with `llama3.2` (`ollama pull llama3.2`). Data stays in `backend/storage/`; old runs and cache files
