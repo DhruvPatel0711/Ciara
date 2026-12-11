@@ -144,6 +144,7 @@ export type JoinPreview = {
 }
 export type RunState = 'queued' | 'profiling' | 'waiting_for_user' | 'running' | 'validating' | 'complete' | 'failed' | 'cancelled'
 export type RunEvent = { seq: number; state: RunState; message: string | null; pct: number | null; at: string }
+export type Retention = { days: number; runs: number; derived_files: number; bytes: number }
 export type Health = { status: string; db: string; llm_provider: string }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -157,6 +158,8 @@ const json = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Cont
 
 export const api = {
   health: () => call<Health>('/api/health'),
+  retention: (days: number) => call<Retention>(`/api/retention?days=${days}`),
+  removeOld: (days: number) => call<Retention>('/api/retention', json({ days })),
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
   plan: (dataset_id: string, question: string) => call<Plan>('/api/analyses/plan', json({ dataset_id, question })),

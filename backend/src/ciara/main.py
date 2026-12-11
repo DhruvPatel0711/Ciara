@@ -4,10 +4,11 @@ from contextlib import asynccontextmanager
 import uvicorn
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from .api import analyses, datasets, extra, relationships, runs, transforms
-from .config import settings
+from .api import analyses, datasets, extra, relationships, retention, runs, transforms
+from .config import ROOT, settings
 from .db import engine, init_db
 from .engine.export import stop_kaleido
 
@@ -30,6 +31,7 @@ app.include_router(transforms.router)
 app.include_router(relationships.router)
 app.include_router(extra.router)
 app.include_router(runs.router)
+app.include_router(retention.router)
 
 
 @app.get("/api/health")
@@ -41,6 +43,12 @@ def health():
     except Exception as e:
         db = f"error: {e.__class__.__name__}"
     return {"status": "ok", "db": db, "llm_provider": settings.llm_provider}
+
+
+# One-command start: after `npm run build` the backend serves the UI too. Mounted last so /api routes win.
+DIST = ROOT / "frontend" / "dist"
+if DIST.is_dir():
+    app.mount("/", StaticFiles(directory=DIST, html=True), name="ui")
 
 
 def run() -> None:

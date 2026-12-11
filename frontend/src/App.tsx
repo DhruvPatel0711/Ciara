@@ -7,6 +7,7 @@ import { Cleaning } from './Cleaning'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
 import { Tools } from './Tools'
+import { Storage } from './Storage'
 import { Union } from './Union'
 
 export default function App() {
@@ -16,7 +17,7 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<'dataset' | 'relationships' | 'union'>('dataset')
+  const [view, setView] = useState<'dataset' | 'relationships' | 'union' | 'storage'>('dataset')
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
@@ -97,10 +98,14 @@ export default function App() {
         <button type="button" className={`nav ${view === 'union' ? 'active' : ''}`} onClick={() => setView('union')}>
           Combine files
         </button>
+        <button type="button" className={`nav ${view === 'storage' ? 'active' : ''}`} onClick={() => setView('storage')}>
+          Storage clean-up
+        </button>
       </aside>
 
       <main className="centre">
         {view === 'relationships' && <Relationships />}
+        {view === 'storage' && <Storage />}
         {view === 'union' && <Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {view === 'dataset' && error && <p className="error" role="alert">{error}</p>}
         {view === 'dataset' && !profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}

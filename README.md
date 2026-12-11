@@ -4,25 +4,36 @@ Local-first data analysis and reporting agent: upload a CSV/XLSX, get a profiled
 ask questions, and get validated statistics, charts and evidence-linked reports.
 
 **Stack:** React + Vite (TS) · FastAPI · LangGraph · DuckDB + Pandas · SciPy + Statsmodels ·
-Plotly (+ kaleido) · PostgreSQL · ReportLab + openpyxl · Groq / Gemini / Ollama.
+Plotly (+ kaleido) · SQLite metadata (Postgres later) · ReportLab + openpyxl · Groq / Ollama.
 
-## Setup
+## Quick start (Windows, PowerShell)
 
-1. Create `.env` in the repo root (never commit it):
-   ```
-   LLM_PROVIDER=groq            # groq | gemini | ollama
-   GROQ_API_KEY=...
-   GOOGLE_API_KEY=...
-   DATABASE_URL=postgresql+psycopg://postgres:<password>@localhost:5432/ciara
-   ```
-2. Create the database: `createdb -U postgres ciara`
-3. Backend: `cd backend && uv sync && uv run ciara` → http://127.0.0.1:8010 (API docs at `/api/docs`)
-4. Frontend: `cd frontend && npm install && npm run dev` → http://127.0.0.1:5180
+Needs [uv](https://docs.astral.sh/uv/) and Node 24.
+
+```powershell
+git clone <repo> ciara; cd ciara
+.\start.ps1
+```
+
+Open http://127.0.0.1:8010. The script builds the UI once (`-Rebuild` after pulling UI changes), syncs the
+backend and starts it on localhost only. Try it with `data/sample/india_sales.csv` (synthetic).
+
+Optional `.env` in the repo root (never commit it), for the AI planner; without it, questions use the built-in rules:
+```
+GROQ_API_KEY=...
+```
+Local fallback planner: Ollama with `qwen2.5-coder:7b`. Data stays in `backend/storage/`; old runs and cache files
+can be removed from **Storage clean-up** in the UI (raw uploads are never removed).
+
+## Develop
+
+- Backend: `cd backend && uv sync && uv run ciara` → http://127.0.0.1:8010 (API docs at `/api/docs`)
+- Frontend with hot reload: `cd frontend && npm install && npm run dev` → http://127.0.0.1:5180
 
 ## Tests
 
 - Backend: `cd backend && uv run pytest`
-- Frontend: `cd frontend && npm test`
+- Frontend: `cd frontend && npm test`; end-to-end + accessibility: `npm run e2e`
 
 ## Layout
 

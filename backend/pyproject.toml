@@ -1,6 +1,6 @@
 [project]
 name = "ciara"
-version = "0.1.0"
+version = "1.0.0"
 description = "Ciara: local-first data analysis and reporting agent"
 authors = [
     { name = "Dhruv Patel", email = "Dhruv11072005@gmail.com" }
