@@ -1,5 +1,5 @@
 """Planner benchmark (P6): free-form questions the rules cannot read, on a synthetic sales data card (schema only, no cell
-values), scored per model. Run: `uv run python -m gold.bench_planner [groq|ollama ...]` from backend/. Writes a JSON line per
+values), scored per model. Run: `uv run python -m gold.bench_planner [groq|gemini|ollama[:model] ...]` from backend/. Writes a JSON line per
 model to stdout. Each case lists the acceptable answers; extra fields are ignored. Groq calls send the planner card only."""
 
 import json
@@ -67,10 +67,17 @@ def card() -> dict:
     return profile_file(p, "csv", d / "derived")
 
 
-def call(provider: str):
-    """One provider only: a fallback to the other model counts as a failure, not an answer."""
-    url, model, key = (("https://api.groq.com/openai/v1/chat/completions", settings.model_plan, settings.groq_api_key) if provider == "groq"
-                       else (f"{settings.ollama_base_url}/v1/chat/completions", settings.model_local, None))
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+
+
+def call(spec: str):
+    """One provider only: a fallback to the other model counts as a failure, not an answer. `spec` is provider[:model],
+    e.g. `ollama:qwen3:4b`; without a model the configured one is used."""
+    provider, _, model = spec.partition(":")
+    url, default, key = {"groq": ("https://api.groq.com/openai/v1/chat/completions", settings.model_plan, settings.groq_api_key),
+                         "gemini": (GEMINI_URL, settings.model_plan_fallback, settings.google_api_key),
+                         "ollama": (f"{settings.ollama_base_url}/v1/chat/completions", settings.model_local, None)}[provider]
+    model = model or default
 
     def run(system: str, user: str) -> dict:
         body = {"model": model, "temperature": 0, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -89,8 +96,9 @@ def call(provider: str):
     return model, run
 
 
-def bench(provider: str, c: dict) -> dict:
-    model, run = call(provider)
+def bench(spec: str, c: dict) -> dict:
+    provider = spec.partition(":")[0]
+    model, run = call(spec)
     sent = planner_card(c, {})
     assert not any(k in json.dumps(sent) for k in ("INV000", "C000")), "cell values in the planner card"
     out = {"provider": provider, "model": model, "cases": len(CASES), "schema_valid": 0, "gate_passed": 0, "correct": 0, "latency_s": [], "misses": []}
@@ -103,7 +111,7 @@ def bench(provider: str, c: dict) -> dict:
             continue
         finally:
             out["latency_s"].append(time.time() - t0)
-            if provider == "groq":
+            if provider != "ollama":
                 time.sleep(3)
         out["schema_valid"] += set(plan) == set(SCHEMA["required"])
         try:

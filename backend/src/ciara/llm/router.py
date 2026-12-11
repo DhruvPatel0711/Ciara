@@ -29,7 +29,7 @@ class PlannerUnavailable(Exception):
 
 
 def plan_json(system: str, user: str, schema: dict, allow_cloud: bool = True) -> tuple[dict, dict]:
-    """Schema-constrained JSON from Groq (cloud, if allowed and keyed) else local Ollama. Temperature 0.
+    """Schema-constrained JSON from Groq, then Gemini (cloud, if allowed and keyed), else local Ollama. Temperature 0.
     Returns (object, envelope) where the envelope records what ran, for reproducibility (gap_research §6)."""
     import hashlib
     import json
@@ -42,6 +42,8 @@ def plan_json(system: str, user: str, schema: dict, allow_cloud: bool = True) ->
     attempts = []
     if allow_cloud and settings.llm_provider != "ollama" and settings.groq_api_key:
         attempts.append(("groq", settings.model_plan, "https://api.groq.com/openai/v1/chat/completions", settings.groq_api_key))
+    if allow_cloud and settings.llm_provider != "ollama" and settings.google_api_key:
+        attempts.append(("gemini", settings.model_plan_fallback, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", settings.google_api_key))
     attempts.append(("ollama", settings.model_local, f"{settings.ollama_base_url}/v1/chat/completions", None))
     errors = []
     for provider, model, url, key in attempts:
