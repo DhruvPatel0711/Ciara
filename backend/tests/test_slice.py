@@ -109,6 +109,21 @@ def test_unclear_questions_ask_instead_of_guessing():
         assert e.value.code == code, q
 
 
+def test_metric_words_skill_maps_everyday_words_and_abstains_when_unsure():
+    from ciara.engine.analysis import find_metric
+    full = [{"id": "net_sales", "kind": "sum", "unit": "INR", "say": ["net sales"]}, {"id": "order_count", "kind": "count_distinct", "say": ["orders"]},
+            {"id": "aov", "kind": "ratio", "unit": "INR", "say": ["average order value"]}, {"id": "customers", "kind": "count_distinct", "say": ["customers"]}]
+    for q, want in [("spend by region", "net_sales"), ("number of bills by region", "order_count"), ("shoppers by channel", "customers"),
+                    ("ticket size by category", "aov"), ("takings by month", "net_sales")]:
+        assert find_metric(q, full) == want, q
+    for q in ["median spend by region", "spend per customer by region", "how many spend by region", "spend and bills by region",
+              "gmv by region", "basket size by region"]:
+        assert find_metric(q, full) is None, q
+    assert find_metric("shoppers by city", full[:3]) is None  # no customer id: never some other metric
+    two_money = [{"id": "sum_a", "kind": "sum", "unit": "INR"}, {"id": "sum_b", "kind": "sum", "unit": "INR"}]
+    assert find_metric("spend by city", two_money) is None
+
+
 def test_period_question_refused_on_ambiguous_dates(run):
     c, _, _ = run
     import io

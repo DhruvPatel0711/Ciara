@@ -1052,6 +1052,34 @@ def peak_rss_mb() -> float | None:
         return None
 
 
+@task(51, "skill: everyday metric words (spend, bills, shoppers, ticket size) answer by rules exactly; 'median'/'per' words go to the planner")
+def t51(env: Env):
+    import ciara.api.analyses as analyses
+    ds = env.upload("g51_words.csv", synth.to_csv(synth.sales_rows(300, seed=51), synth.SALES_COLUMNS))
+    calls = []
+
+    def planner(system, user, schema, allow_cloud=True):
+        calls.append(user)
+        raise analyses.PlannerUnavailable("gold stub")
+    real = analyses.plan_json
+    analyses.plan_json = planner
+    try:
+        for q, canonical in [("spend by region", "net sales by region"), ("count of bills by region", "orders by region"),
+                             ("shoppers by channel", "customers by channel"), ("ticket size by category", "average order value by category")]:
+            got, want = env.ask(ds["id"], q), env.ask(ds["id"], canonical)
+            assert got.status_code == 200 and want.status_code == 200, (q, got.text[:200])
+            assert got.json()["result"]["rows"] == want.json()["result"]["rows"], q
+            assert any("read as" in a for a in got.json()["assumptions"]), got.json()["assumptions"]
+        assert not calls, "a confident skill word reached the planner"
+        for q in ["median spend by region", "spend per customer by region", "median bill amount by channel"]:
+            r = env.ask(ds["id"], q)
+            assert r.status_code != 200, (q, "answered as a plain total")
+        assert len(calls) == 3, len(calls)
+    finally:
+        analyses.plan_json = real
+    return "4 everyday wordings equal their canonical answers without the planner; 3 aggregation words went to the planner"
+
+
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")
 def t40(env: Env):
     """Default 20 MB keeps the pack fast; the release benchmark runs it once with GOLD_BIG_MB=2048."""

@@ -42,11 +42,58 @@ def norm(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
 
 
-def find_metric(q: str, metrics: list[dict]) -> str | None:
+def card_metric(q: str, metrics: list[dict]) -> str | None:
     """The card metric whose phrase appears in the question; the longest phrase wins ('average order value' over 'orders')."""
     hits = [(len(p), m["id"]) for m in metrics for p in m.get("say") or SYNONYMS.get(m["id"], [])
             if re.search(rf"\b{re.escape(p)}\b", q)]
     return max(hits)[1] if hits else None
+
+
+def find_metric(q: str, metrics: list[dict]) -> str | None:
+    """The card's own phrases first; only when none matches, the metric-words skill tries everyday words."""
+    if found := card_metric(q, metrics):
+        return found
+    read = skill_metric(q, metrics)
+    return read[0] if read else None
+
+
+# Skill S1.1: everyday words for the card's metrics, matched by metric type because ids differ per file.
+# Left out on purpose: 'gmv'/'gross' (gross, not net, in Indian e-commerce), 'basket size' (often units), a bare 'bill'.
+METRIC_WORDS = {
+    "money": ["money", "spend", "spending", "amount spent", "takings", "turnover", "billing", "billed amount", "bill amount", "sales value"],
+    "orders": ["bills", "number of bills", "transactions", "number of transactions", "invoice count", "number of invoices"],
+    "customers": ["shoppers", "clients", "number of buyers", "unique buyers", "number of shoppers"],
+    "aov": ["ticket size", "average ticket", "average ticket size", "basket value", "average basket value", "average bill value",
+            "average invoice value"],
+}
+# A word that changes the aggregation: the skill abstains rather than return a plain total (precision over recall).
+# Change words (change, growth, vs) are not here: the change path sends its whole question through find_metric.
+AGG_WORDS = re.compile(r"\b(median|mean|average|avg|max|maximum|min|minimum|highest|lowest|per|share|percent|percentage)\b|%")
+COUNT_WORDS = re.compile(r"\b(how many|number of|count)\b")
+
+
+def metric_type(m: dict) -> str | None:
+    if m["id"] in ("order_count", "customers", "aov"):
+        return {"order_count": "orders"}.get(m["id"], m["id"])
+    return "money" if m.get("kind") == "sum" and m.get("unit") == "INR" else None
+
+
+def skill_metric(q: str, metrics: list[dict]) -> tuple[str, str] | None:
+    """(metric id, the word read) when exactly one card metric fits an everyday word and nothing else in the question
+    changes the aggregation; otherwise None, so the question goes to the planner."""
+    hits = [(len(p), p, t) for t, words in METRIC_WORDS.items() for p in words if re.search(rf"\b{re.escape(p)}\b", q)]
+    if not hits:
+        return None
+    _, word, kind = max(hits)
+    fits = [m for m in metrics if metric_type(m) == kind]
+    if len(fits) != 1:
+        return None
+    rest = re.sub(rf"\b{re.escape(word)}\b", " ", q)
+    if AGG_WORDS.search(rest) or (kind in ("money", "aov") and COUNT_WORDS.search(rest)):
+        return None
+    if any(t != kind for _, p, t in hits if p not in word):  # two different metrics named ('spend' and 'bills')
+        return None
+    return fits[0]["id"], word
 
 
 def parse_intent(question: str, columns: set[str], metrics: list[dict] | None = None, as_of: date | None = None) -> Intent:
@@ -134,6 +181,9 @@ def build_plan(question: str, card: dict, as_of: date) -> tuple[AnalysisPlan, di
     intent = parse_intent(question, columns, card.get("candidate_metrics", []), as_of)
     metric = metric_contract(intent.metric, card)
     assumptions = [f"{metric['name']} = {metric['definition']} (working definition, not certified)."]
+    if not card_metric(question.lower(), card.get("candidate_metrics", [])):
+        read = skill_metric(question.lower(), card.get("candidate_metrics", []))
+        assumptions.insert(0, f"'{read[1]}' read as {metric['name']}.")
     period = intent.period
     if period:
         if not metric["time_column"]:
