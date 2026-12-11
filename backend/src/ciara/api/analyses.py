@@ -19,7 +19,9 @@ from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, compa
 from ..engine.joins import blocked_message, open_joined, related_columns
 from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
-from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table
+from ..engine.report import (box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table,
+                             check_forecast_matches_table, forecast_figure)
+from ..engine.forecast import build_forecast, forecast_claim, forecast_result, forecast_series, is_forecast, monthly_series
 from ..engine.export import render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
 from ..engine.pii import is_personal, mask
@@ -160,6 +162,63 @@ def change_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
             "method": {"lines": [f"Definition: {meta['definition']}. Each period filtered on {spec['metric']['time_column']} (start inclusive, end exclusive).",
                                  "Percent change = (current − earlier) ÷ |earlier|, computed by the engine."], "sql": meta["sql"], "params": []},
             "checks": checks, "assumptions": assumptions + ["Descriptive only: no cause is implied."]})
+    db.commit()
+    return {"kind": "aggregate", "run_id": run_id, "assumptions": assumptions, "planner": None,
+            "result": {"columns": result["columns"], "rows": result["rows"], "metadata": meta},
+            "chart": {"spec": spec_c, "figure": figure}, "sentence": sentence, "claim": claim, "spans": spans,
+            "warnings": result["warnings"], "checks": checks, "errors": errors, "report_url": report_url, "derived": derived}
+
+
+def forecast_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
+    spec = build_forecast(question, ds.profile_json, as_of)
+    opener, columns, _ = table_opener(db, ds, "", {})
+    step("computing", "Building the monthly series and backtesting the models")
+    series = monthly_series(spec, columns, opener)
+    result = forecast_result(spec, series, forecast_series(series["values"], spec["horizon"]))
+    meta = result["metadata"]
+    claim, derived = forecast_claim(result)
+    evidence = {**result, "derived": derived}
+    spec_c, figure = forecast_figure(result)
+    step("validating", "Checking the chart and every number in the sentence")
+    sentence, spans = render_claim(claim, evidence)
+    errors = check_forecast_matches_table(figure, result) + validate_claim(sentence, spans, claim, evidence)
+    shown = meta["model"] != "seasonal_naive"
+    assumptions = [f"{meta['metric']} = {meta['definition']} (working definition, not certified).",
+                   f"Seasonal pattern (STL): strength {meta['seasonal_strength']:.2f} on a 0–1 scale; the peak month is {meta['peak_month']}.",
+                   ("A forecast is an estimate from past months only; it does not know about events the data does not show." if shown else
+                    "No model beat the same month last year on the backtest, so the numbers shown are that baseline, not a forecast.")]
+    checks = {"model shown only if it beat the same month last year on a 12-month backtest": True,  # select() enforces it
+              "chart values equal table values": not any(e["code"] == "CHART_TABLE_MISMATCH" for e in errors),
+              "every number in the sentence is bound to the result": not any(e["code"].startswith("CLAIM") for e in errors)}
+    run_id = str(uuid.uuid4())
+    db.add(AnalysisRun(id=run_id, question=question, plan_json={"tool": "forecast", "model": meta["model"], "horizon": spec["horizon"],
+                                                      "replay": action_replay(ds, {"action": "forecast", "question": question}, as_of, None)},
+                       model_id="rules", temperature=0, status="failed" if errors else "complete"))
+    save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
+    db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
+                 validation_status="failed" if errors else "valid"))
+    report_url = None
+    if not errors:
+        money = meta["format"]
+        report_url = save_report(db, run_id, {
+            "title": f"{meta['metric']}: monthly forecast", "question": question, "run_id": run_id, "sentence": sentence,
+            "dataset": dataset_view(ds), "scope": f"{meta['history_months']} complete months, data from {meta['data_range'][0]} to {meta['data_range'][1]}",
+            "tables": [{"caption": "Monthly history and forecast", "rows": result["rows"], "columns": [
+                {"key": "month", "label": "Month", "style": "text"}, {"key": "kind", "label": "Type", "style": "text"},
+                {"key": meta["metric_id"], "label": meta["metric"] + (" (₹)" if meta["unit"] == "INR" else ""), "style": money},
+                {"key": "lo", "label": "95% low", "style": money}, {"key": "hi", "label": "95% high", "style": money},
+                {"key": "seasonal", "label": "Seasonal part (STL)", "style": money}]},
+                {"caption": "Backtest on the last 12 months (average miss a month)", "rows": [
+                    {"model": n, "mae": v} for n, v in [("same month last year", meta["mae_naive"]), *meta["mae"].items()]],
+                 "columns": [{"key": "model", "label": "Model", "style": "text"}, {"key": "mae", "label": "Average miss", "style": money}]}],
+            "charts": [{"spec": spec_c, "figure": figure}],
+            "method": {"lines": [f"Definition: {meta['definition']}, added up per calendar month on {spec['metric']['time_column']}.",
+                                 "STL (period 12, robust) splits the series into trend, seasonal part and remainder.",
+                                 "Backtest: each model is fitted on all but the last 12 months and scored by its average absolute miss "
+                                 "on those 12; the same month last year is the baseline to beat.",
+                                 f"Shown: {meta['model_name']}" + (", refitted on all months, with its 95% prediction range." if shown else ".")],
+                       "sql": meta["sql"], "params": []},
+            "checks": checks, "assumptions": assumptions})
     db.commit()
     return {"kind": "aggregate", "run_id": run_id, "assumptions": assumptions, "planner": None,
             "result": {"columns": result["columns"], "rows": result["rows"], "metadata": meta},
@@ -465,6 +524,17 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
     """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
     refuse_question(question, ds.profile_json)  # skill S1.4: before the rules, so nothing reads a refused question
     related = related_for(db, ds)
+    if is_forecast(question):  # A2: rules only, and a refusal here is final (never handed to the planner)
+        spec = build_forecast(question, ds.profile_json, as_of)
+        m = spec["metric"]
+        return {"action": {"action": "forecast", "question": question}, "planner": None,
+                "assumptions": [f"{m['name']} = {m['definition']} (working definition, not certified).",
+                                "Only complete calendar months are used; a month with no rows stops the forecast."],
+                "steps": [f"Add up {m['name']} for every complete month and show its seasonal pattern (STL).",
+                          "Fit exponential smoothing and seasonal ARIMA on all but the last 12 months; measure each one's miss on those 12 "
+                          "against the same month last year.",
+                          f"Show a model's forecast for the next {spec['horizon']} month(s) only if it beat that baseline; otherwise show "
+                          "the baseline, labelled as untested."]}
     if is_change(question):  # period-over-period: rules only, the planner has no change action
         spec = build_change(question, ds.profile_json, as_of)
         m = spec["metric"]
@@ -565,6 +635,8 @@ def execute(db: Session, ds: Dataset, action: dict, as_of: date, planner: dict |
         return compare_core(db, ds, action["outcome"], action["group"], planner)
     if action["action"] == "change":
         return change_core(db, ds, action["question"], as_of)
+    if action["action"] == "forecast":
+        return forecast_core(db, ds, action["question"], as_of)
     return sql_core(db, ds, action["sql"], action["purpose"], planner, action.get("template"))
 
 

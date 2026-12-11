@@ -52,6 +52,38 @@ def check_chart_matches_table(figure: dict, result: dict) -> list[dict]:
     return []
 
 
+def forecast_figure(result: dict) -> tuple[dict, dict]:
+    """History line, forecast line and (for a model) its 95% band, all drawn from the result rows."""
+    meta, mid = result["metadata"], result["metadata"]["metric_id"]
+    style = meta.get("format", "inr")
+    hist = [r for r in result["rows"] if r["kind"] == "actual"]
+    fut = [r for r in result["rows"] if r["kind"] == "forecast"]
+    label = meta["metric"] + (" (₹)" if meta.get("unit") == "INR" else "")
+    spec = {"mark": "line", "title": f"{meta['metric']}: monthly history and " + ("forecast" if meta["model"] != "seasonal_naive" else "baseline"), "y_zero": True,
+            "encoding": {"x": {"column": "month", "type": "temporal"}, "y": {"column": mid, "type": "quantitative", "unit": meta.get("unit")}},
+            "alt_text": f"Line chart of {meta['metric']} by month, {len(hist)} months of history then {len(fut)} forecast months: "
+                        + "; ".join(f"{r['month']}: {fmt(r[mid], style)}" for r in fut) + "."}
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=[r["month"] for r in hist], y=[r[mid] for r in hist], name="Actual", mode="lines", line_color="#5b6b7a"))
+    fig.add_trace(go.Scatter(x=[r["month"] for r in fut], y=[r[mid] for r in fut], name="Forecast" if meta["model"] != "seasonal_naive"
+                             else "Same month last year (baseline)", mode="lines+markers", line=dict(color="#d4a24c", dash="dash")))
+    if fut and fut[0]["lo"] is not None:
+        fig.add_trace(go.Scatter(x=[r["month"] for r in fut] + [r["month"] for r in reversed(fut)],
+                                 y=[r["hi"] for r in fut] + [r["lo"] for r in reversed(fut)], fill="toself", fillcolor="rgba(212,162,76,0.2)",
+                                 mode="lines", line=dict(width=0), name="95% range", hoverinfo="skip"))
+    fig.update_layout(title=spec["title"], yaxis=dict(title=label, rangemode="tozero"), template="plotly_white", margin=dict(t=60, r=20, b=50, l=70))
+    return spec, json.loads(fig.to_json())
+
+
+def check_forecast_matches_table(figure: dict, result: dict) -> list[dict]:
+    mid = result["metadata"]["metric_id"]
+    for trace, kind in zip(figure["data"][:2], ("actual", "forecast")):
+        table = {r["month"]: r[mid] for r in result["rows"] if r["kind"] == kind}
+        if dict(zip(trace["x"], trace["y"])) != table:
+            return [{"code": "CHART_TABLE_MISMATCH", "message": f"Chart {kind} values differ from the result table"}]
+    return []
+
+
 def box_figure(res: dict, group: str, outcome: str, unit: str | None) -> tuple[dict, dict]:
     """Box plot drawn from the engine's group summary (quartiles), so the chart can be checked against that table."""
     rows = sorted(res["describe"], key=lambda r: -r["median"])

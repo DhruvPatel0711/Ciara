@@ -114,7 +114,7 @@ export type Analysis = {
   planner: Planner
   run_id: string
   assumptions: string[]
-  result: { columns: string[]; rows: Record<string, string | number>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null> } }
+  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string } }
   warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
   chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } }
   sentence: string

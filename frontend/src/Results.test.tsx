@@ -26,6 +26,23 @@ test('period change shows percent change per earlier period and the incomplete-p
   expect(screen.getByText('20%')).toBeTruthy()
 })
 
+test('forecast marks forecast months and shows their 95% range; history rows have none', () => {
+  const run = {
+    kind: 'aggregate', planner: null, run_id: 'f1', assumptions: [], chart, checks: {}, errors: [], report_url: '/api/analyses/f1/report.html',
+    sentence: 'Net sales for Dec 2026 is forecast.', warnings: [],
+    result: {
+      columns: ['month', 'net_sales', 'kind', 'lo', 'hi', 'seasonal', 'row_count'],
+      rows: [{ month: 'Nov 2026', kind: 'actual', net_sales: 1000, lo: null, hi: null, row_count: 90 },
+             { month: 'Dec 2026', kind: 'forecast', net_sales: 1200, lo: 1100, hi: 1300, row_count: null }],
+      metadata: { metric: 'Net sales', metric_id: 'net_sales', model: 'ets' },
+    },
+  } as unknown as Run
+  render(<Result run={run} />)
+  expect(screen.getByText('Dec 2026 (forecast)')).toBeTruthy()
+  expect(screen.getByText('95% range')).toBeTruthy()
+  expect(screen.getByText(/1,100 to .*1,300/)).toBeTruthy()
+})
+
 test('compare shows the sample-ratio check and the within-segment table', () => {
   const run = {
     kind: 'compare', run_id: 'c1', method: 'welch_t', rejected: [], planner: null, chart: null, warnings: [{ code: 'SIMPSON_REVERSAL', message: 'Opposite sign inside every segment.' }],

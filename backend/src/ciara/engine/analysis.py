@@ -212,20 +212,26 @@ def id_columns(cand: dict) -> list[str]:
     return found
 
 
-def refuse_forecast(question: str, card: dict) -> None:
-    """Gold 32: v1 does not forecast (no baseline model). Say so with the history length, instead of a made-up number."""
+def refuse_forecast(question: str, card: dict, min_months: int | None = None) -> None:
+    """Gold 32: no made-up number. With `min_months` (the forecast path), refuse only history too short to test a model on;
+    without it (aggregate and change paths), any forecast wording is sent back to the forecast question."""
     if not FORECAST_RE.search(question.lower()):
         return
     t = next((c for c in card["columns"] if c["role"] == "timestamp" and c.get("min") and c.get("max")), None)
-    span = ""
+    n = None
     if t:
         try:
             n = months_between(date.fromisoformat(str(t["min"])[:10]), date.fromisoformat(str(t["max"])[:10]))
-            span = f" This file covers {n} month{'s' if n != 1 else ''}{', too short for a seasonal baseline' if n < 24 else ''}."
         except ValueError:
             pass
-    raise AnalysisError("FORECAST_NOT_SUPPORTED", "Ciara does not forecast yet: a forecast needs a tested baseline model." + span +
-                        " Ask for the history instead, e.g. 'net sales by month' or 'net sales change last month'.")
+    need = min_months or 36
+    if n is not None and n >= need:
+        if min_months:
+            return
+        raise AnalysisError("FORECAST_NOT_SUPPORTED", "Forecasts are for one metric's monthly total; ask e.g. 'forecast net sales for the next 3 months'.")
+    span = f" This file covers {n} month{'s' if n != 1 else ''}." if n is not None else " This file has no date column."
+    raise AnalysisError("FORECAST_NOT_SUPPORTED", f"A forecast needs at least {need} months of history (24 to fit a seasonal model, 12 to test it "
+                        "against the same month last year)." + span + " Ask for the history instead, e.g. 'net sales by month' or 'net sales change last month'.")
 
 
 def build_plan(question: str, card: dict, as_of: date) -> tuple[AnalysisPlan, dict, list[str]]:

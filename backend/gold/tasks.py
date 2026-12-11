@@ -1188,6 +1188,38 @@ def t54(env: Env):
     return "5 refusals on ask and plan with no planner call and no leaked value; a normal question still runs"
 
 
+@task(55, "forecast with 4 years of known seasonality: a model beats same-month-last-year on the backtest and lands near the truth")
+def t55(env: Env):
+    import ciara.api.analyses as analyses
+    season = {1: 0.8, 2: 0.75, 3: 0.9, 4: 0.95, 5: 1.0, 6: 0.9, 7: 0.85, 8: 1.0, 9: 1.1, 10: 1.6, 11: 1.5, 12: 1.2}  # Diwali peak
+    rows = synth.daily_sales(date(2022, 12, 1), date(2026, 11, 30), seed=55, season=season, per_day=3)
+    ds = env.upload("g55_seasonal.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    real = analyses.plan_json
+    analyses.plan_json = lambda *a, **k: (_ for _ in ()).throw(AssertionError("the planner must not run for a forecast"))
+    try:
+        r = env.ask(ds["id"], "forecast net sales for the next 3 months")
+    finally:
+        analyses.plan_json = real
+    assert r.status_code == 200, r.text[:300]
+    res = r.json()
+    meta = res["result"]["metadata"]
+    assert not res["errors"] and res["report_url"], res["errors"]
+    assert meta["history_months"] == 48 and meta["model"] in ("ets", "arima"), meta["model"]
+    assert meta["mae"][meta["model"]] < meta["mae_naive"] and "same month last year" in res["sentence"], res["sentence"]
+    assert meta["peak_month"] == "October" and meta["seasonal_strength"] > 0.8, (meta["peak_month"], meta["seasonal_strength"])
+    mean_row = np.exp(6.5 + 0.5 ** 2 / 2) * 0.95 * 3  # E[gross] x (1 - mean discount 5%) x rows a day
+    fut = [x for x in res["result"]["rows"] if x["kind"] == "forecast"]
+    for x, (y, m, days) in zip(fut, [(2026, 12, 31), (2027, 1, 31), (2027, 2, 28)]):
+        truth = mean_row * season[m] * days
+        assert x["month"] == date(y, m, 1).strftime("%b %Y") and abs(x["net_sales"] / truth - 1) < 0.12, (x, round(truth))
+        assert x["lo"] < x["net_sales"] < x["hi"]
+    short = env.upload("g55_short.csv", synth.to_csv(synth.daily_sales(date(2024, 6, 1), date(2026, 11, 30), seed=56, per_day=1),
+                                                    synth.SALES_COLUMNS))
+    r = env.ask(short["id"], "forecast net sales for the next 3 months")
+    assert code_of(r) == "FORECAST_NOT_SUPPORTED" and "30 months" in r.json()["detail"]["message"], r.text[:300]
+    return f"{meta['model']} beat the baseline ({meta['mae'][meta['model']]:,.0f} vs {meta['mae_naive']:,.0f}); 3 months within 12% of truth; 30 months refused"
+
+
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")
 def t40(env: Env):
     """Default 20 MB keeps the pack fast; the release benchmark runs it once with GOLD_BIG_MB=2048."""

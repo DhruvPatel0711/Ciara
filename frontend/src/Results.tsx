@@ -44,19 +44,22 @@ function AggregateView({ run }: { run: Analysis }) {
   const metricId = run.result.metadata.metric_id
   const group = run.result.columns[0]
   const change = run.result.metadata.pct_change  // period change: % of the current period against each earlier one
+  const forecast = run.result.metadata.model != null  // A2: history rows, then forecast rows with a 95% range
   return (
     <>
       <p className="answer">{run.sentence}</p>
       <Warnings items={run.warnings ?? []} />
       <table>
         <caption>{run.chart.spec.title}</caption>
-        <thead><tr><th>{group}</th><th className="n">{run.result.metadata.metric} (₹)</th>{change && <th className="n">Current vs this period</th>}<th className="n">Rows</th></tr></thead>
+        <thead><tr><th>{group}</th><th className="n">{run.result.metadata.metric} (₹)</th>{change && <th className="n">Current vs this period</th>}
+          {forecast && <th className="n">95% range</th>}<th className="n">Rows</th></tr></thead>
         <tbody>
           {run.result.rows.map((r) => (
             <tr key={String(r[group])}>
-              <td>{r[group]}</td><td className="n">{r[metricId] === null ? '—' : inr.format(Number(r[metricId]))}</td>
-              {change && <td className="n">{r.key === 'current' || change[r.key] == null ? '—' : pct.format(change[r.key]!)}</td>}
-              <td className="n">{Number(r.row_count).toLocaleString('en-IN')}</td>
+              <td>{r[group]}{r.kind === 'forecast' ? ' (forecast)' : ''}</td><td className="n">{r[metricId] === null ? '—' : inr.format(Number(r[metricId]))}</td>
+              {change && <td className="n">{r.key === 'current' || change[String(r.key)] == null ? '—' : pct.format(change[String(r.key)]!)}</td>}
+              {forecast && <td className="n">{r.lo == null ? '—' : `${inr.format(Number(r.lo))} to ${inr.format(Number(r.hi))}`}</td>}
+              <td className="n">{r.row_count == null ? '—' : Number(r.row_count).toLocaleString('en-IN')}</td>
             </tr>
           ))}
         </tbody>
