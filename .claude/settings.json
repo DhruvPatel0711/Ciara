@@ -1,4 +1,8 @@
 {
+  "enabledPlugins": {
+    "vercel@claude-plugins-official": false,
+    "remotion@remotion": false
+  },
   "permissions": {
     "allow": [
       "Bash(python .claude/skills/verify/check.py*)",
