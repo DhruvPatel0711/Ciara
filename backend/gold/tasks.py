@@ -1,4 +1,4 @@
-"""Gold pack: 40 tasks (research 1-10, gap_research §9 11-40). Each task builds its own seeded data, runs the real
+"""Gold pack: 59 tasks (research 1-10, gap_research §9 11-40). Each task builds its own seeded data, runs the real
 app (API through TestClient, or the engine for pieces the API does not expose) and checks against gold computed in
 gold/synth.py. A task marked `gap` covers a feature not built yet: it is run when it has a check, and reported as a
 known gap rather than a failure. Run: `uv run python -m gold` (from backend/)."""
@@ -1218,6 +1218,115 @@ def t55(env: Env):
     r = env.ask(short["id"], "forecast net sales for the next 3 months")
     assert code_of(r) == "FORECAST_NOT_SUPPORTED" and "30 months" in r.json()["detail"]["message"], r.text[:300]
     return f"{meta['model']} beat the baseline ({meta['mae'][meta['model']]:,.0f} vs {meta['mae_naive']:,.0f}); 3 months within 12% of truth; 30 months refused"
+
+
+def p_b_beats_a(a1: int, b1: int, a2: int, b2: int) -> float:
+    """Exact P(pB > pA) for Beta(a1, b1) vs Beta(a2, b2) with integer a2 (Evan Miller's closed form), independent of the engine's integral."""
+    from scipy.special import betaln
+    return float(sum(np.exp(betaln(a1 + i, b1 + b2) - np.log(b2 + i) - betaln(1 + i, b2) - betaln(a1, b1)) for i in range(a2)))
+
+
+@task(56, "Bayesian A/B on request: P(B beats A) and credible intervals match an exact computation; Jeffreys prior shown; SRM still blocks")
+def t56(env: Env):
+    rng = random.Random(56)
+    rows = [{"variant": v, "converted": int(rng.random() < p)} for v, p in (("A", 0.10), ("B", 0.12)) for _ in range(2000)]
+    ds = env.upload("g56_ab.csv", synth.to_csv(rows))
+    r = env.c.post("/api/analyses/bayes_ab", json={"dataset_id": ds["id"], "outcome": "converted", "group": "variant"})
+    assert r.status_code == 200, r.text[:300]
+    res = r.json()["result"]
+    k = {v: sum(x["converted"] for x in rows if x["variant"] == v) for v in "AB"}
+    gold = p_b_beats_a(1 + k["A"], 1 + 2000 - k["A"], 1 + k["B"], 1 + 2000 - k["B"])
+    jeff = res["priors"]["jeffreys"]["p_b_beats_a"]
+    assert abs(res["priors"]["uniform"]["p_b_beats_a"] - gold) < 1e-6, (res["priors"]["uniform"], gold)
+    for arm in res["arms"]:
+        post = stats.beta(1 + k[arm["group"]], 1 + 2000 - k[arm["group"]])
+        assert arm["conversions"] == k[arm["group"]] and abs(arm["lo"] - post.ppf(0.025)) < 1e-9 and abs(arm["hi"] - post.ppf(0.975)) < 1e-9, arm
+    s = r.json()["report"]["sentence"].lower()
+    assert "credible" in s and "confidence" not in s and "significan" not in s, s
+    bad = env.c.post("/api/analyses/bayes_ab", json={"dataset_id": ds["id"], "outcome": "converted", "group": "variant", "expected_split": {"A": 0.8, "B": 0.2}})
+    assert code_of(bad) == "SAMPLE_RATIO_MISMATCH", bad.text[:200]
+    sales = env.upload("g56_sales.csv", synth.to_csv(synth.sales_rows(200, seed=56), synth.SALES_COLUMNS))
+    nb = env.c.post("/api/analyses/bayes_ab", json={"dataset_id": sales["id"], "outcome": "gross_amount_inr", "group": "channel"})
+    assert code_of(nb) == "OUTCOME_NOT_BINARY", nb.text[:200]
+    return f"P(B beats A) = {gold:.4f} (Jeffreys {jeff:.4f}); 80/20 split blocked; a money outcome refused"
+
+
+def did_panel(seed: int, effect: float, pre_drift: float) -> list[dict]:
+    """40 stores x 12 months (2025), 5 bills a store-month; stores S00-S19 treated from July. pre_drift adds a per-month
+    trend to treated stores before July only, so their pre-trend differs from the controls."""
+    rng = random.Random(seed)
+    rows = []
+    for s in range(40):
+        base, treated = rng.uniform(800, 1200), s < 20
+        for m in range(1, 13):
+            mean = base + 30 * m + (effect if treated and m >= 7 else 0) + (pre_drift * m if treated and m < 7 else 0)
+            for _ in range(5):
+                rows.append({"store": f"S{s:02d}", "bill_date": date(2025, m, rng.randint(1, 28)).isoformat(), "sales_inr": round(rng.gauss(mean, 60) / 5, 2)})
+    return rows
+
+
+def did_gold(rows: list[dict]) -> float:
+    cell: dict[tuple, float] = {}
+    for x in rows:
+        key = (x["store"], int(x["bill_date"][5:7]))
+        cell[key] = cell.get(key, 0) + x["sales_inr"]
+    mean = lambda tr, post: np.mean([v for (s, m), v in cell.items() if (int(s[1:]) < 20) == tr and (m >= 7) == post])  # noqa: E731
+    return float((mean(True, True) - mean(True, False)) - (mean(False, True) - mean(False, False)))
+
+
+@task(57, "difference-in-differences: design check passes, estimate equals the hand DiD on the balanced panel and lands near the true effect")
+def t57(env: Env):
+    rows = did_panel(57, effect=40, pre_drift=0)
+    ds = env.upload("g57_did.csv", synth.to_csv(rows))
+    r = env.c.post("/api/analyses/did", json={"dataset_id": ds["id"], "outcome": "sales_inr", "unit": "store",
+                                              "treated": [f"S{s:02d}" for s in range(20)], "start": "2025-07-01"})
+    assert r.status_code == 200, r.text[:300]
+    res, gold = r.json()["result"], did_gold(rows)
+    assert res["design"]["passed"] and res["design"]["pre_periods"] == 6 and res["design"]["units"] == {"treated": 20, "control": 20}, res["design"]
+    assert abs(res["estimate"] - gold) < 1e-6 and res["lo"] < 40 < res["hi"] and abs(gold - 40) < 15, (res["estimate"], gold, res["lo"], res["hi"])
+    assert "estimated effect" in r.json()["report"]["sentence"].lower(), r.json()["report"]["sentence"]
+    return f"estimate {res['estimate']:.1f} (hand DiD {gold:.1f}, truth 40), 95% CI {res['lo']:.1f} to {res['hi']:.1f}, pre-trend p {res['design']['pretrend_p']:.2f}"
+
+
+@task(58, "difference-in-differences with diverging pre-trends → design check fails, CAUSAL_CLAIM_BLOCKED, no causal word")
+def t58(env: Env):
+    rows = did_panel(58, effect=40, pre_drift=-15)
+    ds = env.upload("g58_did.csv", synth.to_csv(rows))
+    r = env.c.post("/api/analyses/did", json={"dataset_id": ds["id"], "outcome": "sales_inr", "unit": "store",
+                                              "treated": [f"S{s:02d}" for s in range(20)], "start": "2025-07-01"})
+    assert r.status_code == 200, r.text[:300]
+    body = r.json()
+    s = body["report"]["sentence"].lower()
+    assert not body["result"]["design"]["passed"] and "CAUSAL_CLAIM_BLOCKED" in {w["code"] for w in body["warnings"]}, body["result"]["design"]
+    assert "caus" not in s and "effect" not in s and "association" in s, s
+    few = env.c.post("/api/analyses/did", json={"dataset_id": ds["id"], "outcome": "sales_inr", "unit": "store", "treated": ["S00"], "start": "2025-07-01"})
+    assert code_of(few) == "DID_TOO_FEW_UNITS", few.text[:200]
+    return f"pre-trend p {body['result']['design']['pretrend_p']:.1e}: blocked, association wording; one treated store refused"
+
+
+@task(59, "text codebook: approved keywords applied by the engine; counts, uncoded share and masked quotes match a Python recount")
+def t59(env: Env):
+    import re
+    rng = random.Random(59)
+    texts = ["delivery was late again", "the package arrived late and damaged", "great price for the quality", "cheap and good value",
+             "staff were rude at the counter", "rude delivery boy", "call me on 9876543210 about my refund", "nothing to add", "ok"]
+    rows = [{"order_id": f"O{i:05d}", "feedback": rng.choice(texts) if rng.random() > 0.1 else ""} for i in range(500)]
+    ds = env.upload("g59_feedback.csv", synth.to_csv(rows))
+    codes = [{"name": "Delivery", "keywords": ["late", "delivery", "arrived"]}, {"name": "Price", "keywords": ["price", "cheap", "value"]},
+             {"name": "Staff", "keywords": ["staff", "rude"]}, {"name": "Refund", "keywords": ["refund"]}]
+    r = env.c.post("/api/analyses/codebook", json={"dataset_id": ds["id"], "column": "feedback", "codes": codes})
+    assert r.status_code == 200, r.text[:300]
+    res = r.json()["result"]
+    answered = [x["feedback"] for x in rows if x["feedback"].strip()]
+    hit = lambda t, kw: any(re.search(rf"\b{re.escape(k)}\b", t.lower()) for k in kw)  # noqa: E731
+    got = {c["code"]: c["responses"] for c in res["codes"]}
+    gold = {c["name"]: sum(hit(t, c["keywords"]) for t in answered) for c in codes}
+    uncoded = sum(not any(hit(t, c["keywords"]) for c in codes) for t in answered)
+    assert res["answered"] == len(answered) and got == gold and res["uncoded"] == uncoded, (res["answered"], got, gold, res["uncoded"], uncoded)
+    assert abs(res["coverage"] - (1 - uncoded / len(answered))) < 1e-12
+    quotes = [q for c in res["codes"] for q in c["quotes"]]
+    assert quotes and not any(re.search(r"\d{10}", q) for q in quotes) and len(next(c for c in res["codes"] if c["code"] == "Refund")["quotes"]) == 1, quotes
+    return f"{len(answered)} answers, coverage {res['coverage']:.0%}; {', '.join(f'{k} {v}' for k, v in got.items())}; phone masked in quotes"
 
 
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")

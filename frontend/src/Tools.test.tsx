@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Profile } from './api'
-import { parseSplit, Tools } from './Tools'
+import { parseCodes, parseSplit, Tools } from './Tools'
 
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -49,4 +49,26 @@ test('price and volume needs both periods before it runs', () => {
     fireEvent.change(screen.getByLabelText(name), { target: { value: v } })
   }
   expect(run.disabled).toBe(false)
+})
+
+test('parseCodes reads one theme a line and rejects a line without keywords', () => {
+  expect(parseCodes('Delivery: late, delivery\n\nPrice: cheap')).toEqual([{ name: 'Delivery', keywords: ['late', 'delivery'] }, { name: 'Price', keywords: ['cheap'] }])
+  expect(() => parseCodes('Delivery')).toThrow(/Name: keyword/)
+})
+
+test('text themes: the approved codebook is sent and the engine tables render', async () => {
+  const fetchMock = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve({ ok: true, json: async () => ({
+    kind: 'report', tool: 'codebook', run_id: 'k1', warnings: [], report_url: null,
+    report: { title: 'Themes', sentence: 'Counts are below.', scope: 'answered: 9', method: { lines: ['keywords'] }, checks: { 'counted by the engine': true }, assumptions: [],
+      tables: [{ caption: 'Answers per theme', columns: [{ key: 'code', label: 'Theme', style: 'text' }, { key: 'share', label: 'Share', style: 'pct' }], rows: [{ code: 'Delivery', share: 0.25 }] }] },
+  }) }))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Tools datasetId="d1" profile={profile} />)
+  fireEvent.click(screen.getByRole('radio', { name: 'Text themes' }))
+  fireEvent.change(screen.getByLabelText(/Themes/), { target: { value: 'Delivery: late' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Approve and count' }))
+  expect(await screen.findByText('25%')).toBeTruthy()
+  const [url, init] = fetchMock.mock.calls[0]
+  expect(url).toBe('/api/analyses/codebook')
+  expect(JSON.parse(String(init?.body))).toEqual({ dataset_id: 'd1', column: 'variant', codes: [{ name: 'Delivery', keywords: ['late'] }] })
 })

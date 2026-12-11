@@ -100,6 +100,15 @@ def mask(v):
     return "•" * len(s) if len(s) <= 4 else "•" * (len(s) - 2) + s[-2:]
 
 
+_IN_TEXT = re.compile("|".join(f"(?:{p})" for k, (p, _) in KINDS.items() if k not in NAME_GATED and k not in ("gstin", "ifsc")))
+_DIGITS = re.compile(r"\d{6,}")  # account numbers, card numbers and the like have no pattern of their own
+
+
+def redact_text(s: str) -> str:
+    """Free text sent to a model or shown as a quote: mask every personal value inside it, and any long digit run."""
+    return _DIGITS.sub(lambda m: mask(m.group()), _IN_TEXT.sub(lambda m: mask(m.group()), s))
+
+
 def is_personal(col: dict) -> bool:
     return col.get("data_class") in ("personal", "sensitive")
 

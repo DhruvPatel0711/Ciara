@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { api, type Profile, type Run } from './api'
+import { api, type Code, type CodebookDraft, type Profile, type Run } from './api'
 import { Result } from './Results'
 
 const NUMERIC = /INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC/i
-type Tool = 'compare' | 'cohort' | 'decompose'
+type Tool = 'compare' | 'cohort' | 'decompose' | 'bayes' | 'did' | 'codebook'
 
 /** "A=0.5, B=0.5" → { A: 0.5, B: 0.5 }; empty → undefined (the engine assumes an even split). */
 export function parseSplit(text: string): Record<string, number> | undefined {
@@ -16,6 +16,17 @@ export function parseSplit(text: string): Record<string, number> | undefined {
     return [k, n]
   }))
 }
+
+/** One theme a line, "Name: keyword, keyword" ↔ codes. */
+export function parseCodes(text: string): Code[] {
+  return text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const i = l.indexOf(':')
+    const keywords = i < 0 ? [] : l.slice(i + 1).split(',').map((k) => k.trim()).filter(Boolean)
+    if (i < 1 || !keywords.length) throw new Error(`Write each theme as Name: keyword, keyword (got "${l}")`)
+    return { name: l.slice(0, i).trim(), keywords }
+  })
+}
+const codesText = (codes: Code[]) => codes.map((c) => `${c.name}: ${c.keywords.join(', ')}`).join('\n')
 
 function Pick({ label, value, options, onChange, optional }: { label: string; value: string; options: string[]; onChange: (v: string) => void; optional?: boolean }) {
   return (
@@ -58,6 +69,14 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
   const [qty, setQty] = useState(numeric.find((n) => /qty|quantity|units/i.test(n)) ?? numeric[0] ?? '')
   const [base, setBase] = useState<[string, string]>(['', ''])
   const [current, setCurrent] = useState<[string, string]>(['', ''])
+  const [binary, setBinary] = useState(cols[0]?.name ?? '')
+  const [unit, setUnit] = useState(groups.find((g) => !numeric.includes(g)) ?? '')
+  const [treated, setTreated] = useState('')
+  const [start, setStart] = useState('')
+  const texts = cols.filter((c) => /VARCHAR/i.test(c.physical_type) && c.semantic_type !== 'identifier').map((c) => c.name)
+  const [text, setText] = useState(texts.find((t) => cols.find((c) => c.name === t)?.semantic_type === 'free_text') ?? texts[0] ?? '')
+  const [codes, setCodes] = useState('')
+  const [draft, setDraft] = useState<CodebookDraft | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [run, setRun] = useState<Run | null>(null)
@@ -70,6 +89,9 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     try {
       if (tool === 'compare') setRun(await api.compare(datasetId, { outcome, group, segment: segment || undefined, expected_split: parseSplit(split) }))
       else if (tool === 'cohort') setRun(await api.cohort(datasetId, months))
+      else if (tool === 'bayes') setRun(await api.bayesAb(datasetId, { outcome: binary, group, expected_split: parseSplit(split) }))
+      else if (tool === 'did') setRun(await api.did(datasetId, { outcome, unit, treated: treated.split(',').map((x) => x.trim()).filter(Boolean), start }))
+      else if (tool === 'codebook') setRun(await api.applyCodebook(datasetId, text, parseCodes(codes)))
       else setRun(await api.decompose(datasetId, { item, qty, revenue, base, current }))
     } catch (err) {
       setError((err as Error).message)
@@ -78,12 +100,29 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     }
   }
 
-  const ready = tool === 'compare' ? outcome && group : tool === 'cohort' ? true : item && qty && revenue && [...base, ...current].every(Boolean)
+  async function propose() {
+    setBusy(true)
+    setError(null)
+    try {
+      const d = await api.proposeCodebook(datasetId, text)
+      setDraft(d)
+      setCodes(codesText(d.draft.codes))
+    } catch (err) {
+      setError((err as Error).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const ready = tool === 'compare' ? outcome && group : tool === 'cohort' ? true : tool === 'bayes' ? binary && group
+    : tool === 'did' ? outcome && unit && treated.trim() && start : tool === 'codebook' ? text && codes.trim()
+    : item && qty && revenue && [...base, ...current].every(Boolean)
   return (
     <section className="tools" aria-label="Analysis tools">
-      <h3>Analysis tools <small className="muted">(rules only, no AI)</small></h3>
+      <h3>Analysis tools <small className="muted">(rules only; text themes can be drafted by the local model)</small></h3>
       <div className="chips" role="radiogroup" aria-label="Tool">
-        {([['compare', 'Compare groups'], ['cohort', 'Cohort retention'], ['decompose', 'Price and volume']] as const).map(([k, label]) => (
+        {([['compare', 'Compare groups'], ['cohort', 'Cohort retention'], ['decompose', 'Price and volume'],
+          ['bayes', 'Bayesian A/B'], ['did', 'Before and after (DiD)'], ['codebook', 'Text themes']] as const).map(([k, label]) => (
           <button key={k} type="button" role="radio" aria-checked={tool === k} className={`chip ${tool === k ? 'active' : ''}`} onClick={() => { setTool(k); setRun(null) }}>{label}</button>
         ))}
       </div>
@@ -106,7 +145,32 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
           <DateRange label="Base period" value={base} onChange={setBase} />
           <DateRange label="Current period" value={current} onChange={setCurrent} />
         </>}
-        <button type="submit" disabled={busy || !ready}>{busy ? 'Calculating…' : 'Run'}</button>
+        {tool === 'bayes' && <>
+          <Pick label="Converted (0/1 or true/false)" value={binary} options={cols.map((c) => c.name)} onChange={setBinary} />
+          <Pick label="Variant" value={group} options={groups} onChange={setGroup} />
+          <label>Expected split <small className="muted">(e.g. A=0.5, B=0.5)</small>
+            <input value={split} onChange={(e) => setSplit(e.target.value)} placeholder="even split" />
+          </label>
+        </>}
+        {tool === 'did' && <>
+          <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} />
+          <Pick label="Unit" value={unit} options={groups} onChange={setUnit} />
+          <label>Treated units <small className="muted">(comma-separated; the rest are the comparison)</small>
+            <input value={treated} onChange={(e) => setTreated(e.target.value)} placeholder="S01, S02" />
+          </label>
+          <label>Change started <small className="muted">(first day of a month)</small>
+            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
+          </label>
+        </>}
+        {tool === 'codebook' && <>
+          <Pick label="Text column" value={text} options={texts} onChange={(v) => { setText(v); setDraft(null) }} />
+          <button type="button" disabled={busy || !text} onClick={propose}>Draft themes with the local model</button>
+          {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.</p>}
+          <label>Themes <small className="muted">(one a line: Name: keyword, keyword)</small>
+            <textarea rows={6} value={codes} onChange={(e) => setCodes(e.target.value)} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} />
+          </label>
+        </>}
+        <button type="submit" disabled={busy || !ready}>{busy ? 'Calculating…' : tool === 'codebook' ? 'Approve and count' : 'Run'}</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {run && <Result run={run} />}

@@ -106,7 +106,21 @@ export type UnionEntry = { column: string; target: string; status: 'same' | 'ren
 export type UnionPreview = { base: string; files: { dataset_id: string; filename: string; columns: UnionEntry[]; missing: string[] }[] }
 export type CompareArgs = { outcome: string; group: string; segment?: string; expected_split?: Record<string, number> }
 export type DecomposeArgs = { item: string; qty: string; revenue: string; base: [string, string]; current: [string, string] }
-export type Run = Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun
+export type ReportTable = { caption: string; columns: { key: string; label: string; style: string }[]; rows: Record<string, string | number | null>[] }
+/** A3 tools (Bayesian A/B, difference-in-differences, codebook): engine tables plus a sentence with no number in it. */
+export type ReportRun = {
+  kind: 'report'
+  tool: 'bayes_ab' | 'did' | 'codebook'
+  run_id: string
+  planner?: null
+  report_url: string | null
+  warnings: Guard[]
+  report: { title: string; sentence: string; scope: string; tables: ReportTable[]; method: { lines: string[] }; checks: Record<string, boolean>; assumptions: string[] }
+}
+export type Code = { name: string; keywords: string[] }
+export type CodebookDraft = { profile: { answered: number; missing: number; distinct: number }; sample_size: number; draft: { codes: Code[] }; envelope: { provider: string; model: string } }
+export type DidArgs = { outcome: string; unit: string; treated: string[]; start: string }
+export type Run = Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun | ReportRun
 export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string }
 export type Plan = { plan_id: string; action: PlanAction; steps: string[]; assumptions: string[]; planner: Planner }
 export type Analysis = {
@@ -196,6 +210,11 @@ export const api = {
   compare: (dataset_id: string, args: CompareArgs) => call<CompareRun>('/api/analyses/compare', json({ dataset_id, ...args })),
   cohort: (dataset_id: string, max_months: number) => call<CohortRun>('/api/analyses/cohort', json({ dataset_id, max_months })),
   decompose: (dataset_id: string, args: DecomposeArgs) => call<DecompositionRun>('/api/analyses/decompose', json({ dataset_id, ...args })),
+  bayesAb: (dataset_id: string, args: { outcome: string; group: string; expected_split?: Record<string, number> }) =>
+    call<ReportRun>('/api/analyses/bayes_ab', json({ dataset_id, ...args })),
+  did: (dataset_id: string, args: DidArgs) => call<ReportRun>('/api/analyses/did', json({ dataset_id, ...args })),
+  proposeCodebook: (dataset_id: string, column: string) => call<CodebookDraft>('/api/analyses/codebook/propose', json({ dataset_id, column })),
+  applyCodebook: (dataset_id: string, column: string, codes: Code[]) => call<ReportRun>('/api/analyses/codebook', json({ dataset_id, column, codes })),
   unionPreview: (dataset_ids: string[]) => call<UnionPreview>('/api/datasets/union/preview', json({ dataset_ids })),
   union: (dataset_ids: string[], confirmed: Record<string, Record<string, string>>) =>
     call<DatasetSummary & { profile: Profile }>('/api/datasets/union', json({ dataset_ids, confirmed })),

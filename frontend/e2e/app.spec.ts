@@ -64,8 +64,7 @@ test('cohort retention, by keyboard only', async ({ page }) => {
   await tools.getByRole('radio', { name: 'Cohort retention' }).focus()
   await page.keyboard.press('Enter')
   await expect(tools.getByRole('radio', { name: 'Cohort retention' })).toHaveAttribute('aria-checked', 'true')
-  await page.keyboard.press('Tab')  // past the third tool
-  await page.keyboard.press('Tab')
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')  // past the 4 tools after cohort
   await expect(tools.getByLabel('Months to follow')).toBeFocused()
   await page.keyboard.press('Enter')  // submits the form
   await expect(tools.getByRole('table', { name: /Retention by cohort/ })).toBeVisible({ timeout: 60_000 })

@@ -1,4 +1,4 @@
-import type { Analysis, CohortRun, CompareRun, DecompositionRun, Planner, Run, SqlRun } from './api'
+import type { Analysis, CohortRun, CompareRun, DecompositionRun, Planner, ReportRun, Run, SqlRun } from './api'
 import { useState } from 'react'
 import { api } from './api'
 import { Chart } from './Chart'
@@ -238,6 +238,36 @@ function DecompositionView({ run }: { run: DecompositionRun }) {
   )
 }
 
+function cell(v: string | number | null | undefined, style: string) {
+  if (v === null || v === undefined) return '—'
+  if (typeof v !== 'number') return v
+  return style === 'inr' ? inr.format(v) : style === 'pct' ? pct.format(v) : num.format(v)
+}
+
+/** A3 tools: every number is in an engine table; the sentence holds none. */
+function ReportView({ run }: { run: ReportRun }) {
+  const r = run.report
+  return (
+    <>
+      <p className="answer">{r.sentence}</p>
+      <p className="muted">{r.scope}</p>
+      <Warnings items={run.warnings} />
+      {r.tables.map((t) => (
+        <div key={t.caption} className="scroll" tabIndex={0} role="region" aria-label={`${t.caption}, scrolls sideways`}>
+          <table>
+            <caption>{t.caption}</caption>
+            <thead><tr>{t.columns.map((c) => <th key={c.key} className={c.style === 'text' ? undefined : 'n'}>{c.label}</th>)}</tr></thead>
+            <tbody>{t.rows.map((row, i) => <tr key={i}>{t.columns.map((c) => <td key={c.key} className={c.style === 'text' ? undefined : 'n'}>{cell(row[c.key], c.style)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>
+      ))}
+      <details className="stats-detail"><summary>How this was calculated</summary>{r.method.lines.map((l) => <p key={l}>{l}</p>)}<ul>{r.assumptions.map((a) => <li key={a}>{a}</li>)}</ul></details>
+      <ul className="checks">{Object.entries(r.checks).map(([k, ok]) => <li key={k} className={ok ? 'ok' : 'bad'}>{ok ? '✓' : '✗'} {k}</li>)}</ul>
+      <Exports url={run.report_url} errors={[]} />
+    </>
+  )
+}
+
 /** Pin a finished run to the dashboard; the server re-runs it once and refuses it if it cannot replay. */
 function Pin({ runId }: { runId: string }) {
   const [state, setState] = useState<'idle' | 'busy' | 'pinned'>('idle')
@@ -266,9 +296,10 @@ export function Result({ run }: { run: Run }) {
   return (
     <div className="result">
       <PlannerBadge planner={run.planner ?? null} />
-      {!blocked && <Pin key={run.run_id} runId={run.run_id} />}
+      {!blocked && run.kind !== 'report' && <Pin key={run.run_id} runId={run.run_id} />}
       {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} />
-        : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} /> : <AggregateView run={run} />}
+        : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} />
+        : run.kind === 'report' ? <ReportView run={run} /> : <AggregateView run={run} />}
     </div>
   )
 }
