@@ -32,6 +32,9 @@ changed = sorted(set(git("diff", "--name-only", "HEAD").split() + git("ls-files"
 back = [f for f in changed if f.startswith("backend/") and f.endswith(".py")]
 front = [f for f in changed if f.startswith("frontend/") and re.search(r"\.(tsx?|css)$", f)]
 
+if FULL or any(f.startswith(".claude/hooks/") for f in changed):
+    gate("hook self-test", [sys.executable, ".claude/hooks/test_hooks.py"], ".")
+
 if FULL or back:
     gate("ruff", ["uv", "run", "ruff", "check", "."], "backend")
     tests = [f.removeprefix("backend/") for f in back if f.startswith("backend/tests/") and Path(ROOT / f).exists()]
