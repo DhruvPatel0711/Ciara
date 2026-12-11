@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { api, type NewDataMode, type NewDataPreview, type Profile } from './api'
+import { useEffect, useRef, useState } from 'react'
+import { api, type NewDataMode, type NewDataPreview, type Profile, type Watch } from './api'
 import { RunProgress } from './RunProgress'
 
 const n = (x: number) => x.toLocaleString('en-IN')
@@ -68,6 +68,66 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
       )}
       {done?.refresh && <RunProgress runId={done.refresh} />}
       {error && <p className="error" role="alert">{error}</p>}
+      <WatchSource datasetId={datasetId} onProfile={onProfile} />
     </section>
+  )
+}
+
+const POLL_MS = 5000 // shortcut: polls the watch status; the watcher itself runs in the backend whether or not this page is open
+
+/** Follow a local file or a folder where new exports land. The mode is asked once here, so a dropped file needs no click. */
+export function WatchSource({ datasetId, onProfile }: { datasetId: string; onProfile: (p: Profile) => void }) {
+  const [watch, setWatch] = useState<Watch | null>(null)
+  const [path, setPath] = useState('')
+  const [mode, setMode] = useState<NewDataMode>('append')
+  const [error, setError] = useState<string | null>(null)
+  const changed = useRef<string | null | undefined>(undefined)
+  const profileCb = useRef(onProfile)
+  profileCb.current = onProfile
+
+  useEffect(() => {
+    let live = true
+    const load = async () => {
+      const w = await api.watch(datasetId)
+      if (!live) return
+      if (changed.current !== undefined && w?.changed_at && w.changed_at !== changed.current) profileCb.current(await api.profile(datasetId))
+      changed.current = w?.changed_at ?? null
+      setWatch(w)
+    }
+    load().catch(() => {})
+    const timer = setInterval(() => { load().catch(() => {}) }, POLL_MS)
+    return () => { live = false; clearInterval(timer) }
+  }, [datasetId])
+
+  async function act(fn: () => Promise<void>) {
+    setError(null)
+    try { await fn() } catch (e) { setError((e as Error).message) }
+  }
+
+  return (
+    <div className="watch" role="group" aria-labelledby="watch-h">
+      <h4 id="watch-h">Watch a file or folder</h4>
+      {watch ? (
+        <>
+          <p role="status">
+            Watching the {watch.kind} <code>{watch.path}</code> ({watch.mode}, checked every {watch.interval_s} s).{' '}
+            {watch.message ?? (watch.kind === 'folder' ? 'New files that land here are taken; files already there are not.' : 'Changes to this file are taken.')}
+          </p>
+          <button type="button" onClick={() => act(async () => setWatch(await api.checkWatch(datasetId)))}>Check now</button>{' '}
+          <button type="button" onClick={() => act(async () => { await api.stopWatch(datasetId); setWatch(null) })}>Stop watching</button>
+        </>
+      ) : (
+        <>
+          <label>Full path of a file or folder <input type="text" value={path} placeholder="D:\exports\sales" onChange={(e) => setPath(e.target.value)} /></label>
+          <fieldset>
+            <legend>When a new or changed file arrives</legend>
+            <label><input type="radio" name="w-mode" checked={mode === 'append'} onChange={() => setMode('append')} /> Add each new file's rows (rows already here are skipped)</label>
+            <label><input type="radio" name="w-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Each new file replaces all rows</label>
+          </fieldset>
+          <button type="button" disabled={!path.trim()} onClick={() => act(async () => setWatch(await api.startWatch(datasetId, path, mode)))}>Start watching</button>
+        </>
+      )}
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
   )
 }

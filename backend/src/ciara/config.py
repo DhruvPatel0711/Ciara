@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     metadata_url: str = f"sqlite:///{(ROOT / 'backend' / 'storage' / 'ciara.db').as_posix()}"
     database_url: str | None = None
     max_upload_mb: int = 2048
+    watch_interval_s: float = 30  # D3: how often watched files and folders are checked while the app runs
     cors_origins: list[str] = ["http://localhost:5180", "http://127.0.0.1:5180"]
 
     llm_provider: str = "groq"  # groq | gemini | ollama

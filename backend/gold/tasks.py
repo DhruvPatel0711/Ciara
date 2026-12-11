@@ -953,6 +953,33 @@ def t48(env: Env):
     return f"pinned {first['period']} from data to 30 Nov; December rows moved it to {last['period']}; equals gold"
 
 
+@task(49, "watched folder: this month's export dropped in → appended after it holds still, the pinned tile refreshes exactly, old files ignored")
+def t49(env: Env):
+    rows = synth.sales_rows(260, seed=49)
+    base, drop = rows[:200], rows[180:]  # 20 overlap rows
+    folder = env.work / "t49_exports"
+    folder.mkdir()
+    (folder / "old_export.csv").write_bytes(synth.to_csv(synth.sales_rows(50, seed=490), synth.SALES_COLUMNS))
+    ds = env.upload("g49_sales.csv", synth.to_csv(base, synth.SALES_COLUMNS))
+    run = env.ask(ds["id"], "net sales by region").json()
+    tile = env.c.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).json()
+    w = env.c.put(f"/api/datasets/{ds['id']}/watch", json={"path": str(folder), "mode": "append"})
+    assert w.status_code == 200 and w.json()["kind"] == "folder", w.text[:300]
+    check = lambda: env.c.post(f"/api/datasets/{ds['id']}/watch/check").json()
+    assert check()["status"] == "watching" and tile_now(env, tile["id"])["runs"] == 1  # the old export is not taken
+    (folder / "dec_export.csv").write_bytes(synth.to_csv(drop, synth.SALES_COLUMNS))
+    assert check()["status"] == "watching"  # seen once; taken when it holds still
+    w = check()
+    assert w["status"] == "updated", w
+    t = tile_now(env, tile["id"])
+    assert t["runs"] == 2 and t["last"]["status"] == "complete", t["last"]
+    assert net_by_region(t["last"]["values"]) == synth.gold_sum_by(rows, "region"), (t["last"]["values"],)
+    for c in t["last"]["changes"]:
+        assert c["delta"] == (None if c["old"] is None or c["new"] is None else c["new"] - c["old"]), c
+    env.c.delete(f"/api/datasets/{ds['id']}/watch")
+    return "200 rows + dropped export of 80 (20 overlap): 260 rows, tile equals gold; the export already there was ignored"
+
+
 def peak_rss_mb() -> float | None:
     """Peak working set of this process (Windows); None elsewhere."""
     try:

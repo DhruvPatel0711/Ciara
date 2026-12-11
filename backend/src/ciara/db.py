@@ -207,6 +207,22 @@ class DashboardTile(Base):
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
+class Watch(Base):
+    """A dataset follows a local file or folder (plan D3). The mode is the user's one-time answer to replace or append."""
+
+    __tablename__ = "watches"
+    dataset_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    path: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(8))  # file | folder
+    mode: Mapped[str] = mapped_column(String(8))  # replace | append
+    state_json: Mapped[dict] = mapped_column(JSON, default=dict)  # {"seen": {name: [size, mtime_ns]}, "pending": {...}}
+    status: Mapped[str] = mapped_column(String(16), default="watching")  # watching | updated | paused | unchanged | error
+    message: Mapped[str | None] = mapped_column(Text)
+    checked_at: Mapped[datetime | None] = mapped_column()
+    changed_at: Mapped[datetime | None] = mapped_column()
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
 settings.storage_dir.mkdir(parents=True, exist_ok=True)
 engine = create_engine(settings.metadata_url, pool_pre_ping=True)
 SessionLocal = sessionmaker(engine, expire_on_commit=False)

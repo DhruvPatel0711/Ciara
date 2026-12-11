@@ -159,6 +159,8 @@ export type NewDataPreview = {
   pauses: Guard[]
   blocked: boolean
 }
+export type Watch = { path: string; kind: 'file' | 'folder'; mode: NewDataMode; status: 'watching' | 'updated' | 'paused' | 'unchanged' | 'error'
+  message: string | null; interval_s: number; checked_at: string | null; changed_at: string | null }
 export type Health = { status: string; db: string; llm_provider: string }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
@@ -209,6 +211,10 @@ export const api = {
   },
   applyNewData: (id: string, upload_sha256: string, mode: NewDataMode) =>
     call<NewDataPreview & { profile: Profile; refresh_run_id: string | null }>(`/api/datasets/${id}/new-data`, json({ upload_sha256, mode })),
+  watch: (id: string) => call<Watch | null>(`/api/datasets/${id}/watch`),
+  startWatch: (id: string, path: string, mode: NewDataMode) => call<Watch>(`/api/datasets/${id}/watch`, { ...json({ path, mode }), method: 'PUT' }),
+  stopWatch: (id: string) => call<{ stopped: boolean }>(`/api/datasets/${id}/watch`, { method: 'DELETE' }),
+  checkWatch: (id: string) => call<Watch>(`/api/datasets/${id}/watch/check`, { method: 'POST' }),
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)

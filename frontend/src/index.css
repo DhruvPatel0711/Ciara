@@ -153,4 +153,6 @@ pre.sql { white-space: pre-wrap; background: #f6f2ea; padding: 10px; border-radi
 .newdata { margin: 16px 0; }
 .newdata fieldset { border: none; padding: 0; margin: 8px 0; }
 .newdata fieldset label { margin-right: 16px; }
+.newdata .watch { margin-top: 16px; }
+.newdata .watch input[type=text] { width: min(100%, 420px); margin-left: 8px; }
 .warning { padding: 8px 12px; background: #fdf1ee; border-radius: 6px; }

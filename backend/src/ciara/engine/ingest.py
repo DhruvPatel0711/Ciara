@@ -56,6 +56,23 @@ async def store_upload(file: UploadFile, raw_dir: Path, max_bytes: int) -> dict:
         tmp.unlink(missing_ok=True)
 
 
+class _LocalFile:
+    """store_upload's file interface over a local file, so a watched file gets the same checks as an upload."""
+
+    def __init__(self, f, name: str):
+        self.f, self.filename = f, name
+
+    async def read(self, n: int) -> bytes:
+        return self.f.read(n)
+
+
+def store_local(src: Path, raw_dir: Path, max_bytes: int) -> dict:
+    """Copy a local file into the immutable raw store. Call it from a worker thread (it runs its own event loop)."""
+    import asyncio
+    with src.open("rb") as f:
+        return asyncio.run(store_upload(_LocalFile(f, src.name), raw_dir, max_bytes))
+
+
 def check_zip(path: Path, size: int) -> None:
     try:
         with zipfile.ZipFile(path) as z:

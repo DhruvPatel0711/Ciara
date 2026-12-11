@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from .api import analyses, dashboards, datasets, extra, newdata, relationships, retention, runs, transforms
+from .api import analyses, dashboards, datasets, extra, newdata, relationships, retention, runs, transforms, watch
 from .config import ROOT, settings
 from .db import engine, init_db
 from .engine.export import stop_kaleido
@@ -19,7 +19,10 @@ async def lifespan(_: FastAPI):
         init_db()
     except Exception as e:  # app still starts so /api/health can report the DB problem
         print(f"[ciara] database unavailable: {e.__class__.__name__}: {str(e)[:200]}")
+    stop, watcher = watch.start()
     yield
+    stop.set()
+    watcher.join(timeout=10)
     stop_kaleido()
 
 
@@ -34,6 +37,7 @@ app.include_router(runs.router)
 app.include_router(retention.router)
 app.include_router(dashboards.router)
 app.include_router(newdata.router)
+app.include_router(watch.router)
 
 
 @app.get("/api/health")

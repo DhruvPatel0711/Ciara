@@ -18,7 +18,7 @@ export default defineConfig({
       command: 'uv run uvicorn ciara.main:app --host 127.0.0.1 --port 8011',
       cwd: '../backend',
       url: 'http://127.0.0.1:8011/api/health',
-      env: { STORAGE_DIR: dir, METADATA_URL: `sqlite:///${dir}/ciara.db`, PLANNER_ENABLED: 'false' },
+      env: { STORAGE_DIR: dir, METADATA_URL: `sqlite:///${dir}/ciara.db`, PLANNER_ENABLED: 'false', WATCH_INTERVAL_S: '1' },
       timeout: 120_000,
     },
     {

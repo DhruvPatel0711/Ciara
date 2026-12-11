@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test, type Page } from '@playwright/test'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
@@ -174,4 +174,36 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
 
   await expect(board.getByText(/values? changed since the run before/).last()).toBeVisible({ timeout: 30_000 })
   await axe(board, 'dashboard after new data')
+})
+
+test('watched folder: dropping this month\'s export updates the open dashboard without a click', async ({ page, context }, info) => {
+  const lines = readFileSync(sample('india_sales.csv'), 'utf-8').trimEnd().split('\n')
+  const base = info.outputPath('d3_sales.csv')
+  const folder = info.outputPath('d3_exports')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(base, lines.slice(0, 2001).join('\n') + '\n')
+  await upload(page, base)
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByLabel('Ask about this file').fill('net sales by region')
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.getByRole('region', { name: 'Plan to approve' }).getByRole('button', { name: 'Run' }).click()
+  await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
+  await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
+
+  await page.getByLabel('Full path of a file or folder').fill(folder)
+  await page.getByRole('radio', { name: /Add each new file/ }).check()
+  await page.getByRole('button', { name: 'Start watching' }).click()
+  await expect(page.getByText(/files already there are not/)).toBeVisible()
+  await axe(page, 'watch')
+
+  const board = await context.newPage()
+  await board.goto('/')
+  await board.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
+
+  const tile = board.getByRole('article').last()  // this test's tile, not one an earlier test refreshed
+  await expect(tile.getByText(/values? changed since the run before/)).toHaveCount(0)
+  writeFileSync(`${folder}/december.csv`, [lines[0], ...lines.slice(1901, 2601)].join('\n') + '\n')  // 100 rows already there, 600 new
+  await expect(tile.getByText(/values? changed since the run before/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole('heading', { level: 2, name: /^d3_sales\.csv · 2,600 rows$/ })).toBeVisible({ timeout: 30_000 })
 })

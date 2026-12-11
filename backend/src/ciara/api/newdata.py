@@ -171,10 +171,18 @@ async def preview_new_data(dataset_id: str, file: UploadFile = File(...), mode: 
 def apply_new_data(dataset_id: str, req: NewDataRequest, background: BackgroundTasks, db: Session = Depends(get_session)):
     ds = dataset_or_404(db, dataset_id)
     upload, kind = stored_upload(req.upload_sha256)
+    out = commit_new_data(db, ds, upload, kind, req.mode, "approved_by_user")
+    if out["refresh_run_id"]:
+        background.add_task(refresh_in_background, ds.id, out["refresh_run_id"])
+    return out
+
+
+def commit_new_data(db: Session, ds: Dataset, upload: Path, kind: str, mode: str, outcome: str) -> dict:
+    """Make the new version live, replay the cleaning chain and mark or queue the tile refresh. The caller runs the refresh."""
     seq0 = max((t.seq for t in db.scalars(select(Transform).where(Transform.dataset_id == ds.id))), default=0) + 1
     snaps = settings.storage_dir / "snapshots" / ds.id
     with tempfile.TemporaryDirectory() as work:
-        p = prepare(db, ds, upload, kind, req.mode, Path(work), lambda i: snaps / f"{seq0 + i:04d}.parquet", keep=True)
+        p = prepare(db, ds, upload, kind, mode, Path(work), lambda i: snaps / f"{seq0 + i:04d}.parquet", keep=True)
     if p["blocked"]:
         raise err(422, "REPLAY_FAILED", p["pauses"][0]["message"] + " Undo or change that step first; nothing was changed.")
     old_sha = ds.sha256
@@ -189,8 +197,8 @@ def apply_new_data(dataset_id: str, req: NewDataRequest, background: BackgroundT
         new_steps.append(n)
     ds.sha256, ds.raw_uri, ds.source_type = p["version_sha256"], str(p["path"]), p["raw_card"]["reader"]["kind"]
     ds.raw_profile_json, ds.profile_json, ds.row_count = p["raw_card"], p["card"], p["card"]["row_count"]
-    db.add(LineageEvent(kind="new_data", tool=req.mode, input_hashes=[old_sha, req.upload_sha256], output_hash=p["version_sha256"],
-                        policy_outcome="approved_by_user"))
+    db.add(LineageEvent(kind="new_data", tool=mode, input_hashes=[old_sha, p["upload_sha256"]], output_hash=p["version_sha256"],
+                        policy_outcome=outcome))
     tiles = list(db.scalars(select(DashboardTile).where(DashboardTile.dataset_id == ds.id).order_by(DashboardTile.created_at)))
     refresh_run = None
     if tiles and p["pauses"]:
@@ -203,7 +211,6 @@ def apply_new_data(dataset_id: str, req: NewDataRequest, background: BackgroundT
     db.commit()
     if refresh_run:  # after the commit: emit writes in its own session, and SQLite allows one writer
         emit(refresh_run, "queued", f"New data for {ds.filename}: refreshing {len(tiles)} tile(s)")
-        background.add_task(refresh_in_background, ds.id, refresh_run)
     return {**public(p), "profile": p["card"], "transforms": [summary(t) for t in new_steps], "refresh_run_id": refresh_run}
 
 
