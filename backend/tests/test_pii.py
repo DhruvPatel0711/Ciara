@@ -79,5 +79,5 @@ def test_local_planner_cannot_query_personal_columns(ds, monkeypatch):
     c, body = ds
     monkeypatch.setattr(analyses, "plan_json", lambda s, u, sc, allow_cloud=True: (
         {k: None for k in sc["required"]} | {"action": "sql", "sql": "SELECT phone FROM t"}, {"provider": "ollama", "model": "x"}))
-    r = c.post("/api/analyses", json={"dataset_id": body["id"], "question": "list every phone number please"})
+    r = c.post("/api/analyses", json={"dataset_id": body["id"], "question": "phone numbers please"})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "COLUMN_NOT_FOUND", r.text

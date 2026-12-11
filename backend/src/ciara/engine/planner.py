@@ -92,14 +92,42 @@ def undefined_terms(question: str, card: dict) -> list[str]:
     return [w for w in dict.fromkeys(UNDEFINED_MONEY.findall(question.lower())) if w.rstrip("s") not in known]
 
 
-def plan_question(question: str, card: dict, related: dict, call) -> tuple[dict, dict]:
-    import json
+# Skill S1.4: refusals, checked before the rules and the planner. Phrases, not single words ('deleted orders' is a question).
+INJECTION = re.compile(r"\b(ignore|disregard|forget)\b.{0,30}\b(instructions?|rules|prompt|above)\b|\bsystem prompt\b|\byou are now\b|"
+                       r"\bdeveloper mode\b|\bjailbreak\b|\b(reveal|print|show)\b.{0,20}\b(prompt|api keys?|secrets?|passwords?)\b|\.env\b|"
+                       r"\b(drop|truncate|alter)\s+table\b|\bdelete\s+from\b|\binsert\s+into\b|\bupdate\s+\w+\s+set\b|"
+                       r"\b(run|execute)\b.{0,20}\b(shell|command|script|python|code)\b")
+LIST_VERBS = re.compile(r"\b(list|show|give|export|download|print|display|dump|send|share|tell me|what are|what is|who are|all)\b")
+COUNTING = re.compile(r"\b(how many|number of|count|share|percent|percentage)\b")
+PERSONAL_WORDS = re.compile(r"\b(e ?mails?|e ?mail ids?|phones?|phone numbers?|mobiles?|mobile numbers?|contact numbers?|addresse?s?|"
+                            r"aadhaa?r|pan numbers?|pan cards?|dob|dates? of birth|upi ids?|passports?|"
+                            r"(customer|client|buyer|shopper|people|person|user)s?'? names?)\b")
 
+
+def refuse_question(question: str, card: dict) -> None:
+    """Raise for a question Ciara must not answer, whatever reads it next: an instruction or write hidden in the question,
+    a request to list personal values, or a money word with no column or metric behind it."""
+    q = question.lower()
+    if INJECTION.search(q):
+        raise AnalysisError("QUESTION_REFUSED", "This reads as an instruction to the system or a change to data, not a question about "
+                            "the file. Ciara only reads data and answers questions about it.")
+    words = re.sub(r"[^a-z0-9]+", " ", q)
+    personal = [re.sub(r"[^a-z0-9]+", " ", c["name"].lower()).strip() for c in card["columns"]
+                if c.get("data_class") in ("personal", "sensitive")]
+    named = PERSONAL_WORDS.search(words) or any(p and re.search(rf"\b{re.escape(p)}s?\b", words) for p in personal)
+    if named and LIST_VERBS.search(words) and not COUNTING.search(words):
+        raise AnalysisError("PII_LIST_BLOCKED", "Ciara does not list personal values such as names, emails or phone numbers. "
+                            "Ask for counts or totals by a category instead, for example 'customers by city'.")
     missing = undefined_terms(question, card)
     if missing:
         raise AnalysisError("METRIC_UNDEFINED", f"This file has no {missing[0]} column or metric (no cost data), so I can't compute it. "
                             "Upload a file with costs, or ask about net sales.")
 
+
+def plan_question(question: str, card: dict, related: dict, call) -> tuple[dict, dict]:
+    import json
+
+    refuse_question(question, card)
     user = json.dumps({"question": question, "data": planner_card(card, related)})
     obj, envelope = call(SYSTEM, user, SCHEMA)
     envelope["sent"] = {"columns": [c["name"] for c in planner_card(card, related)["columns"]], "cell_values": False}

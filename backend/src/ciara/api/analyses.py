@@ -23,7 +23,7 @@ from ..engine.report import box_figure, build_figure, chart_spec, check_box_matc
 from ..engine.export import render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
 from ..engine.pii import is_personal, mask
-from ..engine.planner import plan_question
+from ..engine.planner import plan_question, refuse_question
 from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
@@ -463,6 +463,7 @@ def plan_card_for(card: dict, related: dict) -> dict:
 
 def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
     """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
+    refuse_question(question, ds.profile_json)  # skill S1.4: before the rules, so nothing reads a refused question
     related = related_for(db, ds)
     if is_change(question):  # period-over-period: rules only, the planner has no change action
         spec = build_change(question, ds.profile_json, as_of)
