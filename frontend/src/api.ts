@@ -35,6 +35,9 @@ export type CandidateMetric = { id: string; name: string; formula: string; confi
 export type WorkbookTable = { id: string; sheet: string; hidden: boolean; range: string; header_rows: number; data_rows: number }
 export type Profile = {
   row_count: number
+  stage?: 'preview' | 'failed'  // big CSV: head-only card while the full one builds
+  row_count_estimated?: boolean
+  error?: { code: string; message: string }
   columns: ColumnProfile[]
   preview: Record<string, string | null>[]
   warnings: Warning[]

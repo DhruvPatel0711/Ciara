@@ -24,6 +24,8 @@ def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
     ds = db.get(Dataset, dataset_id)
     if not ds:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Dataset not found"})
+    if (ds.profile_json or {}).get("stage") in ("preview", "failed"):  # big file: full card still running or it failed
+        raise HTTPException(409, {"code": "PROFILE_PENDING", "message": "The data card is still being built for this file. Try again when it is ready."})
     return ds
 
 

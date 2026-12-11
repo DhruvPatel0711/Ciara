@@ -2,12 +2,14 @@
 
 import codecs
 import csv
+import threading
+import uuid
 from pathlib import Path
 
 import duckdb
 
 from .pii import apply_to_card, scan_column
-from .semantics import candidate_metrics, candidate_questions, classify, fixes_for
+from .semantics import candidate_metrics, candidate_questions, classify, fixes_for, name_has
 from .workbook import discover
 
 PREVIEW_ROWS = 5
@@ -49,16 +51,11 @@ def sql_str(p: Path) -> str:
     return sql_lit(str(p))  # server-generated path, quoted as a literal
 
 
-def malformed_rows(path: Path, delim: str) -> list[dict]:
-    """DuckDB (2.0.1) skips bad rows with ignore_errors but does not report them, so count them here."""
-    bad = []
-    with path.open(encoding="utf-8", newline="") as f:
-        rows = csv.reader(f, delimiter=delim)
-        width = len(next(rows, []))
-        for line, row in enumerate(rows, start=2):
-            if row and len(row) != width:
-                bad.append({"line": line, "error": "wrong number of fields", "detail": f"{len(row)} of {width}"})
-    return bad
+def rejected_rows(con: duckdb.DuckDBPyConnection) -> tuple[int, list[dict]]:
+    """Rows DuckDB skipped while loading with store_rejects (one pass, no Python scan)."""
+    n = con.execute("SELECT count(DISTINCT line) FROM reject_errors").fetchone()[0]
+    ex = con.execute("SELECT line, min(error_type), min(csv_line) FROM reject_errors GROUP BY line ORDER BY line LIMIT 5").fetchall()
+    return n, [{"line": int(line), "error": err.lower(), "detail": text[:200]} for line, err, text in ex]
 
 
 def sniff_delimiter(path: Path) -> str:
@@ -74,13 +71,15 @@ def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_di
     if kind == "csv":
         read_path, enc = readable_csv(path, derived_dir)
         delim = sniff_delimiter(read_path)
-        opts = f"delim = {sql_lit(delim)}, header = true, sample_size = 20480, ignore_errors = true"
-        con.execute(f"CREATE VIEW {name} AS SELECT * FROM read_csv({sql_str(read_path)}, {opts})")
+        opts = f"delim = {sql_lit(delim)}, header = true, sample_size = 20480"
+        src = f"read_csv({sql_str(read_path)}, {opts}, {'store_rejects = true' if check_rows else 'ignore_errors = true'})"
+        # check_rows (profiling): parse the file once into a table and keep DuckDB's reject log; queries read a view.
+        con.execute(f"CREATE {'TABLE' if check_rows else 'VIEW'} {name} AS SELECT * FROM {src}")
         # Raw text view: lets us re-check values DuckDB auto-typed (e.g. dates it parsed with a guessed format).
         con.execute(f"CREATE VIEW {name}_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, all_varchar = true, ignore_errors = true)")
-        bad = malformed_rows(read_path, delim) if check_rows else []
+        n_bad, bad = rejected_rows(con) if check_rows else (0, [])
         return {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim,
-                "rejected_rows": len(bad), "rejected_examples": bad[:5]}
+                "rejected_rows": n_bad, "rejected_examples": bad}
     if kind == "parquet":
         con.read_parquet(str(path)).create_view(name)
     elif kind == "json":
@@ -116,11 +115,17 @@ def sample(con: duckdb.DuckDBPyConnection, view: str, q: str) -> list[str]:
         f"SELECT {q}::VARCHAR FROM {view} WHERE {q} IS NOT NULL USING SAMPLE reservoir({SAMPLE_ROWS} ROWS) REPEATABLE (42)").fetchall()]
 
 
-def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict:
+def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout_s: float | None = None) -> dict:
     derived_dir = derived_dir or path.parent.parent / "derived"
     if kind == "xlsx":
         return profile_workbook(path, derived_dir)
-    con = duckdb.connect()
+    derived_dir.mkdir(parents=True, exist_ok=True)
+    scratch = derived_dir / f"{path.stem}.{uuid.uuid4().hex[:8]}.profile.duckdb"  # on disk: big loads spill instead of filling RAM
+    con = duckdb.connect(str(scratch))
+    con.execute("SET memory_limit = '2GB'")  # Scale budget: interactive work stays under 2 GB RAM, the rest spills to disk
+    timer = threading.Timer(timeout_s, con.interrupt) if timeout_s else None  # cancel: the running query raises InterruptException
+    if timer:
+        timer.start()
     try:
         reader = open_table(con, path, kind, derived_dir)
         rows, dupes = con.execute("SELECT count(*), count(*) - count(DISTINCT t) FROM t").fetchone()  # exact copies of a whole row
@@ -144,7 +149,11 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
         names = [d[0] for d in cur.description]
         preview = [{n: None if v is None else str(v) for n, v in zip(names, row)} for row in cur.fetchall()]
     finally:
+        if timer:
+            timer.cancel()
         con.close()
+        for f in (scratch, scratch.with_name(scratch.name + ".wal")):
+            f.unlink(missing_ok=True)
 
     warnings = [w for c in columns for w in c["warnings"]]
     if reader.get("rejected_rows"):
@@ -164,6 +173,36 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
         "candidate_questions": candidate_questions(columns, metrics),
         "preview": preview,  # personal columns are masked by apply_to_card
     }))
+
+
+def preview_file(path: Path, derived_dir: Path) -> dict:
+    """First stage for a big CSV: types, 5 rows and an estimated row count from a few chunks of the file (no full scan)."""
+    read_path, enc = readable_csv(path, derived_dir)  # shortcut: a non-UTF-8 file is transcoded in full first; stream it if big cp1252 files show up
+    delim = sniff_delimiter(read_path)
+    size = read_path.stat().st_size
+    with read_path.open("rb") as f:
+        hdr = f.read(SNIFF_BYTES).find(b"\n") + 1  # bytes of the header line
+        nl = got = 0
+        for i in range(8):  # line length drifts through a file (ids get longer), so sample it at spread-out offsets
+            f.seek(hdr + (size - hdr) * i // 8)
+            chunk = f.read(SNIFF_BYTES // 4)
+            nl, got = nl + chunk.count(b"\n"), got + len(chunk)
+    est = round((size - hdr) * nl / got) if nl else 0  # shortcut: quoted newlines inside cells overcount; the full card has the exact count
+    with duckdb.connect() as con:
+        rel = con.sql(f"SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, sample_size = 20480, ignore_errors = true) LIMIT {SAMPLE_ROWS}")
+        names, types = rel.columns, [str(t) for t in rel.types]
+        rows = [[None if v is None else str(v) for v in r] for r in rel.fetchall()]
+    columns = []
+    for i, (n, t) in enumerate(zip(names, types)):
+        tag = scan_column([r[i] for r in rows], n)
+        dc = tag["data_class"] if tag else ("personal" if name_has(n, "sensitive") else "internal")
+        columns.append({"name": n, "physical_type": t, "data_class": dc, "pii": tag})
+    return apply_to_card({
+        "stage": "preview", "row_count": est, "row_count_estimated": True,
+        "reader": {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim},
+        "columns": columns, "warnings": [], "candidate_metrics": [], "candidate_questions": [],
+        "preview": [dict(zip(names, r)) for r in rows[:PREVIEW_ROWS]],
+    })
 
 
 def personal_data(name: str, samples: list[str], card: dict) -> dict:

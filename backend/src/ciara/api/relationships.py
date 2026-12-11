@@ -37,7 +37,7 @@ def list_relationships(db: Session = Depends(get_session)):
 @router.post("/infer")
 def infer_relationships(db: Session = Depends(get_session)):
     """Recompute candidates over every dataset's current snapshot. Approved relationships are kept as they are."""
-    datasets = [{"id": d.id, "filename": d.filename, "card": d.profile_json} for d in db.scalars(select(Dataset))]
+    datasets = [{"id": d.id, "filename": d.filename, "card": d.profile_json} for d in db.scalars(select(Dataset)) if "stage" not in (d.profile_json or {})]  # skip big files still profiling
     found = infer(datasets, settings.storage_dir / "derived")
     existing = list(db.scalars(select(Relationship)))
     approved = {(r.left_table_id, r.keys[0]["left"], r.right_table_id, r.keys[0]["right"]) for r in existing if r.approved}

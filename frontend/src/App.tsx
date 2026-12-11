@@ -48,8 +48,21 @@ export default function App() {
     }
   }
 
+  useEffect(() => {
+    if (profile?.stage !== 'preview' || !active) return
+    const id = active.id
+    const t = setInterval(async () => {
+      const p = await api.profile(id).catch(() => null)
+      if (p && p.stage !== 'preview') {
+        setProfile(p)
+        setDatasets((ds) => ds.map((d) => (d.id === id ? { ...d, row_count: p.row_count } : d)))
+      }
+    }, 2000)
+    return () => clearInterval(t)
+  }, [profile?.stage, active])
+
   const nullChart = useMemo(() => {
-    if (!profile) return null
+    if (!profile || profile.stage) return null
     const cols = [...profile.columns].sort((a, b) => b.null_pct - a.null_pct)
     return {
       data: [{ type: 'bar', x: cols.map((c) => c.name), y: cols.map((c) => c.null_pct), marker: { color: '#d4a24c' } }] as Plotly.Data[],
@@ -90,7 +103,22 @@ export default function App() {
         {view === 'relationships' && <Relationships />}
         {view === 'dataset' && error && <p className="error" role="alert">{error}</p>}
         {view === 'dataset' && !profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}
-        {view === 'dataset' && profile && active && (
+        {view === 'dataset' && profile?.stage && active && (
+          <>
+            <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
+            {profile.stage === 'preview'
+              ? <p className="muted" role="status"><ThinkingOrb state="searching" size={20} theme="light" aria-hidden /> First look from the start of the file. Building the full data card…</p>
+              : <p className="error" role="alert">The full data card could not be built: {profile.error?.message}</p>}
+            <table>
+              <caption>First rows</caption>
+              <thead><tr>{profile.columns.map((c) => <th key={c.name}>{c.name} <small className="muted">{c.physical_type}</small></th>)}</tr></thead>
+              <tbody>
+                {profile.preview.map((r, i) => <tr key={i}>{profile.columns.map((c) => <td key={c.name}>{r[c.name] ?? '—'}</td>)}</tr>)}
+              </tbody>
+            </table>
+          </>
+        )}
+        {view === 'dataset' && profile && !profile.stage && active && (
           <>
             <h2>{active.filename} · {profile.row_count.toLocaleString('en-IN')} rows</h2>
             {profile.workbook && (

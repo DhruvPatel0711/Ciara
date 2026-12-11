@@ -327,6 +327,8 @@ def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
     ds = db.get(Dataset, dataset_id)
     if not ds:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Dataset not found"})
+    if (ds.profile_json or {}).get("stage") in ("preview", "failed"):  # big file: full card still running or it failed
+        raise HTTPException(409, {"code": "PROFILE_PENDING", "message": "The data card is still being built for this file. Try again when it is ready."})
     return ds
 
 
@@ -491,7 +493,7 @@ def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict) ->
 
 def related_for(db: Session, ds: Dataset) -> dict:
     rels = [view_rel(r) for r in db.scalars(select(Relationship).where(Relationship.approved.is_(True)))]
-    cards = {d.id: d.profile_json for d in db.scalars(select(Dataset))}
+    cards = {d.id: d.profile_json for d in db.scalars(select(Dataset)) if "stage" not in (d.profile_json or {})}  # skip big files still profiling
     return related_columns(ds.id, ds.profile_json, rels, cards)
 
 

@@ -1,22 +1,43 @@
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..db import Dataset, get_session
+from ..db import Dataset, SessionLocal, get_session
 from ..engine.ingest import store_upload
-from ..engine.profile import profile_file
+from ..engine.profile import preview_file, profile_file
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
+PREVIEW_MB = 100  # CSVs above this get a head-only preview at once and the full card in the background
+FULL_CARD_TIMEOUT_S = 300  # Scale budget: cancel the background profile at 5 min
+
+
+def finish_profile(dataset_id: str, path, kind: str) -> None:
+    """Background stage 2: replace the preview card with the full one, or record why it failed."""
+    try:
+        card = profile_file(path, kind, timeout_s=FULL_CARD_TIMEOUT_S)
+    except Exception as e:  # stored on the dataset, so the UI can show it
+        card = None
+        err = {"code": "PROFILE_TIMEOUT" if "INTERRUPT" in type(e).__name__.upper() else "PARSE_FAILED", "message": str(e)[:300]}
+    with SessionLocal() as db:
+        ds = db.get(Dataset, dataset_id)
+        if card is None:
+            ds.profile_json = {**ds.profile_json, "stage": "failed", "error": err}
+        else:
+            ds.profile_json = ds.raw_profile_json = card
+            ds.row_count = card["row_count"]
+        db.commit()
+
 
 @router.post("")
-async def upload(file: UploadFile, db: Session = Depends(get_session)):
+async def upload(file: UploadFile, background: BackgroundTasks, db: Session = Depends(get_session)):
     stored = await store_upload(file, settings.storage_dir / "raw", settings.max_upload_mb * 2**20)
+    big = stored["kind"] == "csv" and stored["path"].stat().st_size > PREVIEW_MB * 2**20
     try:
-        profile = profile_file(stored["path"], stored["kind"])
+        profile = preview_file(stored["path"], stored["path"].parent.parent / "derived") if big else profile_file(stored["path"], stored["kind"])
     except Exception as e:  # parser failure is reported, never hidden
         raise HTTPException(422, {"code": "PARSE_FAILED", "message": str(e)[:300]})
     ds = Dataset(
@@ -25,6 +46,8 @@ async def upload(file: UploadFile, db: Session = Depends(get_session)):
     )
     db.add(ds)
     db.commit()
+    if big:
+        background.add_task(finish_profile, ds.id, stored["path"], stored["kind"])
     return {"id": ds.id, "filename": ds.filename, "row_count": ds.row_count, "profile": profile}
 
 

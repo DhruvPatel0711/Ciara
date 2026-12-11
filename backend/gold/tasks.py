@@ -756,7 +756,7 @@ def t40(env: Env):
     import os
     import time
     from ciara.engine.analysis import aggregate_metric, metric_contract
-    from ciara.engine.profile import open_table, profile_file
+    from ciara.engine.profile import open_table, preview_file, profile_file
     from ciara.tools.schemas import AggregateMetricArgs
     mb = float(os.environ.get("GOLD_BIG_MB", "20"))
     n = int(mb * 2**20 / 33)  # ~33 bytes per generated row
@@ -769,6 +769,10 @@ def t40(env: Env):
                         ['North','South','East','West'][(i % 4) + 1] AS region, (i % 997) + 1 AS gross_amount_inr, 0 AS discount_inr
                         FROM range({n}) r(i)) TO '{path.as_posix()}' (HEADER, DELIMITER ',')""")
     size_mb = path.stat().st_size / 2**20
+    t0 = time.perf_counter()
+    first = preview_file(path, d / "derived")
+    t_preview = time.perf_counter() - t0
+    assert abs(first["row_count"] - n) <= 0.02 * n and len(first["preview"]) == 5, (first["row_count"], n)
     t0 = time.perf_counter()
     card = profile_file(path, "csv", d / "derived")
     t_profile = time.perf_counter() - t0
@@ -783,10 +787,13 @@ def t40(env: Env):
     got = {x["region"]: x["net_sales"] for x in res["rows"]}
     assert card["row_count"] == n and got == gold, (card["row_count"], n, got, gold)
     peak = peak_rss_mb()
+    assert t_preview <= 5, f"first preview took {t_preview:.1f} s for {size_mb:.0f} MB"
     if mb <= 50:
         assert t_profile <= 5, f"profile took {t_profile:.1f} s for {size_mb:.0f} MB"
     path.unlink()
-    return f"{size_mb:,.0f} MB, {n:,} rows: profile {t_profile:.1f} s, query {t_query:.1f} s, peak RSS {peak or 0:,.0f} MB"
+    slow = " (WARNING: full card over the 60 s budget)" if t_profile > 60 else ""
+    return (f"{size_mb:,.0f} MB, {n:,} rows: preview {t_preview:.1f} s, full card {t_profile:.1f} s{slow}, "
+            f"query {t_query:.1f} s, peak RSS {peak or 0:,.0f} MB")
 
 
 def run_all(client) -> list[dict]:
