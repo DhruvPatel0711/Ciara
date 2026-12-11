@@ -6,6 +6,7 @@ from datetime import date
 import duckdb
 
 from ..tools.schemas import AggregateMetricArgs, AnalysisPlan, Period, PlanStep
+from .periods import FORECAST_RE, PeriodError, months_between, parse_period
 
 SYNONYMS = {"net_sales": ["net sales", "net revenue", "sales", "revenue"]}
 NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC")
@@ -22,7 +23,7 @@ class AnalysisError(Exception):
 class Intent:
     metric: str
     group_by: str
-    period_phrase: str
+    period: Period | None
 
 
 def last_completed_quarter(as_of: date) -> Period:
@@ -41,61 +42,103 @@ def norm(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
 
 
-def parse_intent(question: str, columns: set[str]) -> Intent:
+def find_metric(q: str, metrics: list[dict]) -> str | None:
+    """The card metric whose phrase appears in the question; the longest phrase wins ('average order value' over 'orders')."""
+    hits = [(len(p), m["id"]) for m in metrics for p in m.get("say") or SYNONYMS.get(m["id"], [])
+            if re.search(rf"\b{re.escape(p)}\b", q)]
+    return max(hits)[1] if hits else None
+
+
+def parse_intent(question: str, columns: set[str], metrics: list[dict] | None = None, as_of: date | None = None) -> Intent:
     """shortcut: keyword rules for the question shape '<metric> by <column> [last quarter]'; the LLM planner replaces this."""
     q = question.lower().strip()
-    metric = next((k for k, syn in SYNONYMS.items() if any(s in q for s in syn)), None)
+    metric = find_metric(q, metrics) if metrics is not None else next((k for k, syn in SYNONYMS.items() if any(s in q for s in syn)), None)
     if not metric:
-        raise AnalysisError("METRIC_UNDEFINED", "I can't find a defined metric in the question. Known: net sales.")
-    by = re.search(r"\bby\s+(.+?)(?:\s+(?:in|for|during|over|last|this|previous)\b|$)", q)
+        known = ", ".join(m["name"].lower() for m in metrics or []) or "net sales"
+        raise AnalysisError("METRIC_UNDEFINED", f"I can't find a defined metric in the question. Known: {known}.")
+    by = re.search(r"\bby\s+(.+?)(?:\s+(?:in|for|during|over|last|this|previous|calendar|q[1-4]|fy\s?\d*)\b|$)", q)
     if not by:
         raise AnalysisError("NEEDS_CLARIFICATION", "Which column should I group by (for example region)?")
     wanted = norm(by.group(1))
     group_by = next((c for c in columns if norm(c) == wanted), None)
     if not group_by:
         raise AnalysisError("COLUMN_NOT_FOUND", f"There is no column called '{by.group(1).strip()}' in this file.")
-    if "last quarter" in q or "previous quarter" in q:
-        period = "last_quarter"
-    elif not re.search(r"\b(quarter|month|year|week|day|today|yesterday|since|between|ytd|mtd|q[1-4]|fy\d*|\d{4}|"
-                       r"jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec|january|february|march|april|june|"
-                       r"july|august|september|october|november|december)\b", q):
-        period = "all"
-    else:
-        raise AnalysisError("NEEDS_CLARIFICATION", "Which period? Supported now: last quarter, or the whole file.")
+    q = q[: by.start()] + q[by.end(1):]  # the grouping column's own name ('by month') is not a period
+    try:
+        period = parse_period(q, as_of or date.today())
+    except PeriodError as e:
+        raise AnalysisError(e.code, e.message)
+    if period == "unsupported":
+        raise AnalysisError("NEEDS_CLARIFICATION", "Which period? Supported now: last/this month, last/this quarter, "
+                            "'calendar Q1 2026', 'Q1 FY2026-27', last calendar/financial year, or the whole file.")
     return Intent(metric, group_by, period)
 
 
 def metric_contract(metric_id: str, card: dict) -> dict:
     """Working definition built from the data card's candidate metric (research 15-Phase/03). Not certified."""
     cand = next((m for m in card.get("candidate_metrics", []) if m["id"] == metric_id), None)
-    if cand and metric_id != "net_sales" and not metric_id.startswith("sum_"):
-        raise AnalysisError("METRIC_UNDEFINED", f"'{cand['name']}' is a ratio or count across rows, not a per-row value; ask for it as a table (e.g. '{cand['name'].lower()} by channel').")
     if not cand:
-        raise AnalysisError("METRIC_UNDEFINED", "This file has no gross-sales column to build net sales from.")
+        raise AnalysisError("METRIC_UNDEFINED", "This file has no gross-sales column to build net sales from." if metric_id == "net_sales"
+                            else f"'{metric_id}' is not a metric of this file.")
     cols = {c["name"]: c for c in card["columns"]}
-    text_cols = [c for c in cand["columns"] if not any(t in cols[c]["physical_type"].upper() for t in NUMERIC)]
+    text_cols = [c for c in cand["columns"] if not any(t in cols[c]["physical_type"].upper() for t in NUMERIC)
+                 and cand.get("kind", "sum") != "count_distinct" and c not in id_columns(cand)]
     if text_cols:
         raise AnalysisError("COLUMN_NEEDS_PARSING", f"{', '.join(text_cols)} hold numbers as text (e.g. 'Rs. 1,00,000'); confirm how to read them first.")
     time_col = next((c["name"] for c in card["columns"] if c["role"] == "timestamp"), None)
-    gross, *less = cand["columns"]
+    ast = cand.get("formula_ast") or {"agg": "sum", "expr": {"op": "sub", "args": [{"col": c} for c in cand["columns"]]}}  # cards from before P6
+    kind = cand.get("kind", "sum")
     return {
-        "id": metric_id, "name": cand["name"], "status": "working", "unit": "INR", "time_column": time_col,
-        "formula_ast": {"agg": "sum", "expr": {"op": "sub", "args": [{"col": c} for c in cand["columns"]]}},
-        "definition": f"sum({' − '.join([gross, *less])})",
+        "id": metric_id, "name": cand["name"], "status": "working", "kind": kind, "additive": kind == "sum",
+        "unit": cand.get("unit", "INR"), "format": cand.get("format", "inr"), "time_column": time_col,
+        "formula_ast": ast, "definition": cand["formula"],
     }
 
 
+def id_columns(cand: dict) -> list[str]:
+    """Columns a metric only counts (distinct), so they need not be numeric."""
+    found = []
+
+    def walk(n):
+        if isinstance(n, dict):
+            if n.get("agg") == "count_distinct":
+                found.append(n["expr"]["col"])
+            for v in n.values():
+                walk(v)
+        elif isinstance(n, list):
+            for v in n:
+                walk(v)
+    walk(cand.get("formula_ast"))
+    return found
+
+
+def refuse_forecast(question: str, card: dict) -> None:
+    """Gold 32: v1 does not forecast (no baseline model). Say so with the history length, instead of a made-up number."""
+    if not FORECAST_RE.search(question.lower()):
+        return
+    t = next((c for c in card["columns"] if c["role"] == "timestamp" and c.get("min") and c.get("max")), None)
+    span = ""
+    if t:
+        try:
+            n = months_between(date.fromisoformat(str(t["min"])[:10]), date.fromisoformat(str(t["max"])[:10]))
+            span = f" This file covers {n} month{'s' if n != 1 else ''}{', too short for a seasonal baseline' if n < 24 else ''}."
+        except ValueError:
+            pass
+    raise AnalysisError("FORECAST_NOT_SUPPORTED", "Ciara does not forecast yet: a forecast needs a tested baseline model." + span +
+                        " Ask for the history instead, e.g. 'net sales by month' or 'net sales change last month'.")
+
+
 def build_plan(question: str, card: dict, as_of: date) -> tuple[AnalysisPlan, dict, list[str]]:
+    refuse_forecast(question, card)
     columns = {c["name"] for c in card["columns"]}
-    intent = parse_intent(question, columns)
+    intent = parse_intent(question, columns, card.get("candidate_metrics", []), as_of)
     metric = metric_contract(intent.metric, card)
     assumptions = [f"{metric['name']} = {metric['definition']} (working definition, not certified)."]
-    period = None
-    if intent.period_phrase == "last_quarter":
+    period = intent.period
+    if period:
         if not metric["time_column"]:
-            raise AnalysisError("COLUMN_NOT_FOUND", "There is no date column to find last quarter.")
-        period = last_completed_quarter(as_of)
-        assumptions.append(f"'Last quarter' = last completed calendar quarter before {as_of.isoformat()}: {period.label}.")
+            raise AnalysisError("COLUMN_NOT_FOUND", "There is no date column to filter a period.")
+        assumptions.append(f"Period: {period.label}, from {period.start} up to (not including) {period.end}.")
     args = AggregateMetricArgs(table_id=card.get("table_id", "t"), metric=intent.metric, group_by=[intent.group_by], period=period)
     plan = AnalysisPlan(
         question=question, needs_clarification=False, clarifying_question=None, risk="low",
@@ -116,8 +159,18 @@ def sql_expr(node: dict, columns: set[str]) -> str:
     if node.get("op") == "sub":
         parts = [sql_expr(a, columns) for a in node["args"]]
         return "(" + " - ".join(f"coalesce({p}, 0)" if i else p for i, p in enumerate(parts)) + ")"
+    if node.get("op") == "mul":
+        return "(" + " * ".join(sql_expr(a, columns) for a in node["args"]) + ")"
     if node.get("agg") == "sum":
-        return f"sum({sql_expr(node['expr'], columns)})"
+        inner = sql_expr(node["expr"], columns)
+        if node.get("where_not_null"):  # a weighted mean's denominator counts only rows that have a value
+            inner = f"CASE WHEN {sql_expr({'col': node['where_not_null']}, columns)} IS NOT NULL THEN {inner} END"
+        return f"sum({inner})"
+    if node.get("agg") == "count_distinct":
+        return f"count(DISTINCT {sql_expr(node['expr'], columns)})"
+    if node.get("agg") == "div":
+        num, den = (sql_expr(a, columns) for a in node["args"])
+        return f"({num})::DOUBLE / nullif({den}, 0)"
     raise AnalysisError("METRIC_UNDEFINED", f"Unsupported formula node {node}")
 
 
@@ -141,14 +194,18 @@ def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str],
         total, total_rows = con.execute(total_sql, params).fetchone()
     finally:
         con.close()
-    if not rows:
+    if not rows or total is None:
         raise AnalysisError("NO_ROWS_IN_PERIOD", "No rows fall in the selected period.")
-    result_rows = [{**dict(zip(args.group_by, r[: len(args.group_by)])), args.metric: float(r[-2]), "row_count": int(r[-1])} for r in rows]
-    group_sum = sum(r[args.metric] for r in result_rows)
-    # Independent recompute: grand total without GROUP BY must equal the sum of the groups.
-    reconciled = abs(group_sum - float(total)) <= max(1e-9 * abs(float(total)), 0.005)
-    if not reconciled:
-        raise AnalysisError("RECONCILIATION_FAILED", f"Group total {group_sum} ≠ independent total {total}.")
+    result_rows = [{**dict(zip(args.group_by, r[: len(args.group_by)])), args.metric: None if r[-2] is None else float(r[-2]), "row_count": int(r[-1])}
+                   for r in rows]
+    group_sum = sum(r[args.metric] or 0 for r in result_rows)
+    if metric["additive"]:
+        # Independent recompute: grand total without GROUP BY must equal the sum of the groups.
+        reconciled = abs(group_sum - float(total)) <= max(1e-9 * abs(float(total)), 0.005)
+        if not reconciled:
+            raise AnalysisError("RECONCILIATION_FAILED", f"Group total {group_sum} ≠ independent total {total}.")
+    else:
+        reconciled = None  # distinct counts and ratios do not add up: the overall value is computed over all rows at once
     return {
         "kind": "result_table",
         "join": join if isinstance(join, dict) and "unmatched" in join else None,
@@ -156,7 +213,8 @@ def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str],
         "rows": result_rows,
         "metadata": {
             "metric": metric["name"], "metric_id": args.metric, "definition": metric["definition"],
-            "unit": metric["unit"], "period": args.period.model_dump() if args.period else None,
+            "unit": metric["unit"], "format": metric["format"], "kind": metric["kind"], "additive": metric["additive"],
+            "sum_of_groups": group_sum, "period": args.period.model_dump() if args.period else None,
             "rows_in_scope": int(total_rows), "total": float(total), "reconciled": reconciled, "sql": sql,
             "params": params,
         },

@@ -194,3 +194,44 @@ def run(df: pd.DataFrame, outcome: str, group: str, kinds: dict[str, str]) -> di
     if kinds[group] == "category" and kinds[outcome] == "numeric":
         res["describe"] = describe(df, outcome, group)
     return res
+
+
+SRM_P = 0.001  # the usual sample-ratio-mismatch alarm level
+SRM_NAME = r"\b(variant|arm|bucket|experiment|treatment|ab|a b|test group)\b"
+
+
+def srm_check(counts: dict[str, int], expected: dict[str, float] | None) -> dict:
+    """Gold 4: an experiment whose groups are not split as designed is broken; no effect is reported (chi-square goodness of fit)."""
+    names = sorted(counts)
+    shares = expected or {n: 1 / len(names) for n in names}
+    if set(shares) != set(names):
+        raise StatsError("SRM_SPLIT_INVALID", f"Expected split names {sorted(shares)} do not match the groups {names}.")
+    total, w = sum(counts.values()), sum(shares.values())
+    obs = [counts[n] for n in names]
+    exp = [total * shares[n] / w for n in names]
+    p = float(stats.chisquare(obs, exp).pvalue)
+    if p < SRM_P:
+        detail = ", ".join(f"{n}: {counts[n]:,} (expected {e:,.0f})" for n, e in zip(names, exp))
+        raise StatsError("SAMPLE_RATIO_MISMATCH", f"The groups are not split as designed ({detail}; chi-square p = {p:.2g}). "
+                         "Fix the assignment or logging before reading any effect.")
+    return {"p": p, "observed": dict(zip(names, obs)), "expected": dict(zip(names, exp))}
+
+
+def segment_reversal(df: pd.DataFrame, outcome: str, group: str, segment: str) -> tuple[list[dict], dict | None]:
+    """Gold 26 (Simpson): the overall difference between 2 groups points one way and every segment's points the other."""
+    levels = sorted(df[group].unique())
+    if len(levels) != 2:
+        return [], None
+    a, b = levels
+    overall = df.loc[df[group] == a, outcome].mean() - df.loc[df[group] == b, outcome].mean()
+    rows = []
+    for s, part in df.groupby(segment, observed=True):
+        ga, gb = part.loc[part[group] == a, outcome], part.loc[part[group] == b, outcome]
+        if len(ga) >= MIN_CELL and len(gb) >= MIN_CELL:
+            rows.append({"segment": str(s), "a": a, "b": b, "mean_a": float(ga.mean()), "mean_b": float(gb.mean()),
+                         "difference": float(ga.mean() - gb.mean()), "n": int(len(ga) + len(gb))})
+    reversed_ = bool(rows) and overall != 0 and all(r["difference"] * overall < 0 for r in rows)
+    warning = {"code": "SIMPSON_REVERSAL", "message": f"Overall, {a} minus {b} is {overall:+.3g}, but inside every {segment} the "
+               f"difference has the opposite sign. The groups are mixed differently across {segment}; compare within {segment}, "
+               "and read neither as a cause."} if reversed_ else None
+    return rows, warning

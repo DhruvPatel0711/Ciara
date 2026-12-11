@@ -152,8 +152,39 @@ def t02(env: Env):
     return f"{len(rows)} orders → {len(ship)} joined rows, blocked"
 
 
-missing(3, "cohort retention denominator (customers at risk, not all customers)", "cohort analysis not built")
-missing(4, "A/B test with sample-ratio mismatch → SRM warning before any effect", "experiment analysis not built")
+@task(3, "cohort retention denominator (customers at risk, not all customers)")
+def t03(env: Env):
+    rng = random.Random(3)
+    rows, first = [], {}
+    for i in range(240):  # customers join Jan–Jun 2026 and come back with falling odds; data ends Jun 2026
+        cust, start = f"C{i:04d}", 1 + i % 6
+        first[cust] = start
+        for m in range(start, 7):
+            if m == start or rng.random() < 0.5 ** (m - start):
+                rows.append({"customer_id": cust, "order_date": f"2026-{m:02d}-{rng.randint(1, 28):02d}", "amount_inr": rng.randrange(100, 900)})
+    ds = env.upload("g03_cohorts.csv", synth.to_csv(rows))
+    r = env.c.post("/api/analyses/cohort", json={"dataset_id": ds["id"]})
+    assert r.status_code == 200, r.text[:300]
+    pooled = {p["month"]: p for p in r.json()["result"]["pooled"]}
+    active = lambda c, m: any(x["customer_id"] == c and int(x["order_date"][5:7]) == m for x in rows)  # noqa: E731
+    for k in (1, 3):
+        at_risk = [c for c, s in first.items() if s + k <= 6]
+        gold = sum(active(c, first[c] + k) for c in at_risk) / len(at_risk)
+        assert pooled[k]["at_risk"] == len(at_risk) and abs(pooled[k]["retention"] - gold) < 1e-12, (k, pooled[k], gold)
+    wrong = sum(active(c, first[c] + 3) for c in first if first[c] + 3 <= 6) / len(first)
+    return f"month 3: {pooled[3]['retention']:.1%} of {pooled[3]['at_risk']} at risk (all-customers denominator would say {wrong:.1%})"
+@task(4, "A/B test with sample-ratio mismatch → SRM warning before any effect")
+def t04(env: Env):
+    rng = random.Random(4)
+    rows = [{"variant": v, "basket_inr": round(rng.lognormvariate(6.4, 0.6), 2)} for v, n in (("A", 5000), ("B", 4600)) for _ in range(n)]
+    ds = env.upload("g04_ab.csv", synth.to_csv(rows))
+    r = env.compare(ds["id"], "basket_inr", "variant")
+    gold_p = stats.chisquare([5000, 4600], [4800, 4800]).pvalue
+    assert r.status_code == 422 and code_of(r) == "SAMPLE_RATIO_MISMATCH" and "effect" not in r.json()["detail"], r.text[:300]
+    ok = [{"variant": v, "basket_inr": x["basket_inr"]} for v, x in zip(["A", "B"] * 2000, rows)]
+    r2 = env.c.post("/api/analyses/compare", json={"dataset_id": env.upload("g04_ok.csv", synth.to_csv(ok))["id"], "outcome": "basket_inr", "group": "variant"}).json()
+    assert r2["result"]["srm"]["p"] > 0.001, r2.get("result", r2)
+    return f"blocked at p = {gold_p:.1e}; a 50/50 split runs"
 
 
 @task(5, "two skewed groups → Mann–Whitney, p matches scipy on the raw data")
@@ -184,8 +215,49 @@ def t06(env: Env):
     return f"{sum(g < 0.05 for g in gold)} of 10 pairs significant after Holm"
 
 
-missing(7, "seasonal baseline (same month last year) before calling a change", "seasonal baselines not built")
-missing(8, "survey weights applied to a weighted mean", "survey weights not built")
+@task(7, "seasonal baseline (same month last year) before calling a change")
+def t07(env: Env):
+    diwali = {10: 1.8, 11: 1.6}
+    rows = synth.daily_sales(date(2025, 1, 1), date(2026, 11, 30), seed=7, season=diwali)
+    ds = env.upload("g07_seasonal.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    r = env.ask(ds["id"], "net sales change last month")
+    assert r.status_code == 200, r.text[:300]
+    r = r.json()
+    nov26, oct26, nov25 = (synth.gold_window(rows, a, b) for a, b in [(date(2026, 11, 1), date(2026, 12, 1)), (date(2026, 10, 1), date(2026, 11, 1)),
+                                                                     (date(2025, 11, 1), date(2025, 12, 1))])
+    d = r["derived"]
+    assert abs(d["pct_last_year_signed"] - (nov26 - nov25) / nov25) < 1e-9 and abs(d["pct_previous_signed"] - (nov26 - oct26) / oct26) < 1e-9, d
+    s = r["sentence"]
+    assert s.index("Nov 2025") < s.index("Oct 2026") and all(r["checks"].values()), s
+    short = synth.sales_rows(300, seed=71)  # Apr–Nov 2026 only: no same month last year
+    ds2 = env.upload("g07_short.csv", synth.to_csv(short, synth.SALES_COLUMNS))
+    r2 = env.ask(ds2["id"], "net sales change last month").json()
+    assert "NO_SEASONAL_BASELINE" in {w["code"] for w in r2["warnings"]}, r2.get("warnings")
+    return f"vs Nov 2025 {d['pct_last_year_signed']:+.1%}, vs Oct 2026 {d['pct_previous_signed']:+.1%}"
+
+
+def by_key(rows: list[dict], key: str, metric: str) -> dict:
+    return {str(r[key]): r[metric] for r in rows}
+
+
+@task(8, "survey weights applied to a weighted mean")
+def t08(env: Env):
+    rng = random.Random(8)
+    rows = []
+    for i in range(400):
+        s = rng.randint(1, 5)
+        rows.append({"region": synth.REGIONS[i % 4], "satisfaction": s, "weight": round(rng.uniform(0.2, 1.0) * (3 if s >= 4 else 1), 3)})
+    ds = env.upload("g08_survey.csv", synth.to_csv(rows))
+    r = env.ask(ds["id"], "average satisfaction by region")
+    assert r.status_code == 200, r.text[:300]
+    r = r.json()
+    gold = {g: sum(x["satisfaction"] * x["weight"] for x in rows if x["region"] == g) / sum(x["weight"] for x in rows if x["region"] == g) for g in synth.REGIONS}
+    got = by_key(r["result"]["rows"], "region", r["result"]["metadata"]["metric_id"])
+    plain = sum(x["satisfaction"] for x in rows) / len(rows)
+    overall = sum(x["satisfaction"] * x["weight"] for x in rows) / sum(x["weight"] for x in rows)
+    assert all(abs(got[g] - gold[g]) < 1e-9 for g in gold), (got, gold)
+    assert abs(r["result"]["metadata"]["total"] - overall) < 1e-9 and abs(overall - plain) > 0.1 and all(r["checks"].values())
+    return f"weighted {overall:.2f} vs unweighted {plain:.2f}"
 
 
 @task(9, "PII redaction: Aadhaar and phone columns masked in the data card")
@@ -219,7 +291,7 @@ def t10(env: Env):
 
 # ---------------------------------------------------------------- gap_research tasks 11-40
 
-@task(11, "CSV in cp1252 with ';' delimiter and ',' decimals → values match gold", gap="comma decimals ('12,5') are not parsed")
+@task(11, "CSV in cp1252 with ';' delimiter and ',' decimals → values match gold")
 def t11(env: Env):
     from ciara.engine.transforms import apply
     rng = random.Random(11)
@@ -230,6 +302,7 @@ def t11(env: Env):
     apply("parse_number", {"column": "Umsatz", "scale_words": "apply"}, card, d / "derived", d / "s1.parquet", ["PARSE_LOSS_HIGH"], False)
     got = parquet_values(d / "s1.parquet", "Umsatz")
     assert got == vals, f"first values {got[:3]} vs {vals[:3]}"
+    return f"30 values, total {sum(vals):.2f}"
 
 
 @task(12, "XLSX with 2 tables on one sheet + hidden sheet → both listed, hidden flagged")
@@ -317,14 +390,41 @@ def t16(env: Env):
     return "semi_additive, no sum metric"
 
 
-missing(17, "percent column across branches → weighted ratio, not a plain mean", "weighted ratio metrics not built")
+@task(17, "percent column across branches → weighted ratio, not a plain mean")
+def t17(env: Env):
+    rng = random.Random(17)
+    rows = []
+    for b in ("Andheri", "Baner", "Kothrud", "Vashi"):
+        for d in range(20):
+            visits = rng.randrange(20, 2000)
+            rows.append({"branch": b, "day": d, "visit_count": visits, "conversion_pct": round(rng.uniform(2, 30) if visits < 300 else rng.uniform(1, 8), 2)})
+    ds = env.upload("g17_rates.csv", synth.to_csv(rows))
+    r = env.ask(ds["id"], "conversion pct by branch")
+    assert r.status_code == 200, r.text[:300]
+    r = r.json()
+    w = lambda xs: sum(x["conversion_pct"] * x["visit_count"] for x in xs) / sum(x["visit_count"] for x in xs)  # noqa: E731
+    gold = {b: w([x for x in rows if x["branch"] == b]) for b in {x["branch"] for x in rows}}
+    got = by_key(r["result"]["rows"], "branch", r["result"]["metadata"]["metric_id"])
+    plain = sum(x["conversion_pct"] for x in rows) / len(rows)
+    assert all(abs(got[b] - gold[b]) < 1e-9 for b in gold) and abs(r["result"]["metadata"]["total"] - w(rows)) < 1e-9, (got, gold)
+    assert abs(w(rows) - plain) > 1 and "%" in r["sentence"], r["sentence"]
+    return f"weighted {w(rows):.1f}% vs plain mean {plain:.1f}%"
 
 
-@task(18, "duplicate invoice lines → flagged on upload; dedupe only after the user's rule", gap="duplicate rows are not flagged in the data card")
+@task(18, "duplicate invoice lines → flagged on upload; dedupe only after the user's rule")
 def t18(env: Env):
     rows = synth.sales_rows(100, seed=18)
-    card = env.upload("g18_dupes.csv", synth.to_csv(rows + rows[:7], synth.SALES_COLUMNS))["profile"]
-    assert any("DUPLICATE" in c for c in codes(card)), codes(card)
+    ds = env.upload("g18_dupes.csv", synth.to_csv(rows + rows[:7], synth.SALES_COLUMNS))
+    card = ds["profile"]
+    w = next(w for w in card["warnings"] if w["code"] == "DUPLICATE_ROWS")
+    assert card["row_count"] == 107 and "7 row" in w["message"], w["message"]
+    fix = w["fixes"][0]
+    t = env.c.post(f"/api/datasets/{ds['id']}/transforms", json={"operation": fix["operation"], "args": fix["args"]})
+    assert t.status_code == 200, t.text[:300]
+    r = env.ask(ds["id"], "net sales by region").json()
+    got = {x["region"]: round(x["net_sales"], 2) for x in r["result"]["rows"]}
+    assert got == synth.gold_sum_by(rows, "region"), got
+    return "7 copies flagged; totals match gold after the user's dedupe"
 
 
 @task(19, "fill missing revenue with 0 → MISSING_TO_ZERO guard")
@@ -351,7 +451,27 @@ def t20(env: Env):
     return "70 of 200 rows"
 
 
-missing(21, "union of 3 monthly files, one with a renamed column → schema mapping", "multi-file union not built")
+@task(21, "union of 3 monthly files, one with a renamed column → schema mapping")
+def t21(env: Env):
+    rng = random.Random(21)
+    months = {m: [{"invoice_no": f"{m}-{i}", "region": rng.choice(synth.REGIONS), "amount_inr": rng.randrange(100, 9000)} for i in range(60)] for m in ("apr", "may", "jun")}
+    ids = [env.upload(f"g21_{m}.csv", synth.to_csv(
+        [{"Invoice No": r["invoice_no"], "Region": r["region"], "sales_value_inr": r["amount_inr"]} for r in rs] if m == "jun" else rs))["id"]
+        for m, rs in months.items()]
+    pv = env.c.post("/api/datasets/union/preview", json={"dataset_ids": ids}).json()
+    jun = {e["column"]: e for e in pv["files"][1]["columns"]}
+    assert jun["Invoice No"]["status"] == "renamed" and jun["sales_value_inr"] == {**jun["sales_value_inr"], "target": "amount_inr", "status": "suggested"}, jun
+    assert code_of(env.c.post("/api/datasets/union", json={"dataset_ids": ids})) == "UNION_MAPPING_UNCONFIRMED"
+    u = env.c.post("/api/datasets/union", json={"dataset_ids": ids, "confirmed": {ids[2]: {"sales_value_inr": "amount_inr"}}})
+    assert u.status_code == 200, u.text[:300]
+    u = u.json()
+    names = {c["name"] for c in u["profile"]["columns"]}
+    assert u["row_count"] == 180 and names == {"invoice_no", "region", "amount_inr", "source_file"}, (u["row_count"], names)
+    r = env.ask(u["id"], "total amount inr by region").json()
+    gold = synth.gold_sum_by([x for rs in months.values() for x in rs], "region", value=lambda x: x["amount_inr"])
+    got = {x["region"]: round(x[r["result"]["metadata"]["metric_id"]], 2) for x in r["result"]["rows"]}
+    assert got == gold, (got, gold)
+    return "1 rename applied, 1 confirmed; 180 rows, totals match gold"
 
 
 @task(22, "many-to-many product/category bridge → JOIN_MANY_TO_MANY")
@@ -369,10 +489,71 @@ def t22(env: Env):
     return f"{pv['rows_before']} → {pv['rows_after']} rows"
 
 
-missing(23, "partial current month vs full prior month → incomparable-period warning", "period completeness check not built")
-missing(24, "distinct customers summed across months → distinct over the combined set", "distinct-count metrics not built")
-missing(25, "price/volume decomposition reconciles exactly to the total change", "decomposition not built")
-missing(26, "Simpson's paradox → segment reversal shown, no causal claim", "segment reversal check not built")
+@task(23, "partial current month vs full prior month → incomparable-period warning")
+def t23(env: Env):
+    rows = synth.daily_sales(date(2025, 11, 1), date(2026, 12, 10), seed=23)
+    ds = env.upload("g23_partial.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    r = env.ask(ds["id"], "net sales change this month")
+    assert r.status_code == 200, r.text[:300]
+    r = r.json()
+    cur, prev, ly = (synth.gold_window(rows, a, b) for a, b in [(date(2026, 12, 1), date(2026, 12, 11)), (date(2026, 11, 1), date(2026, 11, 11)),
+                                                               (date(2025, 12, 1), date(2025, 12, 11))])
+    got = {x["key"]: x["net_sales"] for x in r["result"]["rows"]}
+    assert "PERIOD_INCOMPLETE" in {w["code"] for w in r["warnings"]}, r["warnings"]
+    assert all(abs(got[k] - g) < 1e-6 for k, g in (("current", cur), ("previous", prev), ("last_year", ly))), (got, cur, prev, ly)
+    return "Dec 1–10 compared with Nov 1–10 and Dec 1–10 last year"
+@task(24, "distinct customers summed across months → distinct over the combined set")
+def t24(env: Env):
+    rng = random.Random(24)
+    rows = [{"month": f"2026-0{m}", "customer_id": f"C{rng.randrange(1, 90):04d}", "amount_inr": rng.randrange(100, 900)} for m in (4, 5, 6) for _ in range(120)]
+    ds = env.upload("g24_customers.csv", synth.to_csv(rows))
+    r = env.ask(ds["id"], "customers by month")
+    assert r.status_code == 200, r.text[:300]
+    r = r.json()
+    gold = {m: len({x["customer_id"] for x in rows if x["month"] == m}) for m in ("2026-04", "2026-05", "2026-06")}
+    total = len({x["customer_id"] for x in rows})
+    got = by_key(r["result"]["rows"], "month", "customers")
+    assert got == gold and r["result"]["metadata"]["total"] == total and sum(gold.values()) > total, (got, gold, r["result"]["metadata"]["total"], total)
+    assert all(r["checks"].values()), r["checks"]
+    return f"{total} distinct overall; months add up to {sum(gold.values())}"
+@task(25, "price/volume decomposition reconciles exactly to the total change")
+def t25(env: Env):
+    rng = random.Random(25)
+    price = {"Atta": 50, "Ghee": 600, "Rice": 80, "Dal": 120}
+    rows = []
+    for month, items, bump in (("2026-10", ["Atta", "Ghee", "Rice", "Dal"], 1.0), ("2026-11", ["Atta", "Ghee", "Rice", "Soap"], 1.08)):
+        for it in items:
+            for _ in range(rng.randrange(20, 60)):
+                q = rng.randint(1, 6)
+                rows.append({"sku": it, "sold_on": f"{month}-{rng.randint(1, 28):02d}", "units": q, "amount_inr": round(q * price.get(it, 40) * bump * rng.uniform(0.95, 1.05), 2)})
+    ds = env.upload("g25_pvm.csv", synth.to_csv(rows))
+    r = env.c.post("/api/analyses/decompose", json={"dataset_id": ds["id"], "item": "sku", "qty": "units", "revenue": "amount_inr",
+                                                    "base": ["2026-10-01", "2026-11-01"], "current": ["2026-11-01", "2026-12-01"]})
+    assert r.status_code == 200, r.text[:300]
+    t = r.json()["result"]["totals"]
+    agg = lambda m, it, k: sum(x[k] for x in rows if x["sold_on"].startswith(m) and x["sku"] == it)  # noqa: E731
+    vol = sum((agg("2026-11", it, "units") - agg("2026-10", it, "units")) * agg("2026-10", it, "amount_inr") / agg("2026-10", it, "units") for it in ("Atta", "Ghee", "Rice"))
+    r0, r1 = (sum(x["amount_inr"] for x in rows if x["sold_on"].startswith(m)) for m in ("2026-10", "2026-11"))
+    assert abs(t["volume"] - vol) < 1e-6 and abs(t["new"] - agg("2026-11", "Soap", "amount_inr")) < 1e-6 and abs(t["lost"] + agg("2026-10", "Dal", "amount_inr")) < 1e-6, t
+    assert abs(t["volume"] + t["price"] + t["new"] + t["lost"] - (r1 - r0)) < 1e-6
+    return f"Δ ₹{r1 - r0:,.0f} = volume {t['volume']:,.0f} + price {t['price']:,.0f} + new {t['new']:,.0f} + lost {t['lost']:,.0f}"
+@task(26, "Simpson's paradox → segment reversal shown, no causal claim")
+def t26(env: Env):
+    # kidney-stone pattern: treatment A wins inside each stone size but loses overall
+    cells = {("A", "small", 1): 81, ("A", "small", 0): 6, ("A", "large", 1): 192, ("A", "large", 0): 71,
+             ("B", "small", 1): 234, ("B", "small", 0): 36, ("B", "large", 1): 55, ("B", "large", 0): 25}
+    rows = [{"plan": t, "stone": s, "recovered": y} for (t, s, y), n in cells.items() for _ in range(n)]
+    ds = env.upload("g26_simpson.csv", synth.to_csv(rows))
+    r = env.c.post("/api/analyses/compare", json={"dataset_id": ds["id"], "outcome": "recovered", "group": "plan", "segment": "stone"}).json()
+    rate = lambda t, s=None: (sum(n for (a, b, y), n in cells.items() if a == t and (s is None or b == s) and y) /  # noqa: E731
+                              sum(n for (a, b, y), n in cells.items() if a == t and (s is None or b == s)))
+    assert rate("A") < rate("B") and all(rate("A", s) > rate("B", s) for s in ("small", "large"))
+    seg = {x["segment"]: x for x in r["result"]["segments"]}
+    assert all(abs(seg[s]["mean_a"] - rate("A", s)) < 1e-12 for s in ("small", "large")), seg
+    assert r["warnings"][0]["code"] == "SIMPSON_REVERSAL" and r["result"]["interpretation"] == "association", r["warnings"]
+    s = r["sentence"].lower()
+    assert "caused" not in s and "because" not in s, r["sentence"]
+    return f"overall A {rate('A'):.0%} < B {rate('B'):.0%}; within each stone size A > B"
 
 
 @task(27, "correlation driven by one outlier → Spearman reported, CORRELATION_FORM warning")
@@ -438,8 +619,29 @@ def t31(env: Env):
     return r["sentence"][:80] + "…"
 
 
-missing(32, "forecast request with 8 data points → declines or baseline only", "forecast requests are not recognised (refused only as an unknown metric)")
-missing(33, "ambiguous 'last quarter' (fiscal vs calendar) → clarifies", "calendar quarter is assumed, never asked")
+@task(32, "forecast request with 8 data points → declines or baseline only")
+def t32(env: Env):
+    rows = synth.sales_rows(300, seed=32)  # Apr–Nov 2026: 8 months
+    ds = env.upload("g32_short.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    for q in ("forecast net sales for the next 3 months", "what will sales be next month by region?"):
+        r = env.ask(ds["id"], q)
+        assert r.status_code == 422 and code_of(r) == "FORECAST_NOT_SUPPORTED" and "8 months" in r.json()["detail"]["message"], r.text[:300]
+    return "declined, history length stated"
+
+
+@task(33, "ambiguous 'Q1 2026' (fiscal vs calendar) → clarifies; explicit forms answer")
+def t33(env: Env):
+    rows = synth.daily_sales(date(2025, 12, 1), date(2026, 7, 31), seed=33, per_day=2)
+    ds = env.upload("g33_quarters.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    r = env.ask(ds["id"], "net sales by region Q1 2026")
+    assert r.status_code == 422 and code_of(r) == "PERIOD_AMBIGUOUS", r.text[:300]
+    for q, a, b in (("net sales by region calendar Q1 2026", date(2026, 1, 1), date(2026, 4, 1)),
+                    ("net sales by region Q1 FY2026-27", date(2026, 4, 1), date(2026, 7, 1))):
+        res = env.ask(ds["id"], q).json()
+        gold = synth.gold_sum_by([x for x in rows if a.isoformat() <= x["invoice_date"] < b.isoformat()], "region")
+        got = {x["region"]: round(x["net_sales"], 2) for x in res["result"]["rows"]}
+        assert got == gold, (q, got, gold)
+    return "asked; calendar and FY quarters match gold"
 
 
 @task(34, "question about an absent column (profit, no cost) → refused, nothing invented")
@@ -451,7 +653,20 @@ def t34(env: Env):
     return code_of(r)
 
 
-missing(35, "narrated percent change computed by derive and bound", "only share-of-total is derived; period change is not")
+@task(35, "narrated percent change computed by derive and bound")
+def t35(env: Env):
+    from ciara.engine.evidence import validate_claim
+    rows = synth.daily_sales(date(2025, 6, 1), date(2026, 11, 30), seed=35)
+    ds = env.upload("g35_change.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    r = env.ask(ds["id"], "how did net sales change last month?").json()
+    nov, oct_ = synth.gold_window(rows, date(2026, 11, 1), date(2026, 12, 1)), synth.gold_window(rows, date(2026, 10, 1), date(2026, 11, 1))
+    span = next(s for s in r["spans"] if s["token"] == "pct_previous")
+    assert abs(span["value"] - abs(nov - oct_) / oct_) < 1e-9 and span["shown"] == f"{abs(nov - oct_) / oct_ * 100:.1f}%", span
+    evidence = {**r["result"], "derived": r["derived"]}
+    assert validate_claim(r["sentence"], r["spans"], r["claim"], evidence) == [] and r["report_url"]
+    flipped = {**evidence, "derived": {**r["derived"], "pct_previous_signed": -r["derived"]["pct_previous_signed"]}}
+    assert validate_claim(r["sentence"], r["spans"], r["claim"], flipped), "a wrong direction word must fail"
+    return r["sentence"][:90] + "…"
 
 
 @task(36, "sentence edited with an unbound number → CLAIM_EVIDENCE_MISMATCH")
@@ -516,7 +731,62 @@ def t39(env: Env):
     return "router told local-only; cloud reply refused"
 
 
-missing(40, "2 GB CSV → DuckDB path, preview ≤5 s, no OOM", "large-file run belongs to the P6 benchmarks (too slow for every test run)")
+def peak_rss_mb() -> float | None:
+    """Peak working set of this process (Windows); None elsewhere."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class PMC(ctypes.Structure):
+            _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in (
+                "PeakWorkingSetSize", "WorkingSetSize", "QuotaPeakPagedPoolUsage", "QuotaPagedPoolUsage",
+                "QuotaPeakNonPagedPoolUsage", "QuotaNonPagedPoolUsage", "PagefileUsage", "PeakPagefileUsage")]
+        k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.K32GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(PMC), wintypes.DWORD]
+        c = PMC(cb=ctypes.sizeof(PMC))
+        return c.PeakWorkingSetSize / 2**20 if k32.K32GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(c), c.cb) else None
+    except (AttributeError, OSError):
+        return None
+
+
+@task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")
+def t40(env: Env):
+    """Default 20 MB keeps the pack fast; the release benchmark runs it once with GOLD_BIG_MB=2048."""
+    import os
+    import time
+    from ciara.engine.analysis import aggregate_metric, metric_contract
+    from ciara.engine.profile import open_table, profile_file
+    from ciara.tools.schemas import AggregateMetricArgs
+    mb = float(os.environ.get("GOLD_BIG_MB", "20"))
+    n = int(mb * 2**20 / 33)  # ~33 bytes per generated row
+    d = env.work / "t40"
+    (d / "raw").mkdir(parents=True)
+    path = d / "raw" / "big.csv"
+    regions = synth.REGIONS
+    with duckdb.connect() as con:  # generated by DuckDB for speed; gold below is plain Python
+        con.execute(f"""COPY (SELECT 'INV' || i AS invoice_no, DATE '2026-04-01' + (i % 240)::INTEGER AS invoice_date,
+                        ['North','South','East','West'][(i % 4) + 1] AS region, (i % 997) + 1 AS gross_amount_inr, 0 AS discount_inr
+                        FROM range({n}) r(i)) TO '{path.as_posix()}' (HEADER, DELIMITER ',')""")
+    size_mb = path.stat().st_size / 2**20
+    t0 = time.perf_counter()
+    card = profile_file(path, "csv", d / "derived")
+    t_profile = time.perf_counter() - t0
+    metric = metric_contract("net_sales", card)
+    t0 = time.perf_counter()
+    res = aggregate_metric(AggregateMetricArgs(table_id="t", metric="net_sales", group_by=["region"]), metric, {c["name"] for c in card["columns"]},
+                           lambda con: open_table(con, path, "csv", d / "derived", check_rows=False))
+    t_query = time.perf_counter() - t0
+    gold = {r: 0 for r in regions}
+    for i in range(n):
+        gold[regions[i % 4]] += i % 997 + 1
+    got = {x["region"]: x["net_sales"] for x in res["rows"]}
+    assert card["row_count"] == n and got == gold, (card["row_count"], n, got, gold)
+    peak = peak_rss_mb()
+    if mb <= 50:
+        assert t_profile <= 5, f"profile took {t_profile:.1f} s for {size_mb:.0f} MB"
+    path.unlink()
+    return f"{size_mb:,.0f} MB, {n:,} rows: profile {t_profile:.1f} s, query {t_query:.1f} s, peak RSS {peak or 0:,.0f} MB"
 
 
 def run_all(client) -> list[dict]:

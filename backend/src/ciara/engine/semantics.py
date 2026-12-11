@@ -3,7 +3,7 @@ Rules + profile statistics decide; nothing here calls a model. Uncertain results
 
 import re
 
-from .parse import detect_date_format, looks_like_excel_serial, parse_number
+from .parse import comma_decimal, detect_date_format, looks_like_excel_serial, parse_number
 
 TOKENS = {
     "identifier": r"\b(id|no|num|number|code|invoice|order|sku|txn|ref)\b",
@@ -17,6 +17,9 @@ TOKENS = {
     "sensitive": r"\b(email|e mail|phone|mobile|contact|address|pan|aadhaar|aadhar|dob|birth|upi|passport|voter|bank account)\b"
                  r"|\b(customer|client|buyer|first|last|full|person|owner|contact)\s+name\b|^\s*name\s*$",
 }
+# survey/design weights: the whole header only, so "net weight kg" on a product stays a measure
+WEIGHT_RE = re.compile(r"^((survey|design|sample|base|row)[ _]?)?(weight|wt|wgt)$", re.IGNORECASE)
+CUSTOMER_RE = re.compile(r"customer|client|buyer|member|shopper|user", re.IGNORECASE)
 BOOL_VALUES = {"true", "false", "yes", "no", "y", "n", "0", "1", "t", "f"}
 
 
@@ -52,6 +55,8 @@ def classify(col: dict) -> dict:
                 parse = {"kind": "date", "format": dates["format"]}
     elif "BOOL" in ptype or (distinct <= 2 and samples and {s.strip().lower() for s in samples} <= BOOL_VALUES):
         sem = "boolean"; evidence.append("two yes/no style values")
+    elif numeric and WEIGHT_RE.match(name.strip()) and col["nonneg"]:
+        sem = "weight"; evidence.append("named as a survey/row weight: used to weight averages, never summed or averaged itself")
     elif numeric:
         if name_has(name, "date") and looks_like_excel_serial([col["min"], col["max"]]):
             sem = "date"; parse = {"kind": "excel_serial"}
@@ -72,7 +77,8 @@ def classify(col: dict) -> dict:
             sem = "quantity"; evidence.append("numeric")
     else:  # text: try dates, then numbers hidden in text, then id / category / free text
         dates = detect_date_format(samples)
-        parsed = [parse_number(s) for s in samples]
+        dec_comma = comma_decimal(samples)
+        parsed = [parse_number(s, dec_comma) for s in samples]
         num_rate = sum(p is not None for p in parsed) / len(samples) if samples else 0.0
         if dates["ambiguous"]:
             sem = "date"; parse = {"kind": "date", "format": None, "candidates": dates["candidates"]}
@@ -138,6 +144,8 @@ def role_candidates(sem: str, name: str, non_null_rate: float, uniq: float, dist
             c.append({"role": "dimension", "score": 0.6, "evidence": "few distinct numeric values"})
     elif sem == "percentage":
         c.append({"role": "measure", "score": 0.8, "evidence": "rate: average with weights, never sum"})
+    elif sem == "weight":
+        c.append({"role": "weight", "score": 0.85, "evidence": "weights averages of other columns"})
     elif sem in ("category", "boolean"):
         score = 0.9 if distinct <= max(50, 0.05 * nn) else 0.7
         c.append({"role": "dimension", "score": score, "evidence": f"{distinct} groups"})
@@ -155,11 +163,24 @@ def additivity(sem: str, name: str) -> str:
         return "semi_additive" if name_has(name, "semi_additive") else "additive"
     if sem == "percentage":
         return "non_additive"
-    return "never" if sem in ("identifier", "date", "datetime", "free_text") else "non_additive"
+    return "never" if sem in ("identifier", "date", "datetime", "free_text", "weight") else "non_additive"
+
+
+def col(name: str) -> dict:
+    return {"col": name}
+
+
+def total(name: str, where_not_null: str | None = None) -> dict:
+    return {"agg": "sum", "expr": col(name), **({"where_not_null": where_not_null} if where_not_null else {})}
+
+
+def pct_style(c: dict) -> str:
+    return "pct" if c.get("max") is not None and float(c["max"]) <= 1 else "pct100"  # 0.125 vs 12.5
 
 
 def candidate_metrics(cols: list[dict]) -> list[dict]:
-    """Propose working metrics from roles (research 15-Phase/03). The user accepts or edits them."""
+    """Propose working metrics from roles (research 15-Phase/03). The user accepts or edits them.
+    Each carries its formula as an AST the engine compiles to SQL; only kind 'sum' adds up across groups."""
     # balances and prices are never summed into a metric (gold 16)
     money = [c["name"] for c in cols if c["semantic_type"] == "currency" and c["role"] == "measure" and c.get("additive", "additive") == "additive"]
     ids = [c["name"] for c in cols if c["semantic_type"] == "identifier"]
@@ -167,21 +188,53 @@ def candidate_metrics(cols: list[dict]) -> list[dict]:
     gross = next((m for m in money if "gross" in m.lower()), None)
     if gross:
         less = [m for m in money if re.search(r"discount|return|refund", m.lower())]
-        out.append({"id": "net_sales", "name": "Net sales", "formula": f"sum({' − '.join([gross, *less])})",
+        out.append({"id": "net_sales", "name": "Net sales", "kind": "sum", "format": "inr", "unit": "INR",
+                    "formula": f"sum({' − '.join([gross, *less])})", "say": ["net sales", "net revenue", "sales", "revenue"],
+                    "formula_ast": {"agg": "sum", "expr": {"op": "sub", "args": [col(c) for c in [gross, *less]]}},
                     "columns": [gross, *less], "confidence": 0.85 if less else 0.6,
                     "rationale": f"'{gross}' minus {', '.join(less) or 'nothing (no discount/return column found)'}"})
     elif money:
-        out.append({"id": f"sum_{money[0]}", "name": f"Total {money[0]}", "formula": f"sum({money[0]})",
-                    "columns": [money[0]], "confidence": 0.6, "rationale": f"'{money[0]}' is the main money column"})
+        out.append({"id": f"sum_{money[0]}", "name": f"Total {money[0]}", "kind": "sum", "format": "inr", "unit": "INR",
+                    "formula": f"sum({money[0]})", "say": [f"total {money[0]}".replace("_", " "), money[0].replace("_", " ")],
+                    "formula_ast": total(money[0]), "columns": [money[0]], "confidence": 0.6, "rationale": f"'{money[0]}' is the main money column"})
     money_metric = out[0] if out else None
-    order_id = next((i for i in ids if re.search(r"invoice|order", i.lower())), ids[0] if ids else None)
+    order_id = next((i for i in ids if re.search(r"invoice|order", i.lower())), next((i for i in ids if not CUSTOMER_RE.search(i)), None))
     if order_id:
-        out.append({"id": "order_count", "name": "Orders", "formula": f"count(distinct {order_id})",
+        out.append({"id": "order_count", "name": "Orders", "kind": "count_distinct", "format": "num", "unit": None,
+                    "formula": f"count(distinct {order_id})", "say": ["orders", "invoices", "order count", "number of orders"],
+                    "formula_ast": {"agg": "count_distinct", "expr": col(order_id)},
                     "columns": [order_id], "confidence": 0.75, "rationale": f"'{order_id}' identifies orders"})
         if money_metric:
-            out.append({"id": "aov", "name": "Average order value", "formula": f"{money_metric['name']} / Orders",
+            out.append({"id": "aov", "name": "Average order value", "kind": "ratio", "format": "inr", "unit": "INR",
+                        "formula": f"{money_metric['name']} / Orders", "say": ["average order value", "aov"],
+                        "formula_ast": {"agg": "div", "args": [money_metric["formula_ast"], {"agg": "count_distinct", "expr": col(order_id)}]},
                         "columns": [*money_metric["columns"], order_id], "confidence": 0.6,
                         "rationale": "only after you accept both parts"})
+    customer = next((i for i in ids if CUSTOMER_RE.search(i) and i != order_id), None)
+    if customer:  # distinct counts never add up across groups (gold 24)
+        out.append({"id": "customers", "name": "Customers", "kind": "count_distinct", "format": "num", "unit": None,
+                    "formula": f"count(distinct {customer})", "say": ["customers", "distinct customers", "unique customers", "buyers"],
+                    "formula_ast": {"agg": "count_distinct", "expr": col(customer)},
+                    "columns": [customer], "confidence": 0.75, "rationale": f"'{customer}' identifies customers"})
+    weight = next((c["name"] for c in cols if c["semantic_type"] == "weight"), None)
+    counts = [c["name"] for c in sorted(cols, key=lambda c: c["semantic_type"] != "count")  # a count-named base first, then any quantity
+              if c["semantic_type"] in ("count", "quantity") and c["role"] == "measure" and c.get("additive") == "additive"]
+    for c in cols:
+        if c["name"] == weight or c["role"] != "measure" or c["semantic_type"] not in ("percentage", "quantity", "count", "currency"):
+            continue
+        w = weight or (counts[0] if c["semantic_type"] == "percentage" and counts and counts[0] != c["name"] else None)
+        if not w:
+            continue
+        label = c["name"].replace("_", " ")
+        style = pct_style(c) if c["semantic_type"] == "percentage" else ("inr" if c["semantic_type"] == "currency" else "num")
+        # survey weights weight every average (gold 8); a rate across branches is weighted by its base count (gold 17)
+        out.append({"id": f"wavg_{c['name']}", "name": f"{label.capitalize()} (weighted by {w})", "kind": "ratio", "format": style,
+                    "unit": "INR" if style == "inr" else None, "formula": f"sum({c['name']} × {w}) / sum({w})",
+                    "say": [f"weighted average {label}", f"average {label}", f"mean {label}", f"weighted {label}", label],
+                    "formula_ast": {"agg": "div", "args": [{"agg": "sum", "expr": {"op": "mul", "args": [col(c["name"]), col(w)]}},
+                                                           total(w, where_not_null=c["name"])]},
+                    "columns": [c["name"], w], "confidence": 0.7,
+                    "rationale": f"'{w}' is a weight column" if w == weight else f"a rate is weighted by its base ('{w}'), never a plain mean"})
     return out
 
 
@@ -208,6 +261,9 @@ def fixes_for(warning: dict, card: dict) -> list[dict]:
         if code == "NUMBER_UNIT_UNCONFIRMED":
             out.append({"label": "Convert, leave lakh/crore values empty", "operation": "parse_number", "args": {"column": col, "scale_words": "reject"}})
         return out
+    if code == "DUPLICATE_ROWS":
+        return [{"label": "Remove exact copies (keep the first)", "operation": "deduplicate",
+                 "args": {"keys": [c["name"] for c in card["columns"]], "keep": "first"}}]
     if code == "EXCEL_EPOCH_AMBIGUOUS":
         return [{"label": f"Excel {e} date system", "operation": "excel_serial_date", "args": {"column": col, "epoch": e}} for e in ("1900", "1904")]
     if code == "TABLE_REGION_AMBIGUOUS":

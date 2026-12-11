@@ -25,6 +25,8 @@ def fmt(value, style: str) -> str:
         return ("-₹" if value < 0 else "₹") + indian_group(abs(round(value)))
     if style == "pct":
         return f"{value * 100:.1f}%"
+    if style == "pct100":  # a rate already in 0–100 units
+        return f"{value:.1f}%"
     if style == "pct0":
         return f"{value * 100:.0f}%"
     if style == "num":
@@ -43,30 +45,42 @@ def derive(result: dict) -> dict:
     metric_id = result["metadata"]["metric_id"]
     group = result["columns"][0]
     rows = result["rows"]
-    top = max(rows, key=lambda r: r[metric_id])
+    top = max((r for r in rows if r[metric_id] is not None), key=lambda r: r[metric_id])
     total = result["metadata"]["total"]
+    additive = result["metadata"].get("additive", True)
     return {
         "total": total,
         "top_group": top[group],
         "top_value": top[metric_id],
-        "top_share": top[metric_id] / total if total else None,
+        "top_share": top[metric_id] / total if total and additive else None,
         "group_count": len(rows),
+        "sum_of_groups": result["metadata"].get("sum_of_groups"),
     }
 
 
 def build_claim(result: dict, derived: dict) -> dict:
     meta = result["metadata"]
     period = meta["period"]["label"] if meta["period"] else "the whole file"
+    style = meta.get("format", "inr")
     bindings = [
         {"token": "metric", "pointer": "/metadata/metric", "format": "text"},
         {"token": "period", "pointer": "/metadata/period/label" if meta["period"] else None, "format": "text", "literal": period},
-        {"token": "total", "pointer": "/derived/total", "format": "inr"},
+        {"token": "total", "pointer": "/derived/total", "format": style},
         {"token": "top_group", "pointer": "/derived/top_group", "format": "text"},
-        {"token": "top_value", "pointer": "/derived/top_value", "format": "inr"},
+        {"token": "top_value", "pointer": "/derived/top_value", "format": style},
         {"token": "top_share", "pointer": "/derived/top_share", "format": "pct"},
     ]
+    if meta.get("additive", True):
+        template = "{{metric}} in {{period}} was {{total}}. {{top_group}} led with {{top_value}}, {{top_share}} of the total."
+    elif meta.get("kind") == "count_distinct":  # gold 24: the overall count is over the combined set, never the sum of groups
+        template = ("{{metric}} in {{period}}: {{total}} distinct overall. {{top_group}} had the most with {{top_value}}. "
+                    "Overall, each is counted once, so the groups can add up to more than the overall figure.")
+    else:
+        template = ("{{metric}} in {{period}} was {{total}} overall. {{top_group}} was highest at {{top_value}}. "
+                    "The overall figure is computed over all rows, not averaged across the groups.")
+    bindings = [b for b in bindings if "{{" + b["token"] + "}}" in template]
     return {
-        "text_template": "{{metric}} in {{period}} was {{total}}. {{top_group}} led with {{top_value}}, {{top_share}} of the total.",
+        "text_template": template,
         "bindings": bindings,
         # 'led' is a comparative: it must be backed by a checked assertion.
         "assertions": [{"op": "max", "group_pointer": "/derived/top_group", "over": "/rows", "value_key": meta["metric_id"]}],
@@ -121,7 +135,7 @@ def validate_claim(text: str, spans: list[dict], claim: dict, evidence: dict) ->
         elif a["op"] == "max":
             rows = resolve(a["over"], evidence)
             group_key = evidence["columns"][0]
-            best = max(rows, key=lambda r: r[a["value_key"]])[group_key]
+            best = max((r for r in rows if r[a["value_key"]] is not None), key=lambda r: r[a["value_key"]])[group_key]
             if best != resolve(a["group_pointer"], evidence):
                 errors.append({"code": "CLAIM_UNSUPPORTED_COMPARATIVE", "message": "'led' is not supported by the table"})
     return errors

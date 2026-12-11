@@ -74,3 +74,24 @@ def aadhaar(rng: random.Random, valid: bool = True) -> str:
         c = VERHOEFF_D[c][VERHOEFF_P[(i + 1) % 8][int(ch)]]
     check = VERHOEFF_INV[c]
     return base + str(check if valid else (check + 1 + rng.randrange(9)) % 10)
+
+
+def daily_sales(start: date, end: date, seed: int, season: dict[int, float] | None = None, per_day: int = 3) -> list[dict]:
+    """Sales rows every day from start to end inclusive; `season` multiplies gross by calendar month (e.g. Diwali in Oct/Nov)."""
+    rng = random.Random(seed)
+    season = season or {}
+    rows, d, i = [], start, 0
+    while d <= end:
+        for _ in range(per_day):
+            i += 1
+            gross = round(rng.lognormvariate(6.5, 0.5) * season.get(d.month, 1.0), 2)
+            rows.append({"invoice_no": f"INV{i:07d}", "invoice_date": d.isoformat(), "customer_id": f"C{rng.randrange(1, 400):05d}",
+                         "region": rng.choice(REGIONS), "channel": rng.choice(CHANNELS), "category": rng.choice(CATEGORIES), "qty": rng.randint(1, 5),
+                         "gross_amount_inr": gross, "discount_inr": round(gross * rng.choice([0, 0.05, 0.1]), 2), "return_amount_inr": 0.0})
+        d += timedelta(days=1)
+    return rows
+
+
+def gold_window(rows: list[dict], start: date, end: date) -> float:
+    """Net sales for start <= invoice_date < end."""
+    return round(sum(net(r) for r in rows if start.isoformat() <= r["invoice_date"] < end.isoformat()), 6)

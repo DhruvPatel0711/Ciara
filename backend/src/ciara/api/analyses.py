@@ -1,5 +1,6 @@
 import hashlib
 import json
+import re
 import uuid
 from datetime import date
 from pathlib import Path
@@ -20,9 +21,10 @@ from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
 from ..engine.report import box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table
 from ..engine.export import render_html, render_pdf, render_xlsx
+from ..engine.change import build_change, change_claim, compute_change, is_change
 from ..engine.planner import plan_question
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
-from ..engine.stats import StatsError, run as stats_run
+from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
 from ..tools.schemas import AggregateMetricArgs
@@ -77,7 +79,8 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
     sentence, spans = render_claim(claim, evidence)
     errors = check_chart_matches_table(figure, result) + validate_claim(sentence, spans, claim, evidence)
     checks = {
-        "group totals reconcile to independent total": result["metadata"]["reconciled"],
+        ("group totals reconcile to independent total" if result["metadata"]["additive"]
+         else "overall value computed over all rows, not added up from groups"): result["metadata"]["reconciled"] is not False,
         "chart values equal table values": not any(e["code"] == "CHART_TABLE_MISMATCH" for e in errors),
         "every number in the sentence is bound to the result": not any(e["code"].startswith("CLAIM") for e in errors),
     }
@@ -97,7 +100,7 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
             "dataset": dataset_view(ds), "scope": f"period: {period} · rows in scope: {meta['rows_in_scope']:,} of {ds.row_count:,}",
             "tables": [{"caption": spec["title"], "rows": result["rows"], "columns": [
                 {"key": group, "label": group.replace("_", " ").title(), "style": "text"},
-                {"key": meta["metric_id"], "label": f"{meta['metric']} (₹)", "style": "inr"},
+                {"key": meta["metric_id"], "label": meta["metric"] + (" (₹)" if meta["unit"] == "INR" else ""), "style": meta["format"]},
                 {"key": "row_count", "label": "Rows", "style": "int"}]}],
             "charts": [{"spec": spec, "figure": figure}],
             "method": {"lines": [f"Definition: {meta['definition']}. Computed by DuckDB from the current snapshot of the file."],
@@ -110,6 +113,51 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
         "chart": {"spec": spec, "figure": figure}, "sentence": sentence, "claim": claim, "spans": spans,
         "checks": checks, "errors": errors, "report_url": report_url,
     }
+
+
+def change_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
+    card = ds.profile_json
+    spec = build_change(question, card, as_of)
+    opener, columns, _ = table_opener(db, ds, "", {})
+    result = compute_change(spec, columns, opener)
+    meta = result["metadata"]
+    assumptions = [f"{meta['metric']} = {meta['definition']} (working definition, not certified)."] + [w["message"] for w in result["warnings"]]
+    claim, derived = change_claim(result)
+    evidence = {**result, "derived": derived}
+    spec_c = chart_spec(result)
+    spec_c["sort"], spec_c["title"] = "natural", f"{meta['metric']}: {derived['cur_label']} against earlier periods"
+    spec_c, figure = build_figure(spec_c, result)
+    sentence, spans = render_claim(claim, evidence)
+    errors = check_chart_matches_table(figure, result) + validate_claim(sentence, spans, claim, evidence)
+    checks = {"percent changes computed by the engine from the table": True,
+              "chart values equal table values": not any(e["code"] == "CHART_TABLE_MISMATCH" for e in errors),
+              "every number in the sentence is bound to the result": not any(e["code"].startswith("CLAIM") for e in errors)}
+    run_id = str(uuid.uuid4())
+    db.add(AnalysisRun(id=run_id, question=question, plan_json={"tool": "period_change", "periods": [r["period"] for r in result["rows"]]},
+                       model_id="rules", temperature=0, status="failed" if errors else "complete"))
+    save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
+    db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
+                 validation_status="failed" if errors else "valid"))
+    report_url = None
+    if not errors:
+        rows = [{**r, "change": None if r["key"] == "current" else meta["pct_change"].get(r["key"])} for r in result["rows"]]
+        report_url = save_report(db, run_id, {
+            "title": f"{meta['metric']}: period change", "question": question, "run_id": run_id, "sentence": sentence,
+            "dataset": dataset_view(ds), "scope": f"data from {meta['data_range'][0]} to {meta['data_range'][1]}",
+            "tables": [{"caption": "Periods compared", "rows": rows, "columns": [
+                {"key": "period", "label": "Period", "style": "text"},
+                {"key": meta["metric_id"], "label": meta["metric"] + (" (₹)" if meta["unit"] == "INR" else ""), "style": meta["format"]},
+                {"key": "change", "label": "Current vs this period", "style": "pct"},
+                {"key": "row_count", "label": "Rows", "style": "int"}]}],
+            "charts": [{"spec": spec_c, "figure": figure}],
+            "method": {"lines": [f"Definition: {meta['definition']}. Each period filtered on {spec['metric']['time_column']} (start inclusive, end exclusive).",
+                                 "Percent change = (current − earlier) ÷ |earlier|, computed by the engine."], "sql": meta["sql"], "params": []},
+            "checks": checks, "assumptions": assumptions + ["Descriptive only: no cause is implied."]})
+    db.commit()
+    return {"kind": "aggregate", "run_id": run_id, "assumptions": assumptions, "planner": None,
+            "result": {"columns": result["columns"], "rows": result["rows"], "metadata": meta},
+            "chart": {"spec": spec_c, "figure": figure}, "sentence": sentence, "claim": claim, "spans": spans,
+            "warnings": result["warnings"], "checks": checks, "errors": errors, "report_url": report_url, "derived": derived}
 
 
 def dataset_view(ds: Dataset) -> dict:
@@ -153,6 +201,8 @@ class CompareRequest(BaseModel):
     dataset_id: str
     outcome: str  # a column, or a working metric id (e.g. net_sales) evaluated per row
     group: str
+    expected_split: dict[str, float] | None = None  # experiment design shares; checked for sample-ratio mismatch
+    segment: str | None = None  # a column to check the 2-group difference within (Simpson's paradox)
 
 
 NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC", "HUGEINT")
@@ -163,15 +213,18 @@ MAX_ROWS = 1_000_000
 def compare(req: CompareRequest, db: Session = Depends(get_session)):
     """Compare an outcome across a grouping column (or two numeric columns). The engine routes the method."""
     try:
-        return compare_core(db, dataset_or_404(db, req.dataset_id), req.outcome, req.group)
+        return compare_core(db, dataset_or_404(db, req.dataset_id), req.outcome, req.group, expected_split=req.expected_split, segment=req.segment)
     except (AnalysisError, StatsError) as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
 
 
-def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: dict | None = None) -> dict:
+def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: dict | None = None,
+                 expected_split: dict | None = None, segment: str | None = None) -> dict:
     card = ds.profile_json
     cols = {c["name"]: c for c in card["columns"]}
-    req = CompareRequest(dataset_id=ds.id, outcome=outcome, group=group)
+    req = CompareRequest(dataset_id=ds.id, outcome=outcome, group=group, expected_split=expected_split, segment=segment)
+    if segment and segment not in cols:
+        raise AnalysisError("COLUMN_NOT_FOUND", f"No column {segment}")
     outcome_sql, unit, outcome_kind = outcome_expr(req.outcome, card, cols)
     related = related_for(db, ds)
     if req.group in related:
@@ -190,10 +243,19 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
         n = con.execute("SELECT count(*) FROM t").fetchone()[0]
         sample = f" USING SAMPLE reservoir({MAX_ROWS} ROWS) REPEATABLE (42)" if n > MAX_ROWS else ""
         gsql = f'"{req.group}"' if group_kind == "numeric" else f'"{req.group}"::VARCHAR'
-        df = con.execute(f"SELECT {outcome_sql} AS y, {gsql} AS g FROM t{sample}").df()
+        seg = f', "{segment}"::VARCHAR AS s' if segment else ""
+        df = con.execute(f"SELECT {outcome_sql} AS y, {gsql} AS g{seg} FROM t{sample}").df()
     finally:
         con.close()
-    res = stats_run(df, "y", "g", {"y": outcome_kind, "g": group_kind})
+    srm = None
+    if group_kind == "category" and (expected_split or re.search(SRM_NAME, req.group.lower().replace("_", " "))):
+        srm = srm_check(df["g"].dropna().value_counts().to_dict(), expected_split)  # raises before any effect is computed
+    res = stats_run(df[["y", "g"]], "y", "g", {"y": outcome_kind, "g": group_kind})
+    res["srm"] = srm
+    if segment and outcome_kind == "numeric":
+        res["segments"], reversal = segment_reversal(df.dropna(), "y", "g", "s")
+        if reversal:
+            res["warnings"].insert(0, reversal)
     res["sampled"] = bool(sample)
     for r in res.get("describe", []):
         r[req.group] = r.pop("g")
@@ -235,6 +297,11 @@ def compare_report(ds: Dataset, run_id: str, req: CompareRequest, res: dict, sen
         tables.insert(0, {"caption": f"{req.outcome.replace('_', ' ')} by {req.group.replace('_', ' ')}", "rows": res["describe"], "columns": [
             {"key": req.group, "label": req.group.replace("_", " ").title(), "style": "text"}, {"key": "n", "label": "n", "style": "int"},
             *[{"key": k, "label": k.title() if k != "q1" and k != "q3" else k.upper(), "style": money} for k in ("median", "mean", "q1", "q3")]]})
+    if res.get("segments"):
+        tables.append({"caption": f"Within each {req.segment.replace('_', ' ')}", "rows": res["segments"], "columns": [
+            {"key": "segment", "label": req.segment.replace("_", " ").title(), "style": "text"}, {"key": "mean_a", "label": f"Mean {res['segments'][0]['a']}", "style": money},
+            {"key": "mean_b", "label": f"Mean {res['segments'][0]['b']}", "style": money}, {"key": "difference", "label": "Difference", "style": money},
+            {"key": "n", "label": "n", "style": "int"}]})
     if res.get("posthoc"):
         tables.append({"caption": "Pairwise comparisons (Holm-adjusted)", "rows": [
             {"pair": f"{x['a']} vs {x['b']}", "p": fmt(x["p"], "p").lstrip("= "), "adj": fmt(x["p_adjusted"], "p").lstrip("= ")} for x in res["posthoc"]],
@@ -332,6 +399,15 @@ def plan_card_for(card: dict, related: dict) -> dict:
 def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
     """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
     related = related_for(db, ds)
+    if is_change(question):  # period-over-period: rules only, the planner has no change action
+        spec = build_change(question, ds.profile_json, as_of)
+        m = spec["metric"]
+        return {"action": {"action": "change", "question": question}, "planner": None,
+                "assumptions": [f"{m['name']} = {m['definition']} (working definition, not certified)."],
+                "steps": [f"Compute {m['name']} for {spec['current'].label}, {spec['previous'].label} and {spec['last_year'].label} "
+                          "(the same period last year, when the data has it).",
+                          "If the current period is not complete, compare every period on the same first days only.",
+                          "Compute the percent changes in the engine; the sentence leads with the same period last year."]}
     try:
         plan, metric, assumptions = build_plan(question, plan_card_for(ds.profile_json, related), as_of)
         return {"action": {"action": "aggregate", "question": question}, "planner": None, "assumptions": assumptions,
@@ -359,7 +435,8 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
         db.commit()
     planner = {"action": plan["action"], "plan": plan, "envelope": envelope, "rules_said": rules_error.code}
     if plan["action"] == "aggregate":
-        canonical = f"net sales by {plan['group_by']}" + (" last quarter" if plan["period"] == "last_quarter" else "")
+        say = next(m for m in ds.profile_json["candidate_metrics"] if m["id"] == plan["metric"])["say"][0]
+        canonical = f"{say} by {plan['group_by']}" + (" last quarter" if plan["period"] == "last_quarter" else "")
         agg, metric, assumptions = build_plan(canonical, plan_card_for(ds.profile_json, related), as_of)
         action, steps = {"action": "aggregate", "question": canonical}, aggregate_steps(metric, agg.steps[0].args)
     elif plan["action"] == "compare":
@@ -391,6 +468,8 @@ def execute(db: Session, ds: Dataset, action: dict, as_of: date, planner: dict |
         return aggregate_core(db, ds, action["question"], as_of, planner)
     if action["action"] == "compare":
         return compare_core(db, ds, action["outcome"], action["group"], planner)
+    if action["action"] == "change":
+        return change_core(db, ds, action["question"], as_of)
     return sql_core(db, ds, action["sql"], action["purpose"], planner)
 
 
@@ -441,4 +520,6 @@ def outcome_expr(name: str, card: dict, cols: dict) -> tuple[str, str | None, st
             raise AnalysisError("COLUMN_NEEDS_PARSING", f"'{name}' holds numbers as text; convert it first.")
         return f'"{name}"' if numeric else f'"{name}"::VARCHAR', c.get("unit"), "numeric" if numeric else "category"
     metric = metric_contract(name, card)  # raises METRIC_UNDEFINED
+    if metric["kind"] != "sum":  # a ratio or distinct count has no per-row value to test
+        raise AnalysisError("METRIC_UNDEFINED", f"'{metric['name']}' is a ratio or count across rows, not a per-row value; ask for it by a column instead.")
     return sql_expr(metric["formula_ast"]["expr"], set(cols)), metric["unit"], "numeric"

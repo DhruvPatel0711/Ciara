@@ -10,9 +10,23 @@ CONFIRM_SCALES = {"lakh", "lac", "lakhs", "lacs", "crore", "cr", "crores"}  # un
 NUM_RE = re.compile(r"^(?P<neg>-)?(?P<num>\d{1,3}(?:,\d{2,3})*(?:\.\d+)?|\d+(?:\.\d+)?|\.\d+)(?P<trail>-)?\s*(?P<scale>[a-z]+)?$")
 
 
-def parse_number(raw: str) -> dict | None:
-    """'Rs. 1,00,000' -> 100000; '(500)' -> -500; '12.5%' -> 0.125; '2.5 lakh' -> 250000 (needs confirmation)."""
+# a decimal comma has 1-2 digits after it ('12,5'); grouping always has 3 ('1,000', '1,00,000')
+COMMA_DECIMAL_RE = re.compile(r"[^,]*\d,\d{1,2}\D*")
+COMMA_DECIMAL_SQL = r"[^,]*\d,\d{1,2}\D*"  # same rule for DuckDB regexp_full_match
+
+
+def comma_decimal(values: list[str]) -> bool:
+    """Column-level: every value with a comma uses it as the decimal mark (gold 11). Decided per column, never per cell."""
+    commas = [v.strip() for v in values if v and "," in v]
+    return bool(commas) and all(COMMA_DECIMAL_RE.fullmatch(v) for v in commas)
+
+
+def parse_number(raw: str, decimal_comma: bool = False) -> dict | None:
+    """'Rs. 1,00,000' -> 100000; '(500)' -> -500; '12.5%' -> 0.125; '2.5 lakh' -> 250000 (needs confirmation);
+    with decimal_comma: '1.234,5' -> 1234.5."""
     s = str(raw).strip()
+    if decimal_comma:
+        s = CURRENCY_RE.sub("", s).replace(".", "").replace(",", ".")
     if not s:
         return None
     currency = bool(CURRENCY_RE.search(s))

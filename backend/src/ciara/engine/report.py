@@ -18,7 +18,8 @@ def chart_spec(result: dict) -> dict:
         "alt_text": "",  # filled by build_figure from the same values
         "encoding": {
             "x": {"column": group, "type": "nominal", "label": group.replace("_", " ").title()},
-            "y": {"column": metric_id, "type": "quantitative", "agg": "none", "label": f"{meta['metric']} (₹)", "unit": "INR"},
+            "y": {"column": metric_id, "type": "quantitative", "agg": "none", "label": meta["metric"] + (" (₹)" if meta.get("unit") == "INR" else ""),
+                  "unit": meta.get("unit"), "style": meta.get("format", "inr")},
         },
         "sort": "value_desc",
         "y_zero": True,
@@ -28,10 +29,12 @@ def chart_spec(result: dict) -> dict:
 
 def build_figure(spec: dict, result: dict) -> tuple[dict, dict]:
     x_col, y_col = spec["encoding"]["x"]["column"], spec["encoding"]["y"]["column"]
-    rows = sorted(result["rows"], key=lambda r: r[y_col], reverse=spec["sort"] == "value_desc")
+    rows = result["rows"] if spec["sort"] == "natural" else sorted(result["rows"], key=lambda r: r[y_col] or 0, reverse=spec["sort"] == "value_desc")
+    rows = [r for r in rows if r[y_col] is not None]
     xs, ys = [r[x_col] for r in rows], [r[y_col] for r in rows]
-    spec["alt_text"] = f"Bar chart of {spec['title']}. " + "; ".join(f"{x}: {fmt(y, 'inr')}" for x, y in zip(xs, ys)) + "."
-    fig = go.Figure(go.Bar(x=xs, y=ys, text=[fmt(y, "inr") for y in ys], textposition="outside", marker_color="#d4a24c",
+    style = spec["encoding"]["y"].get("style", "inr")
+    spec["alt_text"] = f"Bar chart of {spec['title']}. " + "; ".join(f"{x}: {fmt(y, style)}" for x, y in zip(xs, ys)) + "."
+    fig = go.Figure(go.Bar(x=xs, y=ys, text=[fmt(y, style) for y in ys], textposition="outside", marker_color="#d4a24c",
                            hovertemplate="%{x}: %{text}<extra></extra>"))
     fig.update_layout(title=spec["title"], yaxis=dict(title=spec["encoding"]["y"]["label"], rangemode="tozero"),
                       xaxis=dict(title=spec["encoding"]["x"]["label"]), margin=dict(t=60, r=20, b=50, l=70),
@@ -42,7 +45,7 @@ def build_figure(spec: dict, result: dict) -> tuple[dict, dict]:
 def check_chart_matches_table(figure: dict, result: dict) -> list[dict]:
     group, metric_id = result["columns"][0], result["metadata"]["metric_id"]
     trace = figure["data"][0]
-    table = {r[group]: r[metric_id] for r in result["rows"]}
+    table = {r[group]: r[metric_id] for r in result["rows"] if r[metric_id] is not None}
     chart = dict(zip(trace["x"], trace["y"]))
     if chart != table:
         return [{"code": "CHART_TABLE_MISMATCH", "message": "Chart values differ from the result table"}]

@@ -17,8 +17,8 @@ import plotly.graph_objects as go
 
 from .evidence import fmt
 
-STYLE_FMT = {"inr": "inr", "num": "num", "int": "num", "pct": "pct"}
-XLSX_FMT = {"inr": "[$₹-4009] #,##,##0", "num": "#,##,##0.00", "int": "#,##,##0", "pct": "0.0%"}
+STYLE_FMT = {"inr": "inr", "num": "num", "int": "num", "pct": "pct", "pct100": "pct100"}
+XLSX_FMT = {"inr": "[$₹-4009] #,##,##0", "num": "#,##,##0.00", "int": "#,##,##0", "pct": "0.0%", "pct100": '0.0"%"'}
 
 
 def cell_text(value, style: str) -> str:

@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
-from .api import analyses, datasets, relationships, transforms
+from .api import analyses, datasets, extra, relationships, transforms
 from .config import settings
 from .db import engine, init_db
 from .engine.export import stop_kaleido
@@ -28,6 +28,7 @@ app.include_router(datasets.router)
 app.include_router(analyses.router)
 app.include_router(transforms.router)
 app.include_router(relationships.router)
+app.include_router(extra.router)
 
 
 @app.get("/api/health")

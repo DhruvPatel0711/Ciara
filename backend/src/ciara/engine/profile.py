@@ -123,7 +123,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
     con = duckdb.connect()
     try:
         reader = open_table(con, path, kind, derived_dir)
-        rows = con.execute("SELECT count(*) FROM t").fetchone()[0]
+        rows, dupes = con.execute("SELECT count(*), count(*) - count(DISTINCT t) FROM t").fetchone()  # exact copies of a whole row
         summary = con.execute("SUMMARIZE t").df()
         columns = []
         for r in summary.itertuples():
@@ -152,6 +152,8 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None) -> dict
                             "examples": reader["rejected_examples"]})
     if reader.get("transcoded"):
         warnings.insert(0, {"code": "ENCODING_CONVERTED", "message": f"File was {reader['encoding']}; read through a UTF-8 copy. The original is unchanged."})
+    if dupes:  # gold 18: flagged only; rows are removed after the user picks the rule
+        warnings.append({"code": "DUPLICATE_ROWS", "message": f"{dupes:,} row(s) are exact copies of an earlier row; they may be double-counted."})
     metrics = candidate_metrics(columns)
     return with_fixes(apply_to_card({
         "row_count": int(rows),

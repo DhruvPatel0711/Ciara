@@ -65,8 +65,8 @@ def test_planner_sql_is_gated_and_runs(ds, monkeypatch):
 
 def test_planner_invented_column_and_clarify(ds, monkeypatch):
     c, i = ds
-    monkeypatch.setattr(analyses, "plan_json", fake({"action": "compare", "outcome": "profit", "group": "region"}))
-    assert ask(c, i, "is profit different by region?").json()["detail"]["code"] == "PLAN_SCHEMA_INVALID"
+    monkeypatch.setattr(analyses, "plan_json", fake({"action": "compare", "outcome": "loyalty_score", "group": "region"}))
+    assert ask(c, i, "is loyalty different by region?").json()["detail"]["code"] == "PLAN_SCHEMA_INVALID"
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "clarify", "clarifying_question": "Which year do you mean?"}))
     r = ask(c, i, "how were sales in that period?").json()
     assert r["detail"] == {"code": "NEEDS_CLARIFICATION", "message": "Which year do you mean?"}
@@ -74,20 +74,30 @@ def test_planner_invented_column_and_clarify(ds, monkeypatch):
 
 def test_planner_down_keeps_rules_message(ds):
     c, i = ds  # PLANNER_ENABLED=false in tests behaves like "unavailable"
-    r = ask(c, i, "what is the profit by region").json()
+    r = ask(c, i, "what is the churn by region").json()
     assert r["detail"]["code"] == "METRIC_UNDEFINED" and "unavailable" in r["detail"]["message"]
 
 
-def test_aggregate_of_unsupported_metric_is_refused_not_rewritten(ds, monkeypatch):
+def test_aggregate_of_count_metric_runs_as_that_metric(ds, monkeypatch):
     c, i = ds
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "aggregate", "metric": "order_count", "group_by": "city", "period": "all"}))
     r = ask(c, i, "which cities had the most invoices?").json()
-    assert r["detail"]["code"] == "PLAN_SCHEMA_INVALID"  # never silently answered as net sales
+    assert r["result"]["metadata"]["metric_id"] == "order_count"  # never silently answered as net sales
+    assert not r["result"]["metadata"]["additive"] and all(r["checks"].values())
 
 
 def test_ratio_metric_cannot_be_compared_per_row(ds, monkeypatch):
     c, i = ds
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "compare", "outcome": "aov", "group": "channel"}))
-    assert ask(c, i, "average order value by channel").json()["detail"]["code"] == "PLAN_SCHEMA_INVALID"
+    assert ask(c, i, "is spend per order different by channel?").json()["detail"]["code"] == "PLAN_SCHEMA_INVALID"
+    agg = ask(c, i, "average order value by channel").json()  # the rules answer it as a ratio of totals per channel
+    assert agg["planner"] is None and agg["result"]["metadata"]["kind"] == "ratio"
     r = c.post("/api/analyses/compare", json={"dataset_id": i, "outcome": "aov", "group": "channel"}).json()
     assert r["detail"]["code"] == "METRIC_UNDEFINED"
+
+
+def test_undefined_money_word_is_refused_not_swapped(ds, monkeypatch):
+    c, i = ds  # P6 benchmark: the cloud planner answered 'profit by region' with net sales
+    monkeypatch.setattr(analyses, "plan_json", fake({"action": "aggregate", "metric": "net_sales", "group_by": "city", "period": "all"}))
+    r = ask(c, i, "what's our profit in each city").json()
+    assert r["detail"]["code"] == "METRIC_UNDEFINED" and "profit" in r["detail"]["message"]

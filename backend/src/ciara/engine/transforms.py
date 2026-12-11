@@ -10,7 +10,7 @@ from typing import Literal
 import duckdb
 from pydantic import BaseModel, ConfigDict, Field
 
-from .parse import DATE_FORMATS, parse_number
+from .parse import COMMA_DECIMAL_SQL, DATE_FORMATS, parse_number
 from .pii import is_personal, mask
 from .profile import open_table, profile_file, qi, sql_lit, sql_str
 from .workbook import discover, to_frame
@@ -130,7 +130,9 @@ def build_sql(operation: str, a: Strict, card: dict) -> tuple[str, str | None]:
         return f"SELECT t.* REPLACE ({expr} AS {qi(a.column)}) FROM t", a.column
     if operation == "parse_number":
         need(cols, a.column)
-        expr = f"ciara_num({src}.{qi(a.column)}::VARCHAR, {'true' if a.scale_words == 'apply' else 'false'})"
+        v = f"{src}.{qi(a.column)}::VARCHAR"
+        dec = f"coalesce(bool_and(regexp_full_match(trim({v}), {sql_lit(COMMA_DECIMAL_SQL)})) FILTER (WHERE {v} LIKE '%,%') OVER (), false)"
+        expr = f"ciara_num({v}, {'true' if a.scale_words == 'apply' else 'false'}, {dec})"
         return f"SELECT t.* REPLACE ({expr} AS {qi(a.column)}) FROM {frm}", a.column
     if operation == "rename":
         need(cols, *a.mapping)
@@ -172,8 +174,8 @@ def build_sql(operation: str, a: Strict, card: dict) -> tuple[str, str | None]:
     raise TransformError("UNKNOWN_OPERATION", operation)
 
 
-def num_udf(raw: str | None, apply_scale: bool) -> float | None:
-    p = parse_number(raw) if raw is not None else None
+def num_udf(raw: str | None, apply_scale: bool, decimal_comma: bool = False) -> float | None:
+    p = parse_number(raw, bool(decimal_comma)) if raw is not None else None
     if p is None or (p["needs_unit_confirmation"] and not apply_scale):
         return None
     return p["value"]
@@ -181,7 +183,7 @@ def num_udf(raw: str | None, apply_scale: bool) -> float | None:
 
 def connect(card: dict, derived: Path) -> duckdb.DuckDBPyConnection:
     con = duckdb.connect()
-    con.create_function("ciara_num", num_udf, ["VARCHAR", "BOOLEAN"], "DOUBLE", null_handling="special")
+    con.create_function("ciara_num", num_udf, ["VARCHAR", "BOOLEAN", "BOOLEAN"], "DOUBLE", null_handling="special")
     reader = card["reader"]
     open_table(con, Path(reader["read_path"]), reader["kind"], derived, check_rows=False)
     return con
