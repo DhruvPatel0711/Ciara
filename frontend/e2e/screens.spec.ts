@@ -1,0 +1,87 @@
+import { expect, test, type Page } from '@playwright/test'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+// UI baseline / after screenshots (task_plan U0, U9). Runs only with SCREENS=<folder>, e.g.
+// $env:SCREENS='../docs/ui/before'; npx playwright test screens --trace off
+const dir = process.env.SCREENS
+const theme = process.env.SCREENS_THEME ?? 'light'
+test.skip(!dir, 'set SCREENS=<folder> to take screenshots')
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme as 'light' | 'dark' })
+
+const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
+const shot = (page: Page, name: string) => page.screenshot({ path: `${dir}/${theme}-${name}.png`, fullPage: true })
+const nav = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
+
+async function upload(page: Page, name: string, path = sample(name)) {
+  await page.getByLabel('Upload CSV / XLSX').setInputFiles(path)
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
+}
+
+test('every screen', async ({ page }, info) => {
+  test.setTimeout(240_000)
+  const lines = readFileSync(sample('india_sales.csv'), 'utf-8').trimEnd().split('\n')
+  const base = info.outputPath('sales.csv'), more = info.outputPath('sales_more.csv')
+  writeFileSync(base, lines.slice(0, 2001).join('\n') + '\n')  // header + 2,000 rows
+  writeFileSync(more, [lines[0], ...lines.slice(1901, 2601)].join('\n') + '\n')  // 100 already there, 600 new
+  await page.goto('/')
+  await shot(page, '01-shell-empty')
+
+  await page.getByText('From a database').click()
+  await shot(page, '02-dbimport')
+
+  await upload(page, 'customers.csv')
+  await upload(page, 'messy_sales.csv')
+  await shot(page, '03-datacard')
+  await page.getByRole('list', { name: 'Data warnings' }).getByRole('button').first().click()
+  await expect(page.getByRole('dialog', { name: 'Preview change' })).toBeVisible()
+  await shot(page, '04-cleaning-preview')
+  const preview = page.getByRole('dialog', { name: 'Preview change' })
+  for (const box of await preview.getByRole('checkbox').all()) await box.check()
+  await preview.getByRole('button', { name: 'Apply' }).click()
+  await expect(page.getByRole('heading', { name: 'Cleaning steps' })).toBeVisible()
+  await shot(page, '05-cleaning-steps')
+
+  await upload(page, 'sales.csv', base)
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByLabel('Ask about this file').fill('net sales by region')
+  await ask.getByRole('button', { name: 'Ask', exact: true }).click()
+  const plan = page.getByRole('region', { name: 'Plan to approve' })
+  await expect(plan).toBeVisible()
+  await shot(page, '06-ask-plan')
+  await plan.getByRole('button', { name: 'Run' }).click()
+  await expect(ask.locator('.answer')).toBeVisible({ timeout: 60_000 })
+  await shot(page, '07-results-runprogress')
+  await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
+  await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
+
+  const tools = page.getByRole('region', { name: 'Analysis tools' })
+  await tools.getByLabel('Group by').selectOption('channel')
+  await tools.getByRole('button', { name: 'Run' }).click()
+  await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
+  await tools.scrollIntoViewIfNeeded()
+  await shot(page, '08-tools-compare')
+
+  await page.getByLabel('New file for this dataset').setInputFiles(more)
+  await page.getByRole('radio', { name: /Append/ }).check()
+  await page.getByRole('button', { name: 'Preview' }).click()
+  await expect(page.getByText(/already here, \d/)).toBeVisible({ timeout: 60_000 })
+  await shot(page, '09-newdata-preview')
+
+  await nav(page, 'Dashboard')
+  await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
+  await shot(page, '10-dashboard')
+
+  await nav(page, 'Relationships between files')
+  const rel = page.getByRole('region', { name: 'Relationships between files' })
+  await rel.getByRole('button', { name: 'Find relationships' }).click()
+  await expect(rel.getByRole('listitem').first()).toBeVisible({ timeout: 60_000 })
+  await shot(page, '11-relationships')
+
+  await nav(page, 'Combine files')
+  await shot(page, '12-union')
+
+  await nav(page, 'Storage clean-up')
+  await expect(page.getByRole('heading', { name: 'Storage clean-up' })).toBeVisible()
+  await shot(page, '13-storage')
+})
