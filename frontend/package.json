@@ -12,6 +12,8 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@astryxdesign/cli": "0.7.20",
+    "@astryxdesign/core": "0.7.20",
     "plotly.js-dist-min": "^4.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

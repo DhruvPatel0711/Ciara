@@ -18,6 +18,8 @@ async function upload(page: Page, path: string) {
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
+// E2E_THEME=dark runs the same flows and axe scans in dark mode (no saved choice, so the OS preference decides).
+test.use({ colorScheme: (process.env.E2E_THEME ?? 'light') as 'light' | 'dark' })
 test.beforeEach(async ({ page }) => { await page.goto('/') })
 
 test('upload, fix a warning, ask, approve, download the report', async ({ page }) => {
