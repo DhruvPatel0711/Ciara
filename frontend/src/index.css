@@ -23,7 +23,25 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
 :focus-visible { outline: 2px solid var(--focus-outline-color, var(--color-accent)); outline-offset: 2px; }
 }
 .n, code, pre { font-family: var(--font-family-code); }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* U7 motion (React Bits pieces as CSS). Keyframes have only a `from` step, so `animation: none` lands on the end state. */
+@keyframes fade-in { from { opacity: 0; } }
+.answer, .history li { animation: fade-in var(--duration-medium, 200ms) ease-out; }
+/* Dot Grid: static and faint; the React Bits cursor physics needs gsap, so it is skipped */
+.centre { background-image: radial-gradient(color-mix(in oklab, var(--color-text-secondary) 22%, transparent) 1px, transparent 1.5px); background-size: 20px 20px; }
+/* Spotlight Card: pointer position comes from Spotlight in motion.tsx */
+.spotlight { position: relative; border-radius: var(--radius-container); }
+.spotlight::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity var(--duration-medium, 200ms) ease-out;
+  background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--color-accent) 14%, transparent), transparent 70%); }
+.spotlight:hover::after { opacity: 1; }
+/* Star Border on the one primary action (Ask). DESIGN.md exception: an ambient colour loop, stopped when disabled or reduced */
+@property --star { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes star { to { --star: 360deg; } }
+.star-border { display: inline-flex; padding: 1.5px; border-radius: var(--radius-element);
+  background: conic-gradient(from var(--star), transparent 0 70%, var(--color-accent) 85%, transparent 100%); animation: star 4s linear infinite; }
+.star-border[data-off] { animation: none; background: none; }
 
 .app {
   display: grid;

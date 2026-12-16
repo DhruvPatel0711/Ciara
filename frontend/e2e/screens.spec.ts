@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url'
 const dir = process.env.SCREENS
 const theme = process.env.SCREENS_THEME ?? 'light'
 test.skip(!dir, 'set SCREENS=<folder> to take screenshots')
-test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme as 'light' | 'dark' })
+// Reduced motion: shots show settled frames, not a Count Up or fade midway
+test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorScheme: theme as 'light' | 'dark', reducedMotion: 'reduce' })
 
 const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
 const shot = (page: Page, name: string) => page.screenshot({ path: `${dir}/${theme}-${name}.png`, fullPage: true })

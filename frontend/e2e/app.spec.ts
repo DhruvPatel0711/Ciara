@@ -218,3 +218,12 @@ test('watched folder: dropping this month\'s export updates the open dashboard w
   await expect(tile.getByText(/values? changed since the run before/)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByRole('heading', { level: 2, name: /^d3_sales\.csv · 2,600 rows$/ })).toBeVisible({ timeout: 30_000 })
 })
+
+test('reduced motion: no animation runs and the numbers are final', async ({ browser }) => {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await upload(page, sample('india_sales.csv'))
+  await expect(page.getByRole('heading', { level: 1, name: 'Ciara' })).toHaveText('Ciara')
+  expect(await page.evaluate('document.getAnimations().length')).toBe(0)
+  await page.close()
+})

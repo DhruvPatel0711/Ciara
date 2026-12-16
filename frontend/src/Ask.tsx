@@ -91,7 +91,9 @@ export function Ask({ datasetId, suggestions = [] }: { datasetId: string; sugges
         <div className="row ask-row">
           <TextInput label="Ask about this file" value={question} onChange={(v) => setQuestion(short(v))} width="100%"
             placeholder="e.g. net sales by region last quarter" />
-          <Button type="submit" variant="primary" label={waitsFor ?? 'Ask'} isDisabled={busy !== null || !!waitsFor} />
+          <span className="star-border" data-off={busy !== null || !!waitsFor || undefined}>
+            <Button type="submit" variant="primary" label={waitsFor ?? 'Ask'} isDisabled={busy !== null || !!waitsFor} />
+          </span>
         </div>
         {suggestions.length > 0 && (
           <div className="chips" role="group" aria-label="Suggested questions">

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
 import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
+import { CountUp, Spotlight } from './motion'
 
 const POLL_MS = 3000  // shortcut: polls for a new refresh run; a dashboard-wide event stream could replace it
 
@@ -18,7 +19,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
   const rows = last?.changes ?? Object.entries(last?.values ?? {}).map(([key, v]) => ({ key, old: null, new: v, delta: null, changed: false }))
   const changed = last?.changes?.filter((c) => c.changed).length ?? 0
   return (
-    <Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
+    <Spotlight><Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
       <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
       {last && (
         <p className="muted">
@@ -38,7 +39,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
           <TableBody>
             {rows.map((c) => (
               <Tr key={c.key} className={c.changed ? 'changed' : undefined}>
-                <Td>{c.key}</Td>{last.changes && <Td className="n">{show(c.old)}</Td>}<Td className="n">{show(c.new)}</Td>
+                <Td>{c.key}</Td>{last.changes && <Td className="n">{show(c.old)}</Td>}<Td className="n">{c.new === null ? '—' : <CountUp value={c.new} format={num.format} />}</Td>
                 {last.changes && <Td className="n">{signed(c.delta)}</Td>}
               </Tr>
             ))}
@@ -46,7 +47,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
         </Table>
       )}
       <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
-    </article></Card>
+    </article></Card></Spotlight>
   )
 }
 

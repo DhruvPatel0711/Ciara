@@ -25,6 +25,9 @@ import { setMode, setPalette, useMode, usePalette } from './mode'
 import { PALETTES } from './palettes'
 import { Storage } from './Storage'
 import { Union } from './Union'
+import { CountUp, DecryptedText } from './motion'
+
+const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 
 export default function App() {
   const mode = useMode()
@@ -93,7 +96,7 @@ export default function App() {
     <div className="app">
       <a className="skip" href="#main">Skip to the data card</a>
       <header>
-        <TopNav label="Ciara" heading={<h1>Ciara</h1>} endContent={<>
+        <TopNav label="Ciara" heading={<h1 aria-label="Ciara"><DecryptedText text="Ciara" /></h1>} endContent={<>
           <span className="status" role={health === undefined ? undefined : 'status'}>
             {health === undefined ? <Busy activity="startup" /> : <>
               <StatusDot variant={health?.db === 'ok' ? 'success' : 'error'} label={health ? 'Connected' : 'Offline'} />
@@ -157,7 +160,7 @@ export default function App() {
         )}
         {view === 'dataset' && profile && !profile.stage && active && (
           <>
-            <h2>{active.filename} · {profile.row_count.toLocaleString('en-IN')} rows</h2>
+            <h2>{active.filename} · <CountUp value={profile.row_count} format={rowsText} /> rows</h2>
             {profile.workbook && (
               <p className="muted">
                 Table {profile.table_id} of {profile.workbook.tables.length} found:{' '}
