@@ -30,10 +30,10 @@ test('fix button previews, guard must be ticked before Apply, apply updates the 
   render(<Cleaning datasetId="d1" profile={profile} onProfile={onProfile} />)
   fireEvent.click(screen.getByRole('button', { name: fix.label }))
   expect(await screen.findByText('2026-02-03')).toBeTruthy()
-  const apply = screen.getByRole('button', { name: 'Apply' }) as HTMLButtonElement
-  expect(apply.disabled).toBe(true)
+  const apply = screen.getByRole('button', { name: 'Apply' })
+  expect(apply.getAttribute('aria-disabled') ?? String((apply as HTMLButtonElement).disabled)).toBe('true')
   fireEvent.click(screen.getByRole('checkbox'))
-  expect(apply.disabled).toBe(false)
+  expect(apply.getAttribute('aria-disabled') === 'true' || (apply as HTMLButtonElement).disabled).toBe(false)
   fireEvent.click(apply)
   await vi.waitFor(() => expect(onProfile).toHaveBeenCalledWith(next))
   const body = JSON.parse(fetchMock.mock.calls.find(([u, i]) => u.endsWith('/transforms') && i?.method === 'POST')![1]!.body as string)

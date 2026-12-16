@@ -14,7 +14,7 @@ async function axe(page: Page, what: string) {
 
 async function upload(page: Page, path: string) {
   const name = path.split(/[\\/]/).pop()!
-  await page.getByLabel('Upload CSV / XLSX').setInputFiles(path)
+  await page.locator('aside[aria-label=Files] input[type=file]').first().setInputFiles(path)
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
@@ -28,7 +28,7 @@ test('upload, fix a warning, ask, approve, download the report', async ({ page }
 
   const warnings = page.getByRole('list', { name: 'Data warnings' })
   await warnings.getByRole('button').first().click()
-  const preview = page.getByRole('dialog', { name: 'Preview change' })
+  const preview = page.getByRole('region', { name: 'Preview change' })
   await expect(preview).toBeVisible()
   for (const box of await preview.getByRole('checkbox').all()) await box.check()
   await axe(page, 'cleaning preview')
@@ -165,7 +165,7 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
   await board.getByRole('button', { name: 'Dashboard', exact: true }).click()
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
-  await page.getByLabel('New file for this dataset').setInputFiles(more)
+  await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
   await page.getByRole('radio', { name: /Append/ }).check()
   await page.getByRole('button', { name: 'Preview' }).click()
   await expect(page.getByText(/100 already here, 600 new/)).toBeVisible({ timeout: 60_000 })

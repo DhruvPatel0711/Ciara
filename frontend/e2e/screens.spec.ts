@@ -14,7 +14,7 @@ const shot = (page: Page, name: string) => page.screenshot({ path: `${dir}/${the
 const nav = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
 
 async function upload(page: Page, name: string, path = sample(name)) {
-  await page.getByLabel('Upload CSV / XLSX').setInputFiles(path)
+  await page.locator('aside[aria-label=Files] input[type=file]').first().setInputFiles(path)
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
@@ -34,9 +34,9 @@ test('every screen', async ({ page }, info) => {
   await upload(page, 'messy_sales.csv')
   await shot(page, '03-datacard')
   await page.getByRole('list', { name: 'Data warnings' }).getByRole('button').first().click()
-  await expect(page.getByRole('dialog', { name: 'Preview change' })).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Preview change' })).toBeVisible()
   await shot(page, '04-cleaning-preview')
-  const preview = page.getByRole('dialog', { name: 'Preview change' })
+  const preview = page.getByRole('region', { name: 'Preview change' })
   for (const box of await preview.getByRole('checkbox').all()) await box.check()
   await preview.getByRole('button', { name: 'Apply' }).click()
   await expect(page.getByRole('heading', { name: 'Cleaning steps' })).toBeVisible()
@@ -62,7 +62,7 @@ test('every screen', async ({ page }, info) => {
   await tools.scrollIntoViewIfNeeded()
   await shot(page, '08-tools-compare')
 
-  await page.getByLabel('New file for this dataset').setInputFiles(more)
+  await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
   await page.getByRole('radio', { name: /Append/ }).check()
   await page.getByRole('button', { name: 'Preview' }).click()
   await expect(page.getByText(/already here, \d/)).toBeVisible({ timeout: 60_000 })

@@ -16,8 +16,8 @@ test('combine stays blocked until the suggested rename is ticked, then sends it'
   fireEvent.click(screen.getByLabelText(/jan.csv/))
   fireEvent.click(screen.getByLabelText(/feb.csv/))
   fireEvent.click(screen.getByRole('button', { name: 'Preview column mapping' }))
-  const combine = await screen.findByRole('button', { name: 'Confirm every suggested rename first' }) as HTMLButtonElement
-  expect(combine.disabled).toBe(true)
+  const combine = await screen.findByRole('button', { name: 'Confirm every suggested rename first' })
+  expect(combine.getAttribute('aria-disabled') ?? String((combine as HTMLButtonElement).disabled)).toBe('true')
   fireEvent.click(screen.getByLabelText(/Rename sales_value_inr → amount_inr/))
   fireEvent.click(screen.getByRole('button', { name: 'Combine into a new dataset' }))
   await vi.waitFor(() => expect(onCreated).toHaveBeenCalled())

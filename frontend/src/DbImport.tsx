@@ -1,4 +1,9 @@
 import { useEffect, useState } from 'react'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { Collapsible } from '@astryxdesign/core/Collapsible'
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList'
+import { Selector } from '@astryxdesign/core/Selector'
 import { Busy } from './Busy'
 import { api, type DatasetSummary, type NewDataMode, type Profile } from './api'
 
@@ -21,36 +26,25 @@ export function DbImport({ onImported }: { onImported: (d: DatasetSummary & { pr
   }
 
   if (!sources.length) return null
+  const waitsFor = !source ? 'Pick a source first' : !table ? 'Pick a table first' : null
   return (
-    <details className="db-import">
-      <summary>From a database</summary>
-      <label>Source{' '}
-        <select value={source} disabled={busy} onChange={(e) => {
-          const s = e.target.value
-          setSource(s); setTables([]); setTable('')
-          if (s) act(async () => setTables(await api.tables(s)))
-        }}>
-          <option value="">Pick one</option>
-          {sources.map((s) => <option key={s}>{s}</option>)}
-        </select>
-      </label>
-      {tables.length > 0 && (
-        <label>Table{' '}
-          <select value={table} disabled={busy} onChange={(e) => setTable(e.target.value)}>
-            <option value="">Pick one</option>
-            {tables.map((t) => <option key={t}>{t}</option>)}
-          </select>
-        </label>
-      )}
-      <fieldset>
-        <legend>When the table changes</legend>
-        <label><input type="radio" name="db-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Replace all rows</label>
-        <label><input type="radio" name="db-mode" checked={mode === 'append'} onChange={() => setMode('append')} /> Add new rows only (for tables whose rows never change)</label>
-      </fieldset>
-      <button type="button" disabled={busy || !table} onClick={() => act(async () => onImported(await api.importTable(source, table, mode)))}>
-        {busy ? <Busy activity="dbRead" inline /> : 'Import and follow'}
-      </button>
-      {error && <p className="error" role="alert">{error}</p>}
-    </details>
+    <Collapsible className="db-import" defaultIsOpen={false} trigger="From a database">
+      <div className="stack">
+      <Selector label="Source" placeholder="Pick one" options={sources} value={source || undefined} isDisabled={busy} onChange={(s) => {
+        setSource(s ?? ''); setTables([]); setTable('')
+        if (s) act(async () => setTables(await api.tables(s)))
+      }} />
+      {tables.length > 0 && <Selector label="Table" placeholder="Pick one" options={tables} value={table || undefined} isDisabled={busy} onChange={(t) => setTable(t ?? '')} />}
+      <RadioList label="When the table changes" size="sm" value={mode} onChange={(m) => setMode(m as NewDataMode)}>
+        <RadioListItem value="replace" label="Replace all rows" />
+        <RadioListItem value="append" label="Add new rows only" description="For tables whose rows never change" />
+      </RadioList>
+      <Button label={waitsFor ?? 'Import and keep in sync'} variant="primary" isDisabled={busy || !!waitsFor}
+        onClick={() => act(async () => onImported(await api.importTable(source, table, mode)))}>
+        {busy ? <Busy activity="dbRead" inline /> : undefined}
+      </Button>
+      {error && <Banner status="error" title="Import failed" description={error} collapsible={false} />}
+      </div>
+    </Collapsible>
   )
 }

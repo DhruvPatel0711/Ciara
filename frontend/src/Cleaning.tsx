@@ -1,6 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { Busy } from './Busy'
+import { cellText } from './format'
 import { api, type Fix, type Profile, type TransformPreview, type TransformStep } from './api'
+
+// Notes about how the file was read: shown as information, not as something to fix
+const INFO = new Set(['ENCODING_CONVERTED', 'HIDDEN_SHEET', 'PII'])
+
+/** A step's arguments in words, e.g. "column: order_date · format: dmy slash". */
+const argText = (args: Record<string, unknown>) =>
+  Object.entries(args).map(([k, v]) => `${k.replaceAll('_', ' ')}: ${Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? Object.keys(v).join(', ') : String(v).replaceAll('_', ' ')}`).join(' · ')
 
 type Props = { datasetId: string; profile: Profile; onProfile: (p: Profile) => void }
 
@@ -18,6 +29,7 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [replay, setReplay] = useState<string | null>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
 
   useEffect(() => {
     api.transforms(datasetId).then(setHistory).catch(() => setHistory([]))
@@ -41,7 +53,7 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
     setOverrides([])
     setReplay(null)
     const p = await run(() => api.previewTransform(datasetId, f))
-    if (p) setPreview(p)
+    if (p) { setPreview(p); requestAnimationFrame(() => heading.current?.focus()) }
   }
 
   async function applyFix() {
@@ -68,33 +80,43 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
 
   const blocked = preview?.guards.some((g) => !overrides.includes(g.code)) ?? false
   const applied = history.filter((h) => h.status === 'applied')
+  const notes = profile.warnings.filter((w) => INFO.has(w.code))
+  const issues = profile.warnings.filter((w) => !INFO.has(w.code))
+  const cancel = () => { setFix(null); setPreview(null) }
 
   return (
     <section className="cleaning" aria-label="Data checks and cleaning">
-      {profile.warnings.length > 0 && (
-        <ul className="warnings" aria-label="Data warnings">
-          {profile.warnings.map((w) => (
-            <li key={w.code + w.message}>
-              <code>{w.code}</code> {w.message}
-              {w.examples && <small> (line {w.examples.map((x) => x.line).join(', ')})</small>}
-              {w.fixes && w.fixes.length > 0 && (
-                <span className="fixes">
-                  {w.fixes.map((f) => (
-                    <button key={f.label} type="button" disabled={busy} onClick={() => choose(f)}>{f.label}</button>
-                  ))}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
+      {issues.length > 0 && (
+        <Banner status="warning" collapsible={false} title={`${issues.length} thing${issues.length === 1 ? '' : 's'} to check in this file`}>
+          <ul className="plain warning-list" aria-label="Data warnings">
+            {issues.map((w) => (
+              <li key={w.code + w.message}>
+                <code>{w.code}</code> {w.message}
+                {w.examples && <small> (line {w.examples.map((x) => x.line).join(', ')})</small>}
+                {w.fixes && w.fixes.length > 0 && (
+                  <span className="fixes">
+                    {w.fixes.map((f) => <Button key={f.label} size="sm" label={f.label} isDisabled={busy} onClick={() => choose(f)} />)}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Banner>
+      )}
+      {notes.length > 0 && (
+        <Banner status="info" collapsible={false} title="How this file was read">
+          <ul className="plain" aria-label="Notes about this file">
+            {notes.map((w) => <li key={w.code + w.message}>{w.message}</li>)}
+          </ul>
+        </Banner>
       )}
 
       {busy && <p className="working"><Busy activity="fix" /></p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <Banner status="error" title="The fix did not run" description={error} collapsible={false} />}
 
       {fix && preview && (
-        <div className="preview" role="dialog" aria-label="Preview change">
-          <h3>Preview: {fix.label}</h3>
+        <section className="preview" aria-label="Preview change" onKeyDown={(e) => { if (e.key === 'Escape') cancel() }}>
+          <h3 ref={heading} tabIndex={-1}>Preview: {fix.label}</h3>
           <p>
             Rows {preview.rows_in.toLocaleString('en-IN')} → {preview.rows_out.toLocaleString('en-IN')}
             {preview.rows_changed !== undefined && <> · values changed {preview.rows_changed.toLocaleString('en-IN')}</>}
@@ -104,25 +126,23 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
           {preview.examples.length > 0 && (
             <table>
               <caption>Before → after (examples)</caption>
-              <tbody>{preview.examples.map((e, i) => <tr key={i}><td>{e.before ?? '—'}</td><td>→</td><td>{e.after ?? '(empty)'}</td></tr>)}</tbody>
+              <tbody>{preview.examples.map((e, i) => <tr key={i}><td>{cellText(e.before)}</td><td aria-hidden>→</td><td>{e.after == null ? '(empty)' : cellText(e.after)}</td></tr>)}</tbody>
             </table>
           )}
           {preview.failed_examples && preview.failed_examples.length > 0 && (
             <p className="muted">Not readable: {preview.failed_examples.join(' · ')}</p>
           )}
           {preview.guards.map((g) => (
-            <label key={g.code} className="guard">
-              <input type="checkbox" checked={overrides.includes(g.code)}
-                onChange={(e) => setOverrides((o) => (e.target.checked ? [...o, g.code] : o.filter((x) => x !== g.code)))} />
-              <code>{g.code}</code> {g.message} Apply anyway.
-            </label>
+            <CheckboxInput key={g.code} size="sm" label={`${g.message} Apply anyway.`} description={g.code}
+              status={{ type: 'warning', message: 'Needs your OK before Apply' }} value={overrides.includes(g.code)}
+              onChange={(on) => setOverrides((o) => (on ? [...o, g.code] : o.filter((x) => x !== g.code)))} />
           ))}
           <div className="row">
-            <button type="button" disabled={busy || blocked} onClick={applyFix}>Apply</button>
-            <button type="button" className="secondary" onClick={() => { setFix(null); setPreview(null) }}>Cancel</button>
+            <Button label="Apply" variant="primary" isDisabled={busy || blocked} tooltip={blocked ? 'Tick each warning above first' : undefined} onClick={applyFix} />
+            <Button label="Cancel" variant="ghost" onClick={cancel} />
           </div>
           <p className="muted">The original file is never changed. You can undo this step.</p>
-        </div>
+        </section>
       )}
 
       {history.length > 0 && (
@@ -131,15 +151,15 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
           <ol>
             {history.map((h) => (
               <li key={h.id} className={h.status}>
-                {OP_LABEL[h.operation] ?? h.operation} <small className="muted">{JSON.stringify(h.args)}</small>
+                {OP_LABEL[h.operation] ?? h.operation} <small className="muted">{argText(h.args)}</small>
                 {h.status === 'undone' && <small> (undone)</small>}
                 {h.status === 'superseded' && <small> (replayed on new data)</small>}
               </li>
             ))}
           </ol>
           <div className="row">
-            <button type="button" className="secondary" disabled={busy || applied.length === 0} onClick={undo}>Undo last step</button>
-            <button type="button" className="secondary" disabled={busy || applied.length === 0} onClick={checkReplay}>Check replay</button>
+            <Button size="sm" label="Undo last step" isDisabled={busy || applied.length === 0} onClick={undo} />
+            <Button size="sm" label="Check replay" isDisabled={busy || applied.length === 0} onClick={checkReplay} />
           </div>
           {replay && <p className="muted">{replay}</p>}
         </div>

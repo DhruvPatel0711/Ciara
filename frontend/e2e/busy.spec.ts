@@ -16,7 +16,7 @@ test('orbs while busy', async ({ page }) => {
   await expect(page.getByRole('status').filter({ hasText: 'Starting up' })).toBeVisible()
   await shot(page, 'busy-startup')
 
-  await page.getByLabel('Upload CSV / XLSX').setInputFiles(fileURLToPath(new URL('../../data/sample/india_sales.csv', import.meta.url)))
+  await page.locator('aside[aria-label=Files] input[type=file]').first().setInputFiles(fileURLToPath(new URL('../../data/sample/india_sales.csv', import.meta.url)))
   await expect(page.getByRole('heading', { level: 2, name: /^india_sales\.csv · / })).toBeVisible({ timeout: 60_000 })
   await hold(page, '**/api/analyses/plan')
   const ask = page.getByRole('region', { name: 'Ask a question' })

@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { api, type DatasetSummary, type UnionPreview } from './api'
 import { Busy } from './Busy'
 
@@ -47,13 +50,14 @@ export function Union({ datasets, onCreated }: { datasets: DatasetSummary[]; onC
       <ul className="picks">
         {datasets.map((d) => (
           <li key={d.id}>
-            <label><input type="checkbox" checked={picked.includes(d.id)} onChange={(e) => toggle(d.id, e.target.checked)} /> {d.filename} <small className="muted">{d.row_count?.toLocaleString('en-IN')} rows</small></label>
+            <CheckboxInput label={d.filename} description={`${d.row_count?.toLocaleString('en-IN') ?? '?'} rows`} value={picked.includes(d.id)} onChange={(on) => toggle(d.id, on)} />
           </li>
         ))}
       </ul>
-      <button type="button" disabled={busy || picked.length < 2} onClick={async () => { const p = await act(() => api.unionPreview(picked)); if (p) setPreview(p) }}>Preview column mapping</button>
+      <Button label={picked.length < 2 ? 'Tick at least two files' : 'Preview column mapping'} variant="primary" isDisabled={busy || picked.length < 2}
+        onClick={async () => { const p = await act(() => api.unionPreview(picked)); if (p) setPreview(p) }} />
       {busy && <p className="working"><Busy activity="combine" /></p>}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <Banner status="error" title="Could not combine" description={error} collapsible={false} />}
       {preview && <>
         {preview.files.map((f) => (
           <table key={f.dataset_id}>
@@ -64,16 +68,15 @@ export function Union({ datasets, onCreated }: { datasets: DatasetSummary[]; onC
                 <tr key={c.column}>
                   <td>{c.column}</td><td>{c.target}</td>
                   <td>{c.status === 'suggested'
-                    ? <label><input type="checkbox" checked={ok[f.dataset_id]?.[c.column] === c.target} onChange={(e) => confirm(f.dataset_id, c.column, c.target, e.target.checked)} /> Rename {c.column} → {c.target} <small className="muted">({c.why})</small></label>
+                    ? <CheckboxInput size="sm" label={`Rename ${c.column} → ${c.target}`} description={c.why} value={ok[f.dataset_id]?.[c.column] === c.target} onChange={(on) => confirm(f.dataset_id, c.column, c.target, on)} />
                     : STATUS[c.status]}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         ))}
-        <button type="button" disabled={busy || pending} onClick={async () => { const d = await act(() => api.union(picked, ok)); if (d) onCreated(d) }}>
-          {pending ? 'Confirm every suggested rename first' : 'Combine into a new dataset'}
-        </button>
+        <Button label={pending ? 'Confirm every suggested rename first' : 'Combine into a new dataset'} variant="primary" isDisabled={busy || pending}
+          onClick={async () => { const d = await act(() => api.union(picked, ok)); if (d) onCreated(d) }} />
       </>}
     </section>
   )

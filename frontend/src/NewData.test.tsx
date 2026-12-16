@@ -9,7 +9,8 @@ const preview = (over: object) => ({ mode: 'append', upload_sha256: 'a'.repeat(6
 
 function pick() {
   const file = new File(['x'], 'more.csv', { type: 'text/csv' })
-  fireEvent.change(screen.getByLabelText('New file for this dataset'), { target: { files: [file] } })
+  const input = screen.getAllByLabelText('New file for this dataset').find((e) => e instanceof HTMLInputElement && e.type === 'file')!
+  fireEvent.change(input, { target: { files: [file] } })
   fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
 }
 
@@ -43,9 +44,9 @@ test('watch: start sends the typed path and the mode asked once; the status show
   vi.stubGlobal('fetch', fetchMock)
   render(<WatchSource datasetId="d1" onProfile={() => {}} />)
   fireEvent.change(await screen.findByLabelText('Full path of a file or folder'), { target: { value: 'D:\\exports' } })
-  fireEvent.click(screen.getByLabelText(/Each new file replaces/))
+  fireEvent.click(screen.getByRole('radio', { name: /Each new file replaces/ }))
   fireEvent.click(screen.getByRole('button', { name: 'Start watching' }))
-  expect((await screen.findByRole('status')).textContent).toContain('files already there are not')
+  expect((await screen.findByText(/files already there are not/)).getAttribute('role')).toBe('status')
   expect(JSON.parse(String(fetchMock.mock.calls.find(([, i]) => i?.method === 'PUT')![1]!.body))).toEqual({ path: 'D:\\exports', mode: 'replace' })
   fireEvent.click(screen.getByRole('button', { name: 'Check now' }))
   expect((await screen.findByText(/dec.csv: replace, 80 rows now/)).textContent).toContain('Watching the folder')

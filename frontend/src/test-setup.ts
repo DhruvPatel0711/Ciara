@@ -2,3 +2,7 @@ import { vi } from 'vitest'
 
 // jsdom has no canvas: every test gets an inert orb
 vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
+
+// jsdom has no modal <dialog>: open and close by the attribute, enough for Astryx Dialog and AlertDialog
+HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.open = true }
+HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.open = false }

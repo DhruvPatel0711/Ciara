@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type NewDataMode, type NewDataPreview, type Profile, type Watch } from './api'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { FileInput } from '@astryxdesign/core/FileInput'
+import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList'
+import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
 
@@ -25,13 +30,14 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
   return (
     <section className="newdata" aria-labelledby="newdata-h">
       <h3 id="newdata-h">Add new data</h3>
-      <label>New file for this dataset <input type="file" accept=".csv,.tsv,.txt,.parquet,.json" onChange={(e) => { setFile(e.target.files?.[0] ?? null); reset() }} /></label>
-      <fieldset>
-        <legend>What to do with it</legend>
-        <label><input type="radio" name="nd-mode" checked={mode === 'append'} onChange={() => { setMode('append'); reset() }} /> Append (rows already here are skipped)</label>
-        <label><input type="radio" name="nd-mode" checked={mode === 'replace'} onChange={() => { setMode('replace'); reset() }} /> Replace all rows</label>
-      </fieldset>
-      <button type="button" disabled={!file || busy} onClick={() => act(async () => { setDone(null); setPreview(await api.previewNewData(datasetId, file!, mode)) })}>Preview</button>
+      <FileInput label="New file for this dataset" accept=".csv,.tsv,.txt,.parquet,.json" value={file}
+        onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); reset() }} />
+      <RadioList label="What to do with it" size="sm" orientation="horizontal" value={mode} onChange={(m) => { setMode(m as NewDataMode); reset() }}>
+        <RadioListItem value="append" label="Append" description="Rows already here are skipped" />
+        <RadioListItem value="replace" label="Replace all rows" />
+      </RadioList>
+      <Button label={file ? 'Preview' : 'Choose a file first'} isDisabled={!file || busy}
+        onClick={() => act(async () => { setDone(null); setPreview(await api.previewNewData(datasetId, file!, mode)) })} />
       {busy && <p className="working"><Busy activity="newRows" /></p>}
       {preview && (
         <div role="region" aria-label="New data preview">
@@ -49,16 +55,19 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
             </p>
           )}
           {preview.pauses.length > 0 && (
-            <ul className="warnings" aria-label={preview.blocked ? 'Blocked' : 'Dashboard refresh will wait'}>
-              {preview.pauses.map((p) => <li key={p.code + p.message}><code>{p.code}</code> {p.message}</li>)}
-            </ul>
+            <Banner status={preview.blocked ? 'error' : 'warning'} collapsible={false}
+              title={preview.blocked ? 'Blocked: fix this before the data can change' : 'The dashboard refresh will wait for you'}>
+              <ul className="plain" aria-label={preview.blocked ? 'Blocked' : 'Dashboard refresh will wait'}>
+                {preview.pauses.map((p) => <li key={p.code + p.message}><code>{p.code}</code> {p.message}</li>)}
+              </ul>
+            </Banner>
           )}
           {!preview.blocked && !done && (
-            <button type="button" disabled={busy} onClick={() => act(async () => {
+            <Button variant="primary" label={preview.mode === 'append' ? 'Append these rows' : 'Replace the data'} isDisabled={busy} onClick={() => act(async () => {
               const r = await api.applyNewData(datasetId, preview.upload_sha256, preview.mode)
               onProfile(r.profile)
               setDone({ rows: r.profile.row_count, refresh: r.refresh_run_id, paused: r.pauses.length > 0 })
-            })}>{preview.mode === 'append' ? 'Append these rows' : 'Replace the data'}</button>
+            })} />
           )}
         </div>
       )}
@@ -69,7 +78,7 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
         </p>
       )}
       {done?.refresh && <RunProgress runId={done.refresh} />}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <Banner status="error" title="Could not add the data" description={error} collapsible={false} />}
       <WatchSource datasetId={datasetId} onProfile={onProfile} />
     </section>
   )
@@ -115,21 +124,23 @@ export function WatchSource({ datasetId, onProfile }: { datasetId: string; onPro
             {watch.kind === 'postgres' ? 'Following the database table' : `Watching the ${watch.kind}`} <code>{watch.path}</code> ({watch.mode}, checked every {watch.interval_s} s).{' '}
             {watch.message ?? ({ folder: 'New files that land here are taken; files already there are not.', file: 'Changes to this file are taken.', postgres: 'Changes in the table are taken.' })[watch.kind]}
           </p>
-          <button type="button" onClick={() => act(async () => setWatch(await api.checkWatch(datasetId)))}>Check now</button>{' '}
-          <button type="button" onClick={() => act(async () => { await api.stopWatch(datasetId); setWatch(null) })}>Stop watching</button>
+          <div className="row">
+            <Button label="Check now" onClick={() => act(async () => setWatch(await api.checkWatch(datasetId)))} />
+            <Button label="Stop watching" variant="ghost" onClick={() => act(async () => { await api.stopWatch(datasetId); setWatch(null) })} />
+          </div>
         </>
       ) : (
         <>
-          <label>Full path of a file or folder <input type="text" value={path} placeholder="D:\exports\sales" onChange={(e) => setPath(e.target.value)} /></label>
-          <fieldset>
-            <legend>When a new or changed file arrives</legend>
-            <label><input type="radio" name="w-mode" checked={mode === 'append'} onChange={() => setMode('append')} /> Add each new file's rows (rows already here are skipped)</label>
-            <label><input type="radio" name="w-mode" checked={mode === 'replace'} onChange={() => setMode('replace')} /> Each new file replaces all rows</label>
-          </fieldset>
-          <button type="button" disabled={!path.trim()} onClick={() => act(async () => setWatch(await api.startWatch(datasetId, path, mode)))}>Start watching</button>
+          <TextInput label="Full path of a file or folder" value={path} placeholder="D:\exports\sales" width={420} onChange={setPath} />
+          <RadioList label="When a new or changed file arrives" size="sm" value={mode} onChange={(m) => setMode(m as NewDataMode)}>
+            <RadioListItem value="append" label="Add each new file's rows" description="Rows already here are skipped" />
+            <RadioListItem value="replace" label="Each new file replaces all rows" />
+          </RadioList>
+          <Button label={path.trim() ? 'Start watching' : 'Type a path first'} isDisabled={!path.trim()}
+            onClick={() => act(async () => setWatch(await api.startWatch(datasetId, path, mode)))} />
         </>
       )}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <Banner status="error" title="Watch failed" description={error} collapsible={false} />}
     </div>
   )
 }
