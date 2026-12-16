@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
-import { ThinkingOrb } from 'thinking-orbs'
+import { Busy } from './Busy'
 import { Ask } from './Ask'
 import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
@@ -16,7 +16,7 @@ import { Union } from './Union'
 
 export default function App() {
   const mode = useMode()
-  const [health, setHealth] = useState<Health | null>(null)
+  const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [active, setActive] = useState<DatasetSummary | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
@@ -79,8 +79,8 @@ export default function App() {
     <div className="app">
       <header>
         <h1>Ciara</h1>
-        <span className={`status ${health?.db === 'ok' ? 'ok' : 'bad'}`}>
-          {health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'}
+        <span className={`status ${health === undefined ? '' : health?.db === 'ok' ? 'ok' : 'bad'}`}>
+          {health === undefined ? <Busy activity="startup" /> : health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'}
         </span>
         <button type="button" className="mode" aria-pressed={mode === 'dark'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>
           Dark mode
@@ -89,7 +89,7 @@ export default function App() {
 
       <aside className="left" aria-label="Files">
         <label className="upload">
-          {busy ? <><ThinkingOrb state="searching" size={20} theme="light" aria-label="Profiling file" /> Profiling…</> : 'Upload CSV / XLSX'}
+          {busy ? <Busy activity="upload" inline /> : 'Upload CSV / XLSX'}
           <input type="file" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" disabled={busy} onChange={(e) => onUpload(e.target.files?.[0])} />
         </label>
         <DbImport onImported={(d) => { setDatasets((ds) => [d, ...ds]); setView('dataset'); setActive(d); setProfile(d.profile) }} />
@@ -122,13 +122,13 @@ export default function App() {
         {view === 'dashboard' && <Dashboard />}
         {view === 'union' && <Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {view === 'dataset' && error && <p className="error" role="alert">{error}</p>}
-        {view === 'dataset' && !profile && !error && <p className="empty">{active ? 'Loading data card…' : 'Upload a file to see its data card.'}</p>}
+        {view === 'dataset' && !profile && !error && <p className="empty">{active ? <Busy activity="upload" /> : 'Upload a file to see its data card.'}</p>}
         {view === 'dataset' && profile?.stage && active && (
           <>
             <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
             {profile.stage === 'preview'
               ? <>
-                  <p className="muted" role="status"><ThinkingOrb state="searching" size={20} theme="light" aria-hidden /> First look from the start of the file. Building the full data card…</p>
+                  <p className="muted">First look from the start of the file.</p>
                   {profile.run_id && <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} />}
                 </>
               : <p className="error" role="alert">The full data card could not be built: {profile.error?.message}</p>}

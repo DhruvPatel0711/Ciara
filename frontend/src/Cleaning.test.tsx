@@ -3,7 +3,6 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { Profile } from './api'
 import { Cleaning } from './Cleaning'
 
-vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const fix = { label: 'Day first (dd/mm/yyyy)', operation: 'cast_date', args: { column: 'order_date', format: 'dmy_slash' } }

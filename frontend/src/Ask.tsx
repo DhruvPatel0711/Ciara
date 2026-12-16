@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ThinkingOrb } from 'thinking-orbs'
+import { Busy } from './Busy'
 import { api, type Plan, type Run } from './api'
 import { PlannerBadge, Result } from './Results'
 import { RunProgress } from './RunProgress'
@@ -96,13 +96,8 @@ export function Ask({ datasetId, suggestions = [] }: { datasetId: string; sugges
         )}
       </form>
 
-      {busy && (
-        <p className="working">
-          <ThinkingOrb state="solving" size={20} theme="light" aria-label={busy === 'planning' ? 'Planning' : 'Running analysis'} />
-          {busy === 'planning' ? ' Planning…' : ' Calculating…'}
-        </p>
-      )}
-      {running && <RunProgress runId={running} />}
+      {busy && !running && <p className="working"><Busy activity={busy === 'planning' ? 'plan' : 'calc'} /></p>}
+      {running && <RunProgress runId={running} size={64} />}
       {error && <p className="error" role="alert">{error}</p>}
 
       {plan && (

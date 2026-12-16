@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ThinkingOrb } from 'thinking-orbs'
+import { Busy } from './Busy'
 import { api, type Fix, type Profile, type TransformPreview, type TransformStep } from './api'
 
 type Props = { datasetId: string; profile: Profile; onProfile: (p: Profile) => void }
@@ -89,7 +89,7 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
         </ul>
       )}
 
-      {busy && <p className="working"><ThinkingOrb state="working" size={20} theme="light" aria-label="Working" /> Working…</p>}
+      {busy && <p className="working"><Busy activity="fix" /></p>}
       {error && <p className="error" role="alert">{error}</p>}
 
       {fix && preview && (

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ThinkingOrb } from 'thinking-orbs'
+import { Busy } from './Busy'
 import { api, type JoinPreview, type Relationship } from './api'
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
@@ -89,7 +89,7 @@ export function Relationships() {
       <h2>Relationships between files</h2>
       <p className="muted">Ciara compares values across your files to suggest how they connect. Nothing is joined until you approve it, and approval only records the link.</p>
       <button type="button" className="primary" disabled={busy} onClick={find}>Find relationships</button>
-      {busy && <p className="working"><ThinkingOrb state="connecting" size={20} theme="light" aria-label="Comparing files" /> Comparing files…</p>}
+      {busy && <p className="working"><Busy activity="joins" /></p>}
       {error && <p className="error" role="alert">{error}</p>}
       <Graph rels={rels} />
       {rels.length === 0 && !busy && <p className="empty">No relationships yet. Upload two or more related files, then press Find.</p>}

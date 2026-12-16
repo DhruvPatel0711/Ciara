@@ -1,6 +1,7 @@
 import type { Analysis, CohortRun, CompareRun, DecompositionRun, Planner, ReportRun, Run, SqlRun } from './api'
 import { useState } from 'react'
 import { api } from './api'
+import { Busy } from './Busy'
 import { Chart } from './Chart'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
@@ -285,7 +286,7 @@ function Pin({ runId }: { runId: string }) {
   }
   return (
     <p className="pin">
-      <button type="button" disabled={state !== 'idle'} onClick={pin}>{state === 'pinned' ? 'Pinned to dashboard' : state === 'busy' ? 'Pinning…' : 'Pin to dashboard'}</button>
+      <button type="button" disabled={state !== 'idle'} onClick={pin}>{state === 'pinned' ? 'Pinned to dashboard' : state === 'busy' ? <Busy activity="pin" inline /> : 'Pin to dashboard'}</button>
       {error && <span className="error" role="alert"> {error}</span>}
     </p>
   )

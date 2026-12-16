@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type Retention } from './api'
+import { Busy } from './Busy'
 
 const mb = (b: number) => `${(b / 2 ** 20).toLocaleString('en-IN', { maximumFractionDigits: 1 })} MB`
 
@@ -9,10 +10,12 @@ export function Storage() {
   const [found, setFound] = useState<Retention | null>(null)
   const [done, setDone] = useState<Retention | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
   async function act(fn: () => Promise<void>) {
+    setBusy(true)
     setError(null)
-    try { await fn() } catch (e) { setError((e as Error).message) }
+    try { await fn() } catch (e) { setError((e as Error).message) } finally { setBusy(false) }
   }
 
   return (
@@ -23,12 +26,13 @@ export function Storage() {
         Older than (days){' '}
         <input type="number" min={1} max={3650} value={days} onChange={(e) => { setDays(Number(e.target.value)); setFound(null); setDone(null) }} />
       </label>{' '}
-      <button type="button" onClick={() => act(async () => { setDone(null); setFound(await api.retention(days)) })}>Find old files</button>
+      <button type="button" disabled={busy} onClick={() => act(async () => { setDone(null); setFound(await api.retention(days)) })}>Find old files</button>
+      {busy && <p className="working"><Busy activity="storage" /></p>}
       {found && (
         <p role="status">
           {found.runs} run{found.runs === 1 ? '' : 's'} and {found.derived_files} cache file{found.derived_files === 1 ? '' : 's'} ({mb(found.bytes)}).{' '}
           {found.runs + found.derived_files > 0 && (
-            <button type="button" onClick={() => act(async () => { setDone(await api.removeOld(days)); setFound(null) })}>
+            <button type="button" disabled={busy} onClick={() => act(async () => { setDone(await api.removeOld(days)); setFound(null) })}>
               Delete them (cannot be undone)
             </button>
           )}

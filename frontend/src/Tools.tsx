@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type Code, type CodebookDraft, type Profile, type Run } from './api'
+import { Busy } from './Busy'
 import { Result } from './Results'
 
 const NUMERIC = /INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC/i
@@ -77,13 +78,13 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
   const [text, setText] = useState(texts.find((t) => cols.find((c) => c.name === t)?.semantic_type === 'free_text') ?? texts[0] ?? '')
   const [codes, setCodes] = useState('')
   const [draft, setDraft] = useState<CodebookDraft | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'calc' | 'draft' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [run, setRun] = useState<Run | null>(null)
 
   async function go(e: React.FormEvent) {
     e.preventDefault()
-    setBusy(true)
+    setBusy('calc')
     setError(null)
     setRun(null)
     try {
@@ -96,12 +97,12 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     } catch (err) {
       setError((err as Error).message)
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   async function propose() {
-    setBusy(true)
+    setBusy('draft')
     setError(null)
     try {
       const d = await api.proposeCodebook(datasetId, text)
@@ -110,7 +111,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     } catch (err) {
       setError((err as Error).message)
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -164,13 +165,13 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
         </>}
         {tool === 'codebook' && <>
           <Pick label="Text column" value={text} options={texts} onChange={(v) => { setText(v); setDraft(null) }} />
-          <button type="button" disabled={busy || !text} onClick={propose}>Draft themes with the local model</button>
+          <button type="button" disabled={!!busy || !text} onClick={propose}>{busy === 'draft' ? <Busy activity="draft" inline /> : 'Draft themes with the local model'}</button>
           {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.{draft.dropped_keywords.length > 0 && ` Dropped because no answer contains them: ${draft.dropped_keywords.join('; ')}.`}</p>}
           <label>Themes <small className="muted">(one a line: Name: keyword, keyword)</small>
             <textarea rows={6} value={codes} onChange={(e) => setCodes(e.target.value)} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} />
           </label>
         </>}
-        <button type="submit" disabled={busy || !ready}>{busy ? 'Calculating…' : tool === 'codebook' ? 'Approve and count' : 'Run'}</button>
+        <button type="submit" disabled={!!busy || !ready}>{busy === 'calc' ? <Busy activity="calc" inline /> : tool === 'codebook' ? 'Approve and count' : 'Run'}</button>
       </form>
       {error && <p className="error" role="alert">{error}</p>}
       {run && <Result run={run} />}

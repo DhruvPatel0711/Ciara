@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type NewDataMode, type NewDataPreview, type Profile, type Watch } from './api'
+import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
 
 const n = (x: number) => x.toLocaleString('en-IN')
@@ -31,6 +32,7 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
         <label><input type="radio" name="nd-mode" checked={mode === 'replace'} onChange={() => { setMode('replace'); reset() }} /> Replace all rows</label>
       </fieldset>
       <button type="button" disabled={!file || busy} onClick={() => act(async () => { setDone(null); setPreview(await api.previewNewData(datasetId, file!, mode)) })}>Preview</button>
+      {busy && <p className="working"><Busy activity="newRows" /></p>}
       {preview && (
         <div role="region" aria-label="New data preview">
           <p>

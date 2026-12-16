@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Relationships } from './Relationships'
 
-vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const rel = {

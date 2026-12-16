@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Ask } from './Ask'
 
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
-vi.mock('thinking-orbs', () => ({ ThinkingOrb: () => null }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 beforeEach(() => vi.stubGlobal('EventSource', class { addEventListener() {} close() {} }))  // run progress stream: tested in RunProgress.test
 

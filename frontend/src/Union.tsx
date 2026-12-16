@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api, type DatasetSummary, type UnionPreview } from './api'
+import { Busy } from './Busy'
 
 const STATUS: Record<string, string> = { same: 'same name', renamed: 'renamed (case or punctuation)', suggested: 'suggested: confirm', extra: 'kept as its own column' }
 
@@ -51,6 +52,7 @@ export function Union({ datasets, onCreated }: { datasets: DatasetSummary[]; onC
         ))}
       </ul>
       <button type="button" disabled={busy || picked.length < 2} onClick={async () => { const p = await act(() => api.unionPreview(picked)); if (p) setPreview(p) }}>Preview column mapping</button>
+      {busy && <p className="working"><Busy activity="combine" /></p>}
       {error && <p className="error" role="alert">{error}</p>}
       {preview && <>
         {preview.files.map((f) => (

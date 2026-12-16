@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
+import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
 
 const POLL_MS = 3000  // shortcut: polls for a new refresh run; a dashboard-wide event stream could replace it
@@ -83,7 +84,7 @@ export function Dashboard() {
             seen.current = b.last_refresh_run_id
             setBoard(b)
           } finally { setBusy(false) }
-        })}>{busy || live ? 'Refreshing…' : 'Refresh'}</button>
+        })}>{busy && !live ? <Busy activity="refresh" inline /> : 'Refresh'}</button>
       )}
       {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
         setLive(null)

@@ -1,14 +1,17 @@
 import { useEffect, useState } from 'react'
 import type { RunEvent, RunState } from './api'
+import { Orb, type Activity } from './Busy'
 
 const LABEL: Record<RunState, string> = {
   queued: 'Queued', profiling: 'Profiling', waiting_for_user: 'Waiting for your approval', running: 'Running',
   validating: 'Checking', complete: 'Done', failed: 'Failed', cancelled: 'Cancelled',
 }
 const END: RunState[] = ['complete', 'failed', 'cancelled']
+// every live stage has an orb; the end states have none
+const ORB: Partial<Record<RunState, Activity>> = { queued: 'queued', profiling: 'fullCard', waiting_for_user: 'approval', running: 'calc', validating: 'check' }
 
 /** Live state of one run from GET /api/runs/{id}/events; calls onEnd once the run completes, fails or is cancelled. */
-export function RunProgress({ runId, onEnd }: { runId: string; onEnd?: (e: RunEvent) => void }) {
+export function RunProgress({ runId, onEnd, size = 20 }: { runId: string; onEnd?: (e: RunEvent) => void; size?: 20 | 64 }) {
   const [events, setEvents] = useState<RunEvent[]>([])
 
   useEffect(() => {
@@ -29,12 +32,15 @@ export function RunProgress({ runId, onEnd }: { runId: string; onEnd?: (e: RunEv
   const steps = events.filter((e, i) => events[i + 1]?.state !== e.state)
   return (
     <ol className="progress" aria-label="Run progress" aria-live="polite">
-      {steps.map((e, i) => (
-        <li key={e.seq} className={i === steps.length - 1 && !END.includes(e.state) ? 'current' : e.state}>
-          {LABEL[e.state]}{e.pct != null && e.state === 'profiling' ? ` ${e.pct}%` : ''}
+      {steps.map((e, i) => {
+        const orb = i === steps.length - 1 && ORB[e.state]
+        return (
+        <li key={e.seq} className={orb ? 'current' : e.state}>
+          {orb && <Orb activity={orb} size={size} />}{LABEL[e.state]}{e.pct != null && e.state === 'profiling' ? ` ${e.pct}%` : ''}
           {e.message && e.state !== 'complete' && <small className="muted"> · {e.message}</small>}
         </li>
-      ))}
+        )
+      })}
     </ol>
   )
 }

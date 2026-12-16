@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Busy } from './Busy'
 import { api, type DatasetSummary, type NewDataMode, type Profile } from './api'
 
 /** D4: import a table from a database named in DB_SOURCES (.env). Hidden when no source is set up. */
@@ -47,7 +48,7 @@ export function DbImport({ onImported }: { onImported: (d: DatasetSummary & { pr
         <label><input type="radio" name="db-mode" checked={mode === 'append'} onChange={() => setMode('append')} /> Add new rows only (for tables whose rows never change)</label>
       </fieldset>
       <button type="button" disabled={busy || !table} onClick={() => act(async () => onImported(await api.importTable(source, table, mode)))}>
-        {busy ? 'Reading…' : 'Import and follow'}
+        {busy ? <Busy activity="dbRead" inline /> : 'Import and follow'}
       </button>
       {error && <p className="error" role="alert">{error}</p>}
     </details>
