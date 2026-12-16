@@ -10,12 +10,15 @@ import { NewData } from './NewData'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
 import { Tools } from './Tools'
-import { setMode, useMode } from './mode'
+import { setMode, setPalette, useMode, usePalette } from './mode'
+import { PALETTES } from './palettes'
 import { Storage } from './Storage'
 import { Union } from './Union'
 
 export default function App() {
   const mode = useMode()
+  const palette = usePalette()
+  const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [active, setActive] = useState<DatasetSummary | null>(null)
@@ -82,6 +85,12 @@ export default function App() {
         <span className={`status ${health === undefined ? '' : health?.db === 'ok' ? 'ok' : 'bad'}`}>
           {health === undefined ? <Busy activity="startup" /> : health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'}
         </span>
+        <label className="palette">
+          <span className="swatches" aria-hidden>{Object.values(swatches).map((c) => <i key={c} style={{ background: c }} />)}</span>
+          <select aria-label="Colour palette" value={palette} onChange={(e) => setPalette(e.target.value)}>
+            {PALETTES.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </label>
         <button type="button" className="mode" aria-pressed={mode === 'dark'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')}>
           Dark mode
         </button>

@@ -248,6 +248,20 @@ Indigo, Ember in that order, then their tints.
 Astryx mapping: `--color-accent` and `--color-info` are Indigo, `--color-success` is Teal, `--color-warning` and
 `--color-error` are both Ember. The `*-muted` tokens are the tinted backgrounds, with `--color-on-*-muted` as their text.
 
+### Palettes (golden-ratio rule)
+The header has a palette switcher with 11 palettes; the choice is saved as `ciara-palette`, on `<html data-palette>`.
+`src/palettes.ts` generates every palette from one rule in HSB, where φ = 1.618:
+- **Main** is the action colour, hue H.
+- **Accent** is H − 137.5° (the golden angle) at brightness 95%. It is the data colour.
+- **Light** is Main with saturation × 0.382 (cut by 61.8%) at brightness 81%. It is the action colour in dark mode.
+- **Dark** is Main with brightness × 0.382. Brightness × 0.382² is the action tint in dark mode.
+Each swatch is moved only as far as AA needs (text 4.5:1, borders 3:1); `src/palettes.test.ts` checks all 11 in
+both modes. Ember is the same in every palette, so status never changes meaning.
+The main hues walk the golden angle from Ridge Indigo (244.5°). A hue whose main or accent would fall in Ember's warm
+band (345°–60°) is skipped. The palettes override the Astryx tokens above from an unlayered style. The
+front-matter tokens still describe the original Sierra; the switcher's Sierra uses the rule's green data colour
+(`#49A82F` fill, `#367D23` text) in place of Pine Teal.
+
 ## Typography
 
 One system sans stack (`system-ui`, Segoe UI, Roboto) and one mono stack (`ui-monospace`, Cascadia Mono, Consolas).

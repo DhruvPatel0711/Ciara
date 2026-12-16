@@ -24,3 +24,19 @@ export function setMode(next: Mode) {
 export function useMode(): Mode {
   return useSyncExternalStore(fn => { listeners.add(fn); return () => listeners.delete(fn) }, () => mode)
 }
+
+// Colour palette: same pattern as the mode, on <html data-palette>; set early by index.html. Ids come from palettes.ts.
+export const PALETTE_KEY = 'ciara-palette'
+let palette = typeof window === 'undefined' ? 'sierra' : localStorage.getItem(PALETTE_KEY) ?? 'sierra'
+const paletteListeners = new Set<() => void>()
+
+export function setPalette(next: string) {
+  palette = next
+  localStorage.setItem(PALETTE_KEY, next)
+  document.documentElement.dataset.palette = next
+  paletteListeners.forEach(fn => fn())
+}
+
+export function usePalette(): string {
+  return useSyncExternalStore(fn => { paletteListeners.add(fn); return () => paletteListeners.delete(fn) }, () => palette)
+}

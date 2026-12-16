@@ -1,5 +1,6 @@
 import { ThinkingOrb, type OrbState } from 'thinking-orbs'
-import { useMode } from './mode'
+import { useMode, usePalette } from './mode'
+import { PALETTES } from './palettes'
 
 /** Every loading state in the app: which orb animation it shows and the plain words beside it. */
 export const BUSY = {
@@ -24,14 +25,13 @@ export const BUSY = {
 } satisfies Record<string, { state: OrbState; words: string }>
 export type Activity = keyof typeof BUSY
 
-// Orb ink: Ridge Indigo, or Sierra Ember while the app waits for the user (text-column hex, AA on paper; see DESIGN.md).
-const INK = { light: { accent: '#4338CA', wait: '#C2410C' }, dark: { accent: '#8B87FF', wait: '#FF8A5B' } }
-
 /** The orb alone, decorative: the words next to it carry the meaning. */
 export function Orb({ activity, size = 20 }: { activity: Activity; size?: 20 | 64 }) {
-  const ink = INK[useMode()]
+  // ink: the palette's action colour, or Ember (attention) while the app waits for the user
+  const id = usePalette()
+  const roles = (PALETTES.find((p) => p.id === id) ?? PALETTES[0])[useMode()]
   const { state } = BUSY[activity]
-  return <ThinkingOrb state={state} size={size} theme="auto" color={state === 'listening' ? ink.wait : ink.accent} aria-hidden />
+  return <ThinkingOrb state={state} size={size} theme="auto" color={(state === 'listening' ? roles.attention : roles.accent).text} aria-hidden />
 }
 
 /** Orb plus words. `inline` drops role="status" for use inside a button or an existing live region. */

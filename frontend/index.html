@@ -9,6 +9,8 @@
     <script>
       try { var m = localStorage.getItem('ciara-theme') } catch (e) {}
       document.documentElement.dataset.theme = m === 'light' || m === 'dark' ? m : matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      try { var p = localStorage.getItem('ciara-palette') } catch (e) {}
+      document.documentElement.dataset.palette = p || 'sierra'
     </script>
   </head>
   <body>

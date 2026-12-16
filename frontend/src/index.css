@@ -41,6 +41,9 @@ h1 { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); m
 .status.ok { color: var(--color-text-success); }
 .status.bad { color: var(--color-text-error); }
 header .mode { font-size: var(--font-size-sm); }
+header .palette { display: inline-flex; align-items: center; gap: var(--spacing-2); font-size: var(--font-size-sm); }
+header .swatches { display: inline-flex; }
+header .swatches i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--color-border-emphasized); margin-left: -3px; }
 header .mode[aria-pressed=true] { background: var(--color-accent-muted); color: var(--color-text-accent); }
 
 .left, .right { padding: var(--spacing-4); background: var(--color-background-surface); overflow: auto; }
