@@ -1,3 +1,5 @@
+import { Button } from '@astryxdesign/core/Button'
+import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { useEffect, useState } from 'react'
 import { Busy } from './Busy'
 import { api, type JoinPreview, type Relationship } from './api'
@@ -14,6 +16,7 @@ function Graph({ rels }: { rels: Relationship[] }) {
     const a = (2 * Math.PI * i) / names.length - Math.PI / 2
     return [n, { x: cx + rad * 1.6 * Math.cos(a), y: cy + rad * Math.sin(a) }]
   }))
+  const half = (n: string) => Math.max(70, n.length * 3.6 + 14)  // pill fits the filename at the 13px label size
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="graph" role="img"
       aria-label={`Relationship graph: ${rels.map((r) => `${r.left_filename} ${r.left_column} to ${r.right_filename} ${r.right_column}${r.approved ? ' (approved)' : ''}`).join('; ')}`}>
@@ -28,7 +31,7 @@ function Graph({ rels }: { rels: Relationship[] }) {
       })}
       {names.map((n) => (
         <g key={n}>
-          <rect x={pos[n].x - 70} y={pos[n].y - 14} width={140} height={28} rx={14} className="node" />
+          <rect x={pos[n].x - half(n)} y={pos[n].y - 14} width={2 * half(n)} height={28} rx={14} className="node" />
           <text x={pos[n].x} y={pos[n].y + 4} textAnchor="middle" className="node-label">{n}</text>
         </g>
       ))}
@@ -88,7 +91,7 @@ export function Relationships() {
     <section className="relationships" aria-label="Relationships between files">
       <h2>Relationships between files</h2>
       <p className="muted">Ciara compares values across your files to suggest how they connect. Nothing is joined until you approve it, and approval only records the link.</p>
-      <button type="button" className="primary" disabled={busy} onClick={find}>Find relationships</button>
+      <Button variant="primary" label="Find relationships" isDisabled={busy} onClick={find} />
       {busy && <p className="working"><Busy activity="joins" /></p>}
       {error && <p className="error" role="alert">{error}</p>}
       <Graph rels={rels} />
@@ -107,7 +110,7 @@ export function Relationships() {
               {r.evidence.overlap.toLocaleString('en-IN')} shared values
               {r.evidence.unmatched_left_examples.length > 0 && <> · not found: {r.evidence.unmatched_left_examples.join(', ')}</>}
             </small>
-            {!r.approved && <div><button type="button" disabled={busy} onClick={() => check(r.id)}>Check join</button></div>}
+            {!r.approved && <div><Button size="sm" label="Check join" isDisabled={busy} onClick={() => check(r.id)} /></div>}
             {open === r.id && preview && (
               <div className="preview">
                 <p>
@@ -115,17 +118,17 @@ export function Relationships() {
                   rows with no match {preview.unmatched_left_rows.toLocaleString('en-IN')}
                 </p>
                 {preview.totals.length > 0 && (
-                  <table>
+                  <Table density="compact">
                     <caption>Totals before and after the join</caption>
-                    <thead><tr><th>Measure</th><th className="n">Before</th><th className="n">After</th></tr></thead>
-                    <tbody>
+                    <TableHeader><Tr><Th>Measure</Th><Th className="n">Before</Th><Th className="n">After</Th></Tr></TableHeader>
+                    <TableBody>
                       {preview.totals.map((t) => (
-                        <tr key={t.measure} className={t.after !== t.before ? 'bad' : ''}>
-                          <td>{t.measure}</td><td className="n">{inr.format(t.before)}</td><td className="n">{inr.format(t.after)}</td>
-                        </tr>
+                        <Tr key={t.measure} className={t.after !== t.before ? 'bad' : undefined}>
+                          <Td>{t.measure}</Td><Td className="n">{inr.format(t.before)}</Td><Td className="n">{inr.format(t.after)}</Td>
+                        </Tr>
                       ))}
-                    </tbody>
-                  </table>
+                    </TableBody>
+                  </Table>
                 )}
                 {preview.guards.map((g) => (
                   <label key={g.code} className="guard">
@@ -135,7 +138,7 @@ export function Relationships() {
                     {g.options && <> Safer: {g.options.join('; ')}.</>} Record anyway.
                   </label>
                 ))}
-                <button type="button" className="primary" disabled={busy || blocked} onClick={() => approve(r.id)}>Approve relationship</button>
+                <Button variant="primary" label="Approve relationship" isDisabled={busy || blocked} onClick={() => approve(r.id)} />
               </div>
             )}
           </li>

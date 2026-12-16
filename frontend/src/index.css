@@ -103,7 +103,7 @@ a { color: var(--color-text-accent); }
 .graph { width: 100%; max-width: 640px; margin: var(--spacing-4) 0; }
 .graph .edge { stroke: var(--color-text-secondary); stroke-width: 1; stroke-dasharray: 5 4; }
 .graph .edge.approved { stroke: var(--color-success); stroke-dasharray: none; stroke-width: 2; }
-.graph .edge-label { font-size: 11px; fill: var(--color-text-secondary); }
+.graph .edge-label { font-size: 11px; fill: var(--color-text-secondary); paint-order: stroke; stroke: var(--color-background-body); stroke-width: 4px; }  /* halo: label stays readable over its edge */
 .graph .node { fill: var(--color-background-muted); stroke: var(--color-accent); }
 .graph .node-label { font-size: var(--font-size-sm); fill: var(--color-text-primary); }
 .rel-list { list-style: none; padding: 0; }
@@ -139,7 +139,7 @@ tr.bad td { color: var(--color-text-error); font-weight: var(--font-weight-semib
 .picks { list-style: none; padding: 0; margin: var(--spacing-2) 0 var(--spacing-3); }
 .picks li { padding: var(--spacing-1) 0; }
 
-.tile { border: 1px solid var(--color-border); border-radius: var(--radius-element); padding: var(--spacing-3) var(--spacing-4); margin: var(--spacing-4) 0; background: var(--color-background-surface); }
+.tile > h3 { margin-top: 0; }
 .tile tr.changed td { background: var(--color-accent-muted); }
 .pin { margin: var(--spacing-1) 0 var(--spacing-2); }
 .newdata { margin: var(--spacing-4) 0; }

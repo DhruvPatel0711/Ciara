@@ -51,12 +51,12 @@ def render_html(rep: dict) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en-IN"><head><meta charset="utf-8"><title>{e(rep['title'])}</title>
 <style>
-body{{font-family:Inter,system-ui,sans-serif;color:#2b2620;max-width:880px;margin:40px auto;padding:0 20px;line-height:1.5}}
-h1{{font-size:24px}} h2{{font-size:17px;margin-top:32px;border-bottom:1px solid #ece4d8;padding-bottom:4px}}
-.answer{{font-size:18px;background:#fbf3e4;padding:14px 18px;border-radius:8px}}
-table{{border-collapse:collapse;width:100%;margin:12px 0}} th,td{{text-align:left;padding:6px 10px;border-bottom:1px solid #ece4d8}}
-.n{{text-align:right;font-variant-numeric:tabular-nums}} code,pre{{font-size:12px;background:#f6f2ea;padding:2px 4px}}
-pre{{padding:10px;overflow:auto}} .muted{{color:#7a7064;font-size:13px}}
+body{{font-family:Inter,system-ui,sans-serif;color:#14161C;max-width:880px;margin:40px auto;padding:0 20px;line-height:1.5}}
+h1{{font-size:24px}} h2{{font-size:17px;margin-top:32px;border-bottom:1px solid #E3E6EC;padding-bottom:4px}}
+.answer{{font-size:18px;background:#E6E4FF;padding:14px 18px;border-radius:8px}}
+table{{border-collapse:collapse;width:100%;margin:12px 0}} th,td{{text-align:left;padding:6px 10px;border-bottom:1px solid #E3E6EC}}
+.n{{text-align:right;font-variant-numeric:tabular-nums}} code,pre{{font-size:12px;background:#EFF1F5;padding:2px 4px}}
+pre{{padding:10px;overflow:auto}} .muted{{color:#5A6070;font-size:13px}}
 </style></head><body>
 <h1>{e(rep['title'])}</h1>
 <p class="muted">Question: “{e(rep['question'])}” · Run {e(rep['run_id'])}</p>
@@ -134,11 +134,11 @@ def render_pdf(rep: dict) -> bytes:
         return html.escape(s)
 
     body = ParagraphStyle("b", fontName=font, fontSize=10, leading=14)
-    small = ParagraphStyle("s", parent=body, fontSize=8.5, leading=11, textColor=colors.HexColor("#7a7064"))
+    small = ParagraphStyle("s", parent=body, fontSize=8.5, leading=11, textColor=colors.HexColor("#5A6070"))
     h1 = ParagraphStyle("h1", parent=body, fontName=bold, fontSize=18, leading=22, spaceAfter=4)
     h2 = ParagraphStyle("h2", parent=body, fontName=bold, fontSize=12.5, leading=16, spaceBefore=14, spaceAfter=6)
-    answer = ParagraphStyle("a", parent=body, fontSize=12, leading=17, backColor=colors.HexColor("#fbf3e4"), borderPadding=8, spaceBefore=12, spaceAfter=14)
-    mono = ParagraphStyle("m", parent=body, fontName="Courier", fontSize=7.5, leading=9.5, backColor=colors.HexColor("#f6f2ea"), borderPadding=6)
+    answer = ParagraphStyle("a", parent=body, fontSize=12, leading=17, backColor=colors.HexColor("#E6E4FF"), borderPadding=8, spaceBefore=12, spaceAfter=14)
+    mono = ParagraphStyle("m", parent=body, fontName="Courier", fontSize=7.5, leading=9.5, backColor=colors.HexColor("#EFF1F5"), borderPadding=6)
 
     ds, m = rep["dataset"], rep["method"]
     story = [Paragraph(t(rep["title"]), h1),
@@ -154,7 +154,7 @@ def render_pdf(rep: dict) -> bytes:
         data += [[Paragraph(t(cell_text(r.get(c["key"]), c["style"])), ParagraphStyle("td", parent=body, alignment=2 if c["style"] != "text" else 0))
                   for c in cols] for r in tb["rows"]]
         table = Table(data, colWidths=[width / len(cols)] * len(cols), repeatRows=1)
-        table.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#ece4d8")),
+        table.setStyle(TableStyle([("LINEBELOW", (0, 0), (-1, -1), 0.4, colors.HexColor("#E3E6EC")),
                                    ("VALIGN", (0, 0), (-1, -1), "TOP")]))
         story += [Paragraph(t(tb["caption"]), small), table, Spacer(1, 8)]
         if i < len(rep["charts"]):
@@ -176,7 +176,7 @@ def render_pdf(rep: dict) -> bytes:
 
     def footer(canvas, d):
         canvas.setFont(font, 7.5)
-        canvas.setFillColor(colors.HexColor("#7a7064"))
+        canvas.setFillColor(colors.HexColor("#5A6070"))
         canvas.drawString(0.7 * inch, 0.45 * inch, t(f"Ciara · run {rep['run_id']}")[:120])
         canvas.drawRightString(A4[0] - 0.7 * inch, 0.45 * inch, f"Page {d.page}")
 
@@ -195,7 +195,7 @@ def render_docx(rep: dict) -> bytes:
     doc = Document()
     doc.core_properties.title, doc.core_properties.subject = rep["title"], rep["question"]
     doc.core_properties.author, doc.core_properties.language = "Ciara", "en-IN"
-    muted = RGBColor(0x7A, 0x70, 0x64)
+    muted = RGBColor(0x5A, 0x60, 0x70)
 
     def small(text: str):
         run = doc.add_paragraph().add_run(text)

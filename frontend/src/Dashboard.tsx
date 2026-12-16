@@ -1,3 +1,7 @@
+import { Button } from '@astryxdesign/core/Button'
+import { Card } from '@astryxdesign/core/Card'
+import { Grid } from '@astryxdesign/core/Grid'
+import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
 import { Busy } from './Busy'
@@ -14,7 +18,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
   const rows = last?.changes ?? Object.entries(last?.values ?? {}).map(([key, v]) => ({ key, old: null, new: v, delta: null, changed: false }))
   const changed = last?.changes?.filter((c) => c.changed).length ?? 0
   return (
-    <article className="tile" aria-labelledby={`tile-${tile.id}`}>
+    <Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
       <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
       {last && (
         <p className="muted">
@@ -28,21 +32,21 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
       {last?.status === 'failed' && <p className="error" role="alert">This tile could not re-run: {last.error?.code}: {last.error?.message}</p>}
       {last?.status === 'paused' && <p className="warning" role="alert">Paused after new data: {last.error?.message} Press Refresh to run it anyway.</p>}
       {last?.status === 'complete' && (
-        <table>
+        <Table density="compact">
           <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
-          <thead><tr><th>Value</th>{last.changes && <th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</th>}<th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</th>{last.changes && <th className="n">Change</th>}</tr></thead>
-          <tbody>
+          <TableHeader><Tr><Th>Value</Th>{last.changes && <Th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</Th>}<Th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</Th>{last.changes && <Th className="n">Change</Th>}</Tr></TableHeader>
+          <TableBody>
             {rows.map((c) => (
-              <tr key={c.key} className={c.changed ? 'changed' : undefined}>
-                <td>{c.key}</td>{last.changes && <td className="n">{show(c.old)}</td>}<td className="n">{show(c.new)}</td>
-                {last.changes && <td className="n">{signed(c.delta)}</td>}
-              </tr>
+              <Tr key={c.key} className={c.changed ? 'changed' : undefined}>
+                <Td>{c.key}</Td>{last.changes && <Td className="n">{show(c.old)}</Td>}<Td className="n">{show(c.new)}</Td>
+                {last.changes && <Td className="n">{signed(c.delta)}</Td>}
+              </Tr>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
-      <button type="button" onClick={onRemove}>Remove tile</button>
-    </article>
+      <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
+    </article></Card>
   )
 }
 
@@ -77,26 +81,26 @@ export function Dashboard() {
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
       {board && board.tiles.length === 0 && <p className="muted">Nothing pinned yet. Run an analysis, then use “Pin to dashboard”.</p>}
       {board && board.tiles.length > 0 && (
-        <button type="button" disabled={busy || live !== null} onClick={() => act(async () => {
+        <Button variant="primary" label="Refresh" isDisabled={busy || live !== null} onClick={() => act(async () => {
           setBusy(true)
           try {
             const b = await api.refresh()
             seen.current = b.last_refresh_run_id
             setBoard(b)
           } finally { setBusy(false) }
-        })}>{busy && !live ? <Busy activity="refresh" inline /> : 'Refresh'}</button>
+        })}>{busy && !live ? <Busy activity="refresh" inline /> : 'Refresh'}</Button>
       )}
       {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
         setLive(null)
         act(async () => setBoard(await api.dashboard()))
       }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
-      {board?.tiles.map((t) => (
+      {board && board.tiles.length > 0 && <Grid columns={{ minWidth: 360, max: 2 }} gap={4}>{board.tiles.map((t) => (
         <TileView key={t.id} tile={t} onRemove={() => act(async () => {
           await api.unpin(t.id)
           setBoard((b) => b && { ...b, tiles: b.tiles.filter((x) => x.id !== t.id) })
         })} />
-      ))}
+      ))}</Grid>}
     </section>
   )
 }

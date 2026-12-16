@@ -28,8 +28,8 @@ test('find, check a multiplying join, and approve only after ticking the guard',
   fireEvent.click(screen.getByRole('button', { name: 'Find relationships' }))
   fireEvent.click(await screen.findByRole('button', { name: 'Check join' }))
   expect(await screen.findByText(/Rows 3,000 → 3,662/)).toBeTruthy()
-  const approve = screen.getByRole('button', { name: 'Approve relationship' }) as HTMLButtonElement
-  expect(approve.disabled).toBe(true)
+  const approve = screen.getByRole('button', { name: 'Approve relationship' })
+  expect(approve.getAttribute('aria-disabled')).toBe('true')
   fireEvent.click(screen.getByRole('checkbox'))
   fireEvent.click(approve)
   expect(await screen.findByText('approved')).toBeTruthy()

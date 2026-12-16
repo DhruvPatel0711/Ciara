@@ -52,6 +52,9 @@ test('every screen', async ({ page }, info) => {
   await plan.getByRole('button', { name: 'Run' }).click()
   await expect(ask.locator('.answer')).toBeVisible({ timeout: 60_000 })
   await shot(page, '07-results-runprogress')
+  await ask.getByRole('figure').first().scrollIntoViewIfNeeded()
+  await page.waitForTimeout(500)  // Plotly draws after the scroll
+  await shot(page, '07b-chart')
   await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 

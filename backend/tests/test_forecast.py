@@ -59,3 +59,15 @@ def test_forecast_by_group_refused():
     with pytest.raises(AnalysisError) as e:
         build_forecast("forecast net sales by region next month", card(40), None)
     assert e.value.code == "FORECAST_NOT_SUPPORTED"
+
+
+def test_figures_use_sierra_tokens_not_plotly_or_gold():
+    from ciara.engine.report import SIERRA, forecast_figure
+    rows = [{"month": f"2025-{m:02d}", "kind": "actual", "net": 100.0 + m, "lo": None, "hi": None} for m in range(1, 4)]
+    rows += [{"month": "2025-04", "kind": "forecast", "net": 104.0, "lo": 90.0, "hi": 118.0}]
+    meta = {"metric_id": "net", "metric": "Net sales", "unit": "INR", "format": "inr", "model": "ets"}
+    _, fig = forecast_figure({"rows": rows, "metadata": meta})
+    actual, forecast, band = fig["data"]
+    assert (actual["line"]["color"], forecast["line"]["color"], band["fillcolor"]) == (SIERRA["muted"], SIERRA["data"], SIERRA["data"] + "33")
+    assert fig["layout"]["font"]["color"] == SIERRA["ink"] and fig["layout"]["yaxis"]["gridcolor"] == SIERRA["grid"]
+    assert fig["layout"]["yaxis"]["title"]["text"] == "Net sales (₹)"

@@ -83,7 +83,7 @@ export default function App() {
     if (!profile || profile.stage) return null
     const cols = [...profile.columns].sort((a, b) => b.null_pct - a.null_pct)
     return {
-      data: [{ type: 'bar', x: cols.map((c) => c.name), y: cols.map((c) => c.null_pct), marker: { color: '#d4a24c' } }] as Plotly.Data[],
+      data: [{ type: 'bar', x: cols.map((c) => c.name), y: cols.map((c) => c.null_pct) }] as Plotly.Data[],
       layout: { title: { text: 'Missing values by column (%)' }, yaxis: { range: [0, 100], title: { text: '% missing' } } } as Partial<Plotly.Layout>,
       alt: `Bar chart of missing values per column. Highest: ${cols[0]?.name} at ${cols[0]?.null_pct.toFixed(1)}%.`,
     }

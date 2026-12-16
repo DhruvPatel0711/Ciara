@@ -6,6 +6,20 @@ import plotly.graph_objects as go
 
 from .evidence import fmt
 
+# Sierra light (frontend palettes.ts): exports keep this one look; the UI swaps DATA and MUTED for the chosen palette and mode.
+SIERRA = {"data": "#49A82F", "muted": "#5A6070", "ink": "#14161C", "grid": "#E3E6EC"}
+BAND = SIERRA["data"] + "33"  # data colour at 20% alpha
+
+
+def styled(fig: go.Figure, title: str, **layout) -> dict:
+    """Theme tokens for every figure: ink text, light grid, white paper, no Plotly template colours."""
+    axis = dict(gridcolor=SIERRA["grid"], linecolor=SIERRA["grid"], zerolinecolor=SIERRA["grid"])
+    fig.update_layout(title=title, template="plotly_white", font=dict(color=SIERRA["ink"]), paper_bgcolor="white", plot_bgcolor="white",
+                      margin=dict(t=60, r=20, b=50, l=70), colorway=[SIERRA["data"]], bargap=0.45, barcornerradius=4, **layout)
+    fig.update_xaxes(showgrid=False, **axis)  # recessive grid: value lines only
+    fig.update_yaxes(**axis)
+    return json.loads(fig.to_json())
+
 
 def chart_spec(result: dict) -> dict:
     group, metric_id = result["columns"][0], result["metadata"]["metric_id"]
@@ -34,12 +48,10 @@ def build_figure(spec: dict, result: dict) -> tuple[dict, dict]:
     xs, ys = [r[x_col] for r in rows], [r[y_col] for r in rows]
     style = spec["encoding"]["y"].get("style", "inr")
     spec["alt_text"] = f"Bar chart of {spec['title']}. " + "; ".join(f"{x}: {fmt(y, style)}" for x, y in zip(xs, ys)) + "."
-    fig = go.Figure(go.Bar(x=xs, y=ys, text=[fmt(y, style) for y in ys], textposition="outside", marker_color="#d4a24c",
+    fig = go.Figure(go.Bar(x=xs, y=ys, text=[fmt(y, style) for y in ys], textposition="outside", marker_color=SIERRA["data"],
                            hovertemplate="%{x}: %{text}<extra></extra>"))
-    fig.update_layout(title=spec["title"], yaxis=dict(title=spec["encoding"]["y"]["label"], rangemode="tozero"),
-                      xaxis=dict(title=spec["encoding"]["x"]["label"]), margin=dict(t=60, r=20, b=50, l=70),
-                      plot_bgcolor="white", template="plotly_white")
-    return spec, json.loads(fig.to_json())
+    return spec, styled(fig, spec["title"], yaxis=dict(title=spec["encoding"]["y"]["label"], rangemode="tozero"),
+                        xaxis=dict(title=spec["encoding"]["x"]["label"]))
 
 
 def check_chart_matches_table(figure: dict, result: dict) -> list[dict]:
@@ -64,15 +76,14 @@ def forecast_figure(result: dict) -> tuple[dict, dict]:
             "alt_text": f"Line chart of {meta['metric']} by month, {len(hist)} months of history then {len(fut)} forecast months: "
                         + "; ".join(f"{r['month']}: {fmt(r[mid], style)}" for r in fut) + "."}
     fig = go.Figure()
-    fig.add_trace(go.Scatter(x=[r["month"] for r in hist], y=[r[mid] for r in hist], name="Actual", mode="lines", line_color="#5b6b7a"))
+    fig.add_trace(go.Scatter(x=[r["month"] for r in hist], y=[r[mid] for r in hist], name="Actual", mode="lines", line_color=SIERRA["muted"]))
     fig.add_trace(go.Scatter(x=[r["month"] for r in fut], y=[r[mid] for r in fut], name="Forecast" if meta["model"] != "seasonal_naive"
-                             else "Same month last year (baseline)", mode="lines+markers", line=dict(color="#d4a24c", dash="dash")))
+                             else "Same month last year (baseline)", mode="lines+markers", line=dict(color=SIERRA["data"], dash="dash")))
     if fut and fut[0]["lo"] is not None:
         fig.add_trace(go.Scatter(x=[r["month"] for r in fut] + [r["month"] for r in reversed(fut)],
-                                 y=[r["hi"] for r in fut] + [r["lo"] for r in reversed(fut)], fill="toself", fillcolor="rgba(212,162,76,0.2)",
+                                 y=[r["hi"] for r in fut] + [r["lo"] for r in reversed(fut)], fill="toself", fillcolor=BAND,
                                  mode="lines", line=dict(width=0), name="95% range", hoverinfo="skip"))
-    fig.update_layout(title=spec["title"], yaxis=dict(title=label, rangemode="tozero"), template="plotly_white", margin=dict(t=60, r=20, b=50, l=70))
-    return spec, json.loads(fig.to_json())
+    return spec, styled(fig, spec["title"], yaxis=dict(title=label, rangemode="tozero"))
 
 
 def check_forecast_matches_table(figure: dict, result: dict) -> list[dict]:
@@ -94,9 +105,8 @@ def box_figure(res: dict, group: str, outcome: str, unit: str | None) -> tuple[d
                 f"{r[group]}: median {fmt(r['median'], 'inr' if unit == 'INR' else 'num')}, n {r['n']}" for r in rows) + "."}
     fig = go.Figure(go.Box(x=[str(r[group]) for r in rows], q1=[r["q1"] for r in rows], median=[r["median"] for r in rows],
                            q3=[r["q3"] for r in rows], lowerfence=[r["q1"] for r in rows], upperfence=[r["q3"] for r in rows],
-                           mean=[r["mean"] for r in rows], marker_color="#d4a24c", boxmean=True))
-    fig.update_layout(title=spec["title"], yaxis_title=label, template="plotly_white", margin=dict(t=60, r=20, b=50, l=70))
-    return spec, json.loads(fig.to_json())
+                           mean=[r["mean"] for r in rows], marker_color=SIERRA["data"], boxmean=True))
+    return spec, styled(fig, spec["title"], yaxis_title=label)
 
 
 def check_box_matches_table(figure: dict, res: dict, group: str) -> list[dict]:

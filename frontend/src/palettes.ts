@@ -36,6 +36,24 @@ export function contrast(a: string, b: string): number {
 // Neutrals (fixed, from the U2 theme) and Sierra Ember.
 export const PAPER = { light: ['#F7F8FA', '#FFFFFF', '#EFF1F5'], dark: ['#0E1014', '#161920', '#1C2029'] }
 export const INK = { light: '#14161C', dark: '#0E1014' }
+// Chart neutrals from the theme: text, secondary text (context series such as "Actual") and gridlines.
+export const CHART_INK = {
+  light: { text: '#14161C', muted: '#5A6070', grid: '#E3E6EC' },
+  dark: { text: '#E8EAF0', muted: '#9BA1AE', grid: '#262A33' },
+}
+
+/** OKLCH lightness and chroma, as the dataviz palette validator measures them. */
+export function oklch(c: string): { l: number; c: number } {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const v = parseInt(c.slice(i, i + 2), 16) / 255
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+  })
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+  const A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s, B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+  return { l: 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, c: Math.hypot(A, B) }
+}
 const EMBER = {
   light: { fill: '#F06A3C', text: '#C2410C', muted: '#FDEEE8' },
   dark: { fill: '#FF8A5B', text: '#FF8A5B', muted: '#2A1A14' },
@@ -58,8 +76,8 @@ export type Role = { fill: string; text: string; muted: string }
 export type Palette = {
   id: string; name: string
   swatches: { main: string; accent: string; light: string; dark: string }  // the rule's raw output
-  light: { accent: Role; data: Role; attention: Role }
-  dark: { accent: Role; data: Role; attention: Role }
+  light: { accent: Role; data: Role; attention: Role; chart: string }
+  dark: { accent: Role; data: Role; attention: Role; chart: string }  // chart: the data colour for marks (dataviz band and chroma)
 }
 
 export function makePalette(id: string, name: string, main: Hsb): Palette {
@@ -83,8 +101,10 @@ export function makePalette(id: string, name: string, main: Hsb): Palette {
   return {
     id, name,
     swatches: { main: hex(main), accent: hex(accent), light: hex(light(main)), dark: hex({ ...main, b: main.b * CUT }) },
-    light: { accent: lightRole(main, true), data: lightRole(accent, false), attention: EMBER.light },
-    dark: { accent: darkRole(main), data: darkRole(accent), attention: EMBER.dark },
+    light: { accent: lightRole(main, true), data: lightRole(accent, false), attention: EMBER.light, chart: lightRole(accent, false).fill },
+    // the dark data role is a pale text tint; marks need full saturation, darkened into the dark lightness band (OKLCH L ≤ 0.70)
+    dark: { accent: darkRole(main), data: darkRole(accent), attention: EMBER.dark,
+      chart: fit({ h: accent.h, s: main.s, b: 0.8 }, (x) => oklch(x).l <= 0.7 && contrast(x, PAPER.dark[1]) >= 3, 'darker') },
   }
 }
 
