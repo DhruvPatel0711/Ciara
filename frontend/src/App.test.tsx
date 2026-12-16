@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import App from './App'
 
@@ -10,6 +10,14 @@ test('shows offline status and upload prompt when API is down', async () => {
   render(<App />)
   expect(await screen.findByText('API offline')).toBeTruthy()
   expect(screen.getByText('Upload a file to see its data card.')).toBeTruthy()
+})
+
+test('shows the first-run screen when there are no files yet', async () => {
+  const body: Record<string, unknown> = { '/api/health': { status: 'ok', db: 'ok', llm_provider: 'none' }, '/api/datasets': [] }
+  vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(body[path] ?? []) })))
+  const view = within(render(<App />).container)  // earlier tests' renders stay mounted in this file
+  expect(await view.findByRole('heading', { name: 'Start with one sales file' })).toBeTruthy()
+  expect(view.queryByText('No file open')).toBeNull()
 })
 
 test('marks personal columns as Masked in the column profile', async () => {

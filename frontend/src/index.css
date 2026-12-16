@@ -1,3 +1,5 @@
+/* Hallmark · v2.0.0 · shape: app screen · system: DESIGN.md (locked) · screen: first-run panel and empty states · posture: restrained · signature: the empty file tray */
+/* Hallmark · critique: P4 H4 E4 S4 R4 V3 */
 /* Tokens: frontend/DESIGN.md, built into src/theme/ciara.css from theme/ciara.ts. Use the Astryx token names
    below; the only raw hex values are the first-paint page colours, set before the theme loads. */
 html { color-scheme: light; background: #F7F8FA; }
@@ -186,3 +188,26 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .ask-row > :first-child { flex: 1; }
 .checks li + li { margin-top: var(--spacing-1); }
 .tools p.muted { margin: 0; }
+
+/* U8 Hairline figures: rest poses from figures/*.js. Plates take the page colour; the accent is the one bright stroke. */
+.figure { display: block; width: 168px; margin-inline: auto; }
+.figure svg { display: block; width: 100%; height: auto; overflow: visible; }
+.figure :where(path, polygon, ellipse, line) { fill: var(--color-background-body); stroke: color-mix(in oklab, var(--color-text-secondary) 45%, var(--color-background-body)); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.figure :where(.nf) { fill: none; }
+.figure :where(.fo) { stroke: none; }
+.figure :where(.sil) { stroke: color-mix(in oklab, var(--color-text-secondary) 75%, var(--color-background-body)); }
+.figure :where(.lo) { stroke: var(--color-border); }
+.figure :where(.hi) { stroke: var(--color-accent); }
+.figure :where(.dash) { stroke-dasharray: 1 3; }
+.figure :where(.dot) { stroke: none; fill: var(--color-accent); }
+.figure :where(.dot.off) { fill: var(--color-border-emphasized); }
+.failed .figure { width: 120px; margin-block-end: var(--spacing-3); }
+/* First run: the one screen before any file exists */
+.first-run { max-width: 40rem; margin: var(--spacing-8, 3rem) auto; display: grid; gap: var(--spacing-4); }
+.first-run :is(h2, p, ol) { text-align: center; }
+.first-run .figure { width: 220px; }
+.first-run h2 { margin: 0; text-wrap: balance; overflow-wrap: break-word; min-width: 0; }
+.first-run p { margin: 0; }
+.first-run ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-2) var(--spacing-5); counter-reset: step; color: var(--color-text-secondary); }
+.first-run li { counter-increment: step; }
+.first-run li::before { content: counter(step) '. '; color: var(--color-text-primary); }

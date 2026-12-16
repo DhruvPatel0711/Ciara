@@ -26,6 +26,7 @@ import { PALETTES } from './palettes'
 import { Storage } from './Storage'
 import { Union } from './Union'
 import { CountUp, DecryptedText } from './motion'
+import { Figure } from './Figure'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 
@@ -35,6 +36,7 @@ export default function App() {
   const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
+  const [listed, setListed] = useState(false)  // the file list came back, so an empty one means a first run
   const [active, setActive] = useState<DatasetSummary | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
@@ -44,7 +46,7 @@ export default function App() {
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
-    api.datasets().then(setDatasets).catch(() => {})
+    api.datasets().then((ds) => { setDatasets(ds); setListed(true) }).catch(() => {})
   }, [])
 
   async function open(d: DatasetSummary) {
@@ -137,9 +139,22 @@ export default function App() {
         {view === 'storage' && <Storage />}
         {view === 'dashboard' && <Dashboard />}
         {view === 'union' && <Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
-        {view === 'dataset' && error && <Banner status="error" title="Could not read the file" description={error} collapsible={false} />}
+        {view === 'dataset' && error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>}
         {view === 'dataset' && !profile && !error && (active ? <p className="working"><Busy activity="upload" /></p>
-          : <EmptyState title="No file open" description="Upload a file to see its data card." headingLevel={2} />)}
+          : listed && datasets.length === 0 ? (
+            <section className="first-run" aria-labelledby="first-run">
+              <Figure name="drawer" />
+              <h2 id="first-run">Start with one sales file</h2>
+              <p className="muted">Ciara builds its data card, cleans only what you approve, and ties every number in a report to the rows behind it.</p>
+              <FileInput label="Upload your first file" mode="dropzone" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" value={null}
+                isLoading={busy} description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
+              <ol>
+                <li>Check the data card</li>
+                <li>Ask a question in plain words</li>
+                <li>Export the report with its evidence</li>
+              </ol>
+            </section>
+          ) : <EmptyState title="No file open" description="Upload a file to see its data card." headingLevel={2} icon={<Figure name="drawer" />} />)}
         {view === 'dataset' && profile?.stage && active && (
           <>
             <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>

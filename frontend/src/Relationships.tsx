@@ -1,7 +1,9 @@
 import { Button } from '@astryxdesign/core/Button'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { useEffect, useState } from 'react'
+import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Busy } from './Busy'
+import { Figure } from './Figure'
 import { api, type JoinPreview, type Relationship } from './api'
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
@@ -95,7 +97,7 @@ export function Relationships() {
       {busy && <p className="working"><Busy activity="joins" /></p>}
       {error && <p className="error" role="alert">{error}</p>}
       <Graph rels={rels} />
-      {rels.length === 0 && !busy && <p className="empty">No relationships yet. Upload two or more related files, then press Find.</p>}
+      {rels.length === 0 && !busy && <EmptyState title="No relationships yet" description="Upload two or more related files, then press Find." icon={<Figure name="plinth" />} />}
       <ul className="rel-list">
         {rels.map((r) => (
           <li key={r.id} className={r.approved ? 'approved' : ''}>

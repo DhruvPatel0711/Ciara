@@ -26,6 +26,7 @@ test('every screen', async ({ page }, info) => {
   writeFileSync(base, lines.slice(0, 2001).join('\n') + '\n')  // header + 2,000 rows
   writeFileSync(more, [lines[0], ...lines.slice(1901, 2601)].join('\n') + '\n')  // 100 already there, 600 new
   await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Start with one sales file' })).toBeVisible()  // first run: no files yet
   await shot(page, '01-shell-empty')
 
   await page.getByText('From a database').click()

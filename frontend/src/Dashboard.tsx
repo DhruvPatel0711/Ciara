@@ -1,5 +1,6 @@
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
+import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Grid } from '@astryxdesign/core/Grid'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { useEffect, useRef, useState } from 'react'
@@ -7,6 +8,7 @@ import { api, type Dashboard as Board, type Tile } from './api'
 import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
 import { CountUp, Spotlight } from './motion'
+import { Figure } from './Figure'
 
 const POLL_MS = 3000  // shortcut: polls for a new refresh run; a dashboard-wide event stream could replace it
 
@@ -80,7 +82,7 @@ export function Dashboard() {
   return (
     <section aria-labelledby="dash-h">
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
-      {board && board.tiles.length === 0 && <p className="muted">Nothing pinned yet. Run an analysis, then use “Pin to dashboard”.</p>}
+      {board && board.tiles.length === 0 && <EmptyState title="Nothing pinned yet" description="Run an analysis, then use “Pin to dashboard”." icon={<Figure name="plinth" />} />}
       {board && board.tiles.length > 0 && (
         <Button variant="primary" label="Refresh" isDisabled={busy || live !== null} onClick={() => act(async () => {
           setBusy(true)
