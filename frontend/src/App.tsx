@@ -8,6 +8,7 @@ import { Selector } from '@astryxdesign/core/Selector'
 import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
 import { TopNav } from '@astryxdesign/core/TopNav'
+import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { cellText, typeText } from './format'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
 import { Busy } from './Busy'
@@ -145,13 +146,13 @@ export default function App() {
                   {profile.run_id && <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} />}
                 </>
               : <Banner status="error" title="The full data card could not be built" description={profile.error?.message} collapsible={false} />}
-            <table>
+            <Table>
               <caption>First rows</caption>
-              <thead><tr>{profile.columns.map((c) => <th key={c.name}>{c.name} <small className="muted">{typeText(c.physical_type)}</small></th>)}</tr></thead>
-              <tbody>
-                {profile.preview.map((r, i) => <tr key={i}>{profile.columns.map((c) => <td key={c.name}>{cellText(r[c.name], c.unit)}</td>)}</tr>)}
-              </tbody>
-            </table>
+              <TableHeader><Tr>{profile.columns.map((c) => <Th key={c.name}>{c.name} <small className="muted">{typeText(c.physical_type)}</small></Th>)}</Tr></TableHeader>
+              <TableBody>
+                {profile.preview.map((r, i) => <Tr key={i}>{profile.columns.map((c) => <Td key={c.name}>{cellText(r[c.name], c.unit)}</Td>)}</Tr>)}
+              </TableBody>
+            </Table>
           </>
         )}
         {view === 'dataset' && profile && !profile.stage && active && (
@@ -180,24 +181,24 @@ export default function App() {
               </div>
             )}
             {nullChart && (profile.columns.some((c) => c.null_pct > 0) ? <Chart {...nullChart} /> : <p className="muted">No missing values in any column.</p>)}
-            <table>
+            <Table>
               <caption>Column profile</caption>
-              <thead><tr><th>Column</th><th>Meaning</th><th>Role</th><th>Type</th><th>% missing</th><th>Distinct</th><th>Min</th><th>Median</th><th>Max</th></tr></thead>
-              <tbody>
+              <TableHeader><Tr><Th>Column</Th><Th>Meaning</Th><Th>Role</Th><Th>Type</Th><Th>% missing</Th><Th>Distinct</Th><Th>Min</Th><Th>Median</Th><Th>Max</Th></Tr></TableHeader>
+              <TableBody>
                 {profile.columns.map((c) => (
-                  <tr key={c.name}>
-                    <td>{c.name}{profile.masked_columns?.includes(c.name) && <Badge variant="purple" label="Masked" />}</td>
-                    <td title={c.evidence.join('; ')}>{c.semantic_type.replace('_', ' ')}{c.unit ? ` (${c.unit})` : ''}</td>
-                    <td>
+                  <Tr key={c.name}>
+                    <Td>{c.name}{profile.masked_columns?.includes(c.name) && <Badge variant="purple" label="Masked" />}</Td>
+                    <Td><span title={c.evidence.join('; ')}>{c.semantic_type.replace('_', ' ')}{c.unit ? ` (${c.unit})` : ''}</span></Td>
+                    <Td>
                       {c.role.replace('_', ' ')}
                       {c.needs_confirmation && <> <Badge variant="warning" label="check this" /></>}
-                    </td>
-                    <td>{typeText(c.physical_type)}</td><td className="n">{c.null_pct.toFixed(1)}</td>
-                    <td className="n">{c.distinct.toLocaleString('en-IN')}</td><td className="n">{cellText(c.min, c.unit)}</td><td className="n">{cellText(c.q50, c.unit)}</td><td className="n">{cellText(c.max, c.unit)}</td>
-                  </tr>
+                    </Td>
+                    <Td>{typeText(c.physical_type)}</Td><Td className="n">{c.null_pct.toFixed(1)}</Td>
+                    <Td className="n">{c.distinct.toLocaleString('en-IN')}</Td><Td className="n">{cellText(c.min, c.unit)}</Td><Td className="n">{cellText(c.q50, c.unit)}</Td><Td className="n">{cellText(c.max, c.unit)}</Td>
+                  </Tr>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
             {!!profile.masked_columns?.length && <p className="muted">Masked: personal data. Values stay hidden here and are never sent to a cloud model.</p>}
             <Tools key={'t' + profile.reader.read_path} datasetId={active.id} profile={profile} />
             <Ask key={profile.reader.read_path} datasetId={active.id} suggestions={profile.candidate_questions} />

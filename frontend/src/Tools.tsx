@@ -1,10 +1,26 @@
 import { useState } from 'react'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { NumberInput } from '@astryxdesign/core/NumberInput'
+import { SelectableCard } from '@astryxdesign/core/SelectableCard'
+import { SelectableCardGroup } from '@astryxdesign/core/SelectableCardGroup'
+import { Selector } from '@astryxdesign/core/Selector'
+import { TextArea } from '@astryxdesign/core/TextArea'
+import { TextInput } from '@astryxdesign/core/TextInput'
 import { api, type Code, type CodebookDraft, type Profile, type Run } from './api'
 import { Busy } from './Busy'
 import { Result } from './Results'
 
 const NUMERIC = /INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC/i
 type Tool = 'compare' | 'cohort' | 'decompose' | 'bayes' | 'did' | 'codebook'
+const TOOLS: [Tool, string, string][] = [
+  ['compare', 'Compare groups', 'Do the groups differ, and by how much?'],
+  ['cohort', 'Cohort retention', 'How many customers buy again, month by month'],
+  ['decompose', 'Price and volume', 'Why revenue changed between two periods'],
+  ['bayes', 'A/B conversion', 'Chance that one variant converts better'],
+  ['did', 'Before and after a change', 'Changed units against the rest'],
+  ['codebook', 'Text themes', 'Count themes in free-text answers'],
+]
 
 /** "A=0.5, B=0.5" → { A: 0.5, B: 0.5 }; empty → undefined (the engine assumes an even split). */
 export function parseSplit(text: string): Record<string, number> | undefined {
@@ -30,15 +46,9 @@ export function parseCodes(text: string): Code[] {
 const codesText = (codes: Code[]) => codes.map((c) => `${c.name}: ${c.keywords.join(', ')}`).join('\n')
 
 function Pick({ label, value, options, onChange, optional }: { label: string; value: string; options: string[]; onChange: (v: string) => void; optional?: boolean }) {
-  return (
-    <label>
-      {label}
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {optional && <option value="">(none)</option>}
-        {options.map((o) => <option key={o} value={o}>{o}</option>)}
-      </select>
-    </label>
-  )
+  return optional
+    ? <Selector label={label} options={options} value={value || null} hasClear isOptional placeholder="None" onChange={(v) => onChange(v ?? '')} />
+    : <Selector label={label} options={options} value={value || undefined} placeholder="Pick one" onChange={(v) => onChange(v ?? '')} />
 }
 
 function DateRange({ label, value, onChange }: { label: string; value: [string, string]; onChange: (v: [string, string]) => void }) {
@@ -119,25 +129,23 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     : tool === 'did' ? outcome && unit && treated.trim() && start : tool === 'codebook' ? text && codes.trim()
     : item && qty && revenue && [...base, ...current].every(Boolean)
   return (
-    <section className="tools" aria-label="Analysis tools">
-      <h3>Analysis tools <small className="muted">(rules only; text themes can be drafted by the local model)</small></h3>
-      <div className="chips" role="radiogroup" aria-label="Tool">
-        {([['compare', 'Compare groups'], ['cohort', 'Cohort retention'], ['decompose', 'Price and volume'],
-          ['bayes', 'Bayesian A/B'], ['did', 'Before and after (DiD)'], ['codebook', 'Text themes']] as const).map(([k, label]) => (
-          <button key={k} type="button" role="radio" aria-checked={tool === k} className={`chip ${tool === k ? 'active' : ''}`} onClick={() => { setTool(k); setRun(null) }}>{label}</button>
+    <section className="tools stack" aria-label="Analysis tools">
+      <h3>Analysis tools</h3>
+      <p className="muted">Fixed rules calculate every number on this computer. Only text themes can be drafted by the local model.</p>
+      <SelectableCardGroup label="Tool" isLabelHidden value={tool} onChange={(k: string) => { setTool(k as Tool); setRun(null) }}>
+        {TOOLS.map(([k, label, what]) => (
+          <SelectableCard key={k} value={k} label={label} padding={3}><b>{label}</b><br /><small className="muted">{what}</small></SelectableCard>
         ))}
-      </div>
+      </SelectableCardGroup>
       <form onSubmit={go} className="tool-form">
         {tool === 'compare' && <>
           <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} />
           <Pick label="Group by" value={group} options={groups} onChange={setGroup} />
           <Pick label="Check within segment" value={segment} options={groups.filter((g) => g !== group)} onChange={setSegment} optional />
-          <label>Expected split <small className="muted">(experiments, e.g. A=0.5, B=0.5)</small>
-            <input value={split} onChange={(e) => setSplit(e.target.value)} placeholder="even split" />
-          </label>
+          <TextInput label="Expected split" description="Experiments only, e.g. A=0.5, B=0.5" value={split} onChange={setSplit} placeholder="even split" isOptional />
         </>}
         {tool === 'cohort' && (
-          <label>Months to follow <input type="number" min={1} max={36} value={months} onChange={(e) => setMonths(Number(e.target.value))} /></label>
+          <NumberInput label="Months to follow" value={months} min={1} max={36} onChange={setMonths} width={140} />
         )}
         {tool === 'decompose' && <>
           <Pick label="Item" value={item} options={groups} onChange={setItem} />
@@ -149,31 +157,28 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
         {tool === 'bayes' && <>
           <Pick label="Converted (0/1 or true/false)" value={binary} options={cols.map((c) => c.name)} onChange={setBinary} />
           <Pick label="Variant" value={group} options={groups} onChange={setGroup} />
-          <label>Expected split <small className="muted">(e.g. A=0.5, B=0.5)</small>
-            <input value={split} onChange={(e) => setSplit(e.target.value)} placeholder="even split" />
-          </label>
+          <TextInput label="Expected split" description="e.g. A=0.5, B=0.5" value={split} onChange={setSplit} placeholder="even split" isOptional />
         </>}
         {tool === 'did' && <>
           <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} />
           <Pick label="Unit" value={unit} options={groups} onChange={setUnit} />
-          <label>Treated units <small className="muted">(comma-separated; the rest are the comparison)</small>
-            <input value={treated} onChange={(e) => setTreated(e.target.value)} placeholder="S01, S02" />
-          </label>
+          <TextInput label="Changed units" description="Comma-separated; the rest are the comparison" value={treated} onChange={setTreated} placeholder="S01, S02" />
           <label>Change started <small className="muted">(first day of a month)</small>
             <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
           </label>
         </>}
         {tool === 'codebook' && <>
           <Pick label="Text column" value={text} options={texts} onChange={(v) => { setText(v); setDraft(null) }} />
-          <button type="button" disabled={!!busy || !text} onClick={propose}>{busy === 'draft' ? <Busy activity="draft" inline /> : 'Draft themes with the local model'}</button>
+          <Button label="Draft themes with the local model" isDisabled={!!busy || !text} onClick={propose}>{busy === 'draft' ? <Busy activity="draft" inline /> : undefined}</Button>
           {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.{draft.dropped_keywords.length > 0 && ` Dropped because no answer contains them: ${draft.dropped_keywords.join('; ')}.`}</p>}
-          <label>Themes <small className="muted">(one a line: Name: keyword, keyword)</small>
-            <textarea rows={6} value={codes} onChange={(e) => setCodes(e.target.value)} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} />
-          </label>
+          <TextArea label="Themes" description="One a line: Name: keyword, keyword" rows={6} value={codes} onChange={setCodes} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} />
         </>}
-        <button type="submit" disabled={!!busy || !ready}>{busy === 'calc' ? <Busy activity="calc" inline /> : tool === 'codebook' ? 'Approve and count' : 'Run'}</button>
+        <div className="row">
+          <Button type="submit" variant="primary" label={tool === 'codebook' ? 'Approve and count' : 'Run'} isDisabled={!!busy || !ready}>{busy === 'calc' ? <Busy activity="calc" inline /> : undefined}</Button>
+          {!ready && !busy && <small className="muted">Fill in every field to run.</small>}
+        </div>
       </form>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <div role="alert"><Banner status="error" title="The tool did not run" description={error} collapsible={false} /></div>}
       {run && <Result run={run} />}
     </section>
   )

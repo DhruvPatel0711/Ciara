@@ -1,8 +1,17 @@
 import { useState } from 'react'
+import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
+import { CodeBlock } from '@astryxdesign/core/CodeBlock'
+import { Switch } from '@astryxdesign/core/Switch'
+import { TextArea } from '@astryxdesign/core/TextArea'
+import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
 import { api, type Plan, type Run } from './api'
 import { PlannerBadge, Result } from './Results'
 import { RunProgress } from './RunProgress'
+
+const MAX = 300  // the question box limit; TextInput has no maxLength prop
+const short = (s: string) => s.slice(0, MAX)
 
 export function Ask({ datasetId, suggestions = [] }: { datasetId: string; suggestions?: string[] }) {
   const [question, setQuestion] = useState(suggestions[0] ?? '')
@@ -28,6 +37,7 @@ export function Ask({ datasetId, suggestions = [] }: { datasetId: string; sugges
 
   async function ask(e: React.FormEvent) {
     e.preventDefault()
+    if (busy !== null || question.trim().length < 3) return
     setRun(null)
     setPlan(null)
     setEditing(null)
@@ -74,55 +84,50 @@ export function Ask({ datasetId, suggestions = [] }: { datasetId: string; sugges
     setPlan(null)
   }
 
+  const waitsFor = busy !== null ? null : question.trim().length < 3 ? 'Type a question first' : null
   return (
-    <section className="ask" aria-label="Ask a question">
-      <form onSubmit={ask}>
-        <label htmlFor="q">Ask about this file</label>
-        <small className="muted hint">e.g. "net sales by region last quarter", "do categories differ in spend?", "top 5 cities by invoices"</small>
-        <div className="row">
-          <input id="q" value={question} onChange={(e) => setQuestion(e.target.value)} maxLength={300} />
-          <button type="submit" disabled={busy !== null || question.trim().length < 3}>Ask</button>
+    <section className="ask stack" aria-label="Ask a question">
+      <form onSubmit={ask} className="stack">
+        <div className="row ask-row">
+          <TextInput label="Ask about this file" value={question} onChange={(v) => setQuestion(short(v))} width="100%"
+            placeholder="e.g. net sales by region last quarter" />
+          <Button type="submit" variant="primary" label={waitsFor ?? 'Ask'} isDisabled={busy !== null || !!waitsFor} />
         </div>
-        <label className="toggle">
-          <input type="checkbox" checked={askFirst} onChange={(e) => toggleAskFirst(e.target.checked)} />
-          Ask me first <small className="muted">(always show the plan before anything runs)</small>
-        </label>
         {suggestions.length > 0 && (
-          <div className="chips" aria-label="Suggested questions">
-            {suggestions.map((sq) => (
-              <button type="button" key={sq} className="chip" onClick={() => setQuestion(sq)}>{sq}</button>
-            ))}
+          <div className="chips" role="group" aria-label="Suggested questions">
+            {suggestions.map((sq) => <Button key={sq} size="sm" label={sq} onClick={() => setQuestion(short(sq))} />)}
           </div>
         )}
+        <Switch label="Ask me first" description="Always show the plan before anything runs" size="sm" value={askFirst} onChange={toggleAskFirst} />
       </form>
 
       {busy && !running && <p className="working"><Busy activity={busy === 'planning' ? 'plan' : 'calc'} /></p>}
       {running && <RunProgress runId={running} size={64} />}
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <div role="alert"><Banner status="error" title="That did not work" description={error} collapsible={false} /></div>}
 
       {plan && (
-        <div className="plan" role="region" aria-label="Plan to approve">
+        <div className="plan stack" role="region" aria-label="Plan to approve">
           <PlannerBadge planner={plan.planner} />
           <p><b>Here is what I will do.</b> Nothing is calculated until you press Run.</p>
           <ol>{plan.steps.map((s) => <li key={s}>{s}</li>)}</ol>
           {editing !== null
             ? (plan.action.action === 'sql'
-                ? <textarea aria-label="SQL" className="sql" rows={6} value={editing} onChange={(e) => setEditing(e.target.value)} />
-                : <input aria-label="Question" value={editing} maxLength={300} onChange={(e) => setEditing(e.target.value)} />)
-            : plan.action.action === 'sql' && <pre className="sql">{plan.action.sql}</pre>}
+                ? <TextArea label="SQL" rows={6} value={editing} onChange={setEditing} hasSpellCheck={false} />
+                : <TextInput label="Question" value={editing} onChange={(v) => setEditing(short(v))} width="100%" />)
+            : plan.action.action === 'sql' && <CodeBlock code={plan.action.sql} language="sql" isWrapped width="100%" hasLanguageLabel={false} />}
           {plan.assumptions.length > 0 && <ul className="muted">{plan.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
           <div className="row">
             {editing === null
               ? <>
-                  <button type="button" onClick={approve} disabled={busy !== null}>Run</button>
-                  <button type="button" className="secondary" disabled={busy !== null}
-                    onClick={() => setEditing(plan.action.action === 'sql' ? plan.action.sql : question)}>Edit</button>
+                  <Button variant="primary" label="Run" onClick={approve} isDisabled={busy !== null} />
+                  <Button label="Edit" isDisabled={busy !== null}
+                    onClick={() => setEditing(plan.action.action === 'sql' ? plan.action.sql : question)} />
                 </>
               : <>
-                  <button type="button" onClick={saveEdit} disabled={busy !== null || editing.trim().length < 3}>Save plan</button>
-                  <button type="button" className="secondary" onClick={() => setEditing(null)}>Keep this plan</button>
+                  <Button variant="primary" label="Save plan" onClick={saveEdit} isDisabled={busy !== null || editing.trim().length < 3} />
+                  <Button label="Keep this plan" onClick={() => setEditing(null)} />
                 </>}
-            <button type="button" className="secondary" onClick={cancel} disabled={busy !== null}>Cancel</button>
+            <Button variant="ghost" label="Cancel" onClick={cancel} isDisabled={busy !== null} />
           </div>
         </div>
       )}

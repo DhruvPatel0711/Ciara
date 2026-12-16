@@ -72,6 +72,7 @@ export type CompareRun = {
   errors: Guard[]
   planner: Planner
   report_url: string | null
+  unit?: string | null  // the outcome unit, e.g. INR
 }
 export type SqlRun = {
   kind: 'sql'

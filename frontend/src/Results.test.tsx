@@ -88,3 +88,20 @@ test('price/volume shows a bridge that adds up and per-item effects', () => {
   expect(screen.getByText(/equals the total change/).className).toBe('ok')
   expect(screen.getByText('Download Excel').getAttribute('href')).toBe('/api/analyses/d1/report.xlsx')
 })
+
+test('a blocked report shows each code with its message and what to do; money outcomes get ₹', () => {
+  const run = {
+    kind: 'compare', run_id: 'c2', method: 'welch_t', rejected: [], planner: null, chart: null, warnings: [], sentence: 'Store spends 12 more.', report_url: null, unit: 'INR',
+    errors: [{ code: 'CLAIM_EVIDENCE_MISMATCH', message: "Unbound number '12' at 13" }],
+    result: { n: 10, n_dropped_missing_or_suppressed: 0, sampled: false, test: { name: 'Welch t', p: 0.5 }, effect: { kind: 'mean_difference', value: 1200 },
+      describe: [{ channel: 'Store', n: 5, mean: 1500, median: 1400, q1: 1000, q3: 2000 }] },
+  } as unknown as Run
+  render(<Result run={run} />)
+  expect(screen.getByText('Report blocked')).toBeTruthy()
+  const item = screen.getAllByText('CLAIM_EVIDENCE_MISMATCH').at(-1)!.closest('li')!
+  expect(item.textContent).toContain("Unbound number '12' at 13")
+  expect(item.textContent).toContain('Ask again in other words')
+  expect(screen.queryByRole('button', { name: 'Pin to dashboard' })).toBeNull()
+  expect(screen.getByText('₹1,400')).toBeTruthy()  // group median in rupees
+  expect(screen.getByText('₹1,200')).toBeTruthy()  // the gap
+})

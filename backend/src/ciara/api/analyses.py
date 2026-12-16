@@ -354,7 +354,7 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
     db.commit()
     return {"kind": "compare", "run_id": run_id, "method": res["method"], "rejected": res["rejected"], "result": res,
             "sentence": sentence, "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors,
-            "planner": planner, "report_url": report_url}
+            "planner": planner, "report_url": report_url, "unit": unit}  # the UI shows ₹ only on money outcomes
 
 
 def compare_report(ds: Dataset, run_id: str, req: CompareRequest, res: dict, sentence: str, chart: dict | None, unit: str | None) -> dict:

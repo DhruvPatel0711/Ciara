@@ -56,7 +56,8 @@ test('every screen', async ({ page }, info) => {
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await tools.getByLabel('Group by').selectOption('channel')
+  await tools.getByRole('combobox', { name: 'Group by' }).click()
+  await page.getByRole('option', { name: 'channel', exact: true }).click()
   await tools.getByRole('button', { name: 'Run' }).click()
   await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
   await tools.scrollIntoViewIfNeeded()

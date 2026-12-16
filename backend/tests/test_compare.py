@@ -24,7 +24,7 @@ def cmp(c, ds_id, outcome, group):
 def test_two_groups_skewed_money(ds):
     c, i = ds
     r = cmp(c, i, "net_sales", "channel").json()
-    assert r["method"] == "mann_whitney" and r["errors"] == []
+    assert r["method"] == "mann_whitney" and r["errors"] == [] and r["unit"] == "INR"
     assert "₹" in r["sentence"] and "not a cause" in r["sentence"] or "no clear difference" in r["sentence"]
     assert r["chart"]["spec"]["mark"] == "boxplot" and r["chart"]["spec"]["alt_text"]
 
@@ -39,7 +39,7 @@ def test_many_groups_with_posthoc(ds):
 def test_category_vs_category_and_numeric_pair(ds):
     c, i = ds
     chi = cmp(c, i, "channel", "region").json()
-    assert chi["method"] == "chi_square" and chi["chart"] is None and chi["errors"] == []
+    assert chi["method"] == "chi_square" and chi["chart"] is None and chi["errors"] == [] and chi["unit"] is None
     cor = cmp(c, i, "gross_amount_inr", "qty").json()
     assert cor["method"] in ("correlation", "kruskal_wallis", "welch_anova")
 

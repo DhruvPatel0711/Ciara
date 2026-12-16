@@ -28,9 +28,11 @@ test('shows each state once, moves the profiling percentage, and closes the stre
   const items = () => screen.getAllByRole('listitem').map((li) => li.textContent)
   expect(items()).toEqual(['Queued', 'Profiling 60%'])
   expect(screen.getByText('Profiling 60%').className).toBe('current')
+  expect(screen.getByRole('progressbar', { name: 'Profiling' }).getAttribute('aria-valuenow')).toBe('60')
   s.send(3, 'profiling', 60)  // a replayed event after a reconnect is ignored
   s.send(4, 'complete', null, 'Data card ready')
   expect(items()).toEqual(['Queued', 'Profiling 60%', 'Done'])
+  expect(screen.queryByRole('progressbar')).toBeNull()  // gone once profiling ends
   expect(s.closed).toBe(true)
   expect(onEnd).toHaveBeenCalledWith(expect.objectContaining({ state: 'complete' }))
 })

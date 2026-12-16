@@ -18,6 +18,12 @@ async function upload(page: Page, path: string) {
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
+/** Astryx Selector: open the combobox, then pick the option (the list opens in a popover outside the region). */
+async function choose(scope: ReturnType<Page['getByRole']>, label: string, option: string) {
+  await scope.getByRole('combobox', { name: label }).click()
+  await scope.page().getByRole('option', { name: option, exact: true }).click()
+}
+
 // E2E_THEME=dark runs the same flows and axe scans in dark mode (no saved choice, so the OS preference decides).
 test.use({ colorScheme: (process.env.E2E_THEME ?? 'light') as 'light' | 'dark' })
 test.beforeEach(async ({ page }) => { await page.goto('/') })
@@ -53,7 +59,7 @@ test('upload, fix a warning, ask, approve, download the report', async ({ page }
 test('compare groups', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await tools.getByLabel('Group by').selectOption('channel')
+  await choose(tools, 'Group by', 'channel')
   await tools.getByRole('button', { name: 'Run' }).click()
   await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
   await expect(tools.getByRole('table', { name: 'By group' })).toBeVisible()
@@ -63,10 +69,10 @@ test('compare groups', async ({ page }) => {
 test('cohort retention, by keyboard only', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await tools.getByRole('radio', { name: 'Cohort retention' }).focus()
-  await page.keyboard.press('Enter')
-  await expect(tools.getByRole('radio', { name: 'Cohort retention' })).toHaveAttribute('aria-checked', 'true')
-  for (let i = 0; i < 5; i++) await page.keyboard.press('Tab')  // past the 4 tools after cohort
+  await tools.getByRole('radio', { name: 'Compare groups' }).focus()
+  await page.keyboard.press('ArrowRight')  // a radio group: arrows move the choice
+  await expect(tools.getByRole('radio', { name: 'Cohort retention' })).toBeChecked()
+  await page.keyboard.press('Tab')  // one tab stop for the whole group
   await expect(tools.getByLabel('Months to follow')).toBeFocused()
   await page.keyboard.press('Enter')  // submits the form
   await expect(tools.getByRole('table', { name: /Retention by cohort/ })).toBeVisible({ timeout: 60_000 })
@@ -77,10 +83,14 @@ test('cohort retention, by keyboard only', async ({ page }) => {
 test('price and volume bridge', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await tools.getByRole('radio', { name: 'Price and volume' }).click()
-  await tools.getByLabel('Item').selectOption('category')
-  await tools.getByLabel('Quantity').selectOption('qty')
-  await expect(tools.getByLabel('Revenue').locator('option', { hasText: 'unit_price_inr' })).toHaveCount(0)
+  await tools.getByText('Price and volume', { exact: true }).click()  // the card, not its hidden radio
+  await expect(tools.getByRole('radio', { name: 'Price and volume' })).toBeChecked()
+  await choose(tools, 'Item', 'category')
+  await choose(tools, 'Quantity', 'qty')
+  await tools.getByRole('combobox', { name: 'Revenue' }).click()
+  await expect(page.getByRole('option', { name: 'net_sales' })).toBeVisible()
+  await expect(page.getByRole('option', { name: 'unit_price_inr' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
   for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
     await tools.getByLabel(name).fill(v)
   }

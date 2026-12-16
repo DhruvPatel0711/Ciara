@@ -5,6 +5,10 @@ import { parseCodes, parseSplit, Tools } from './Tools'
 
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+const pick = (label: string | RegExp, option: string) => {  // Astryx Selector: open the combobox, then choose
+  fireEvent.click(screen.getByRole('combobox', { name: label }))
+  fireEvent.click(screen.getByRole('option', { name: option }))
+}
 
 const col = (name: string, physical_type: string, semantic_type: string, role = 'dimension', additive = 'non_additive') => ({ name, physical_type, semantic_type, role, additive })
 const profile = {
@@ -28,8 +32,8 @@ test('compare sends the segment and expected split, then shows the result', asyn
   }) }))
   vi.stubGlobal('fetch', fetchMock)
   render(<Tools datasetId="d1" profile={profile} />)
-  fireEvent.change(screen.getByLabelText('Group by'), { target: { value: 'variant' } })
-  fireEvent.change(screen.getByLabelText('Check within segment'), { target: { value: 'region' } })
+  pick('Group by', 'variant')
+  pick(/^Check within segment/, 'region')  // the name ends with "Optional"
   fireEvent.change(screen.getByLabelText(/Expected split/), { target: { value: 'A=0.5, B=0.5' } })
   fireEvent.click(screen.getByRole('button', { name: 'Run' }))
   expect(await screen.findByText('No clear difference.')).toBeTruthy()
@@ -41,14 +45,15 @@ test('compare sends the segment and expected split, then shows the result', asyn
 test('price and volume needs both periods before it runs', () => {
   render(<Tools datasetId="d1" profile={profile} />)
   fireEvent.click(screen.getByRole('radio', { name: 'Price and volume' }))
-  const run = screen.getByRole('button', { name: 'Run' }) as HTMLButtonElement
-  expect(run.disabled).toBe(true)
-  const revenue = [...(screen.getByLabelText('Revenue') as HTMLSelectElement).options].map((o) => o.value)
-  expect(revenue).toEqual(['net_sales', 'qty'])  // no ratio metric, no unit price
+  const run = screen.getByRole('button', { name: 'Run' })
+  expect(run.getAttribute('aria-disabled')).toBe('true')
+  fireEvent.click(screen.getByRole('combobox', { name: 'Revenue' }))
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['net_sales', 'qty'])  // no ratio metric, no unit price
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Revenue' }), { key: 'Escape' })
   for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
     fireEvent.change(screen.getByLabelText(name), { target: { value: v } })
   }
-  expect(run.disabled).toBe(false)
+  expect(run.getAttribute('aria-disabled')).not.toBe('true')
 })
 
 test('parseCodes reads one theme a line and rejects a line without keywords', () => {

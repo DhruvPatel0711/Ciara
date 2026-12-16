@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { ProgressBar } from '@astryxdesign/core/ProgressBar'
 import type { RunEvent, RunState } from './api'
 import { Orb, type Activity } from './Busy'
 
@@ -30,7 +31,9 @@ export function RunProgress({ runId, onEnd, size = 20 }: { runId: string; onEnd?
 
   // one line per state; repeated profiling events only move the percentage
   const steps = events.filter((e, i) => events[i + 1]?.state !== e.state)
+  const last = steps.at(-1)
   return (
+    <>
     <ol className="progress" aria-label="Run progress" aria-live="polite">
       {steps.map((e, i) => {
         const orb = i === steps.length - 1 && ORB[e.state]
@@ -42,5 +45,7 @@ export function RunProgress({ runId, onEnd, size = 20 }: { runId: string; onEnd?
         )
       })}
     </ol>
+    {last?.state === 'profiling' && last.pct != null && <ProgressBar label="Profiling" isLabelHidden value={last.pct} />}
+    </>
   )
 }

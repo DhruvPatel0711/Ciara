@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
+import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { api, type DatasetSummary, type UnionPreview } from './api'
 import { Busy } from './Busy'
 
@@ -60,20 +61,20 @@ export function Union({ datasets, onCreated }: { datasets: DatasetSummary[]; onC
       {error && <Banner status="error" title="Could not combine" description={error} collapsible={false} />}
       {preview && <>
         {preview.files.map((f) => (
-          <table key={f.dataset_id}>
+          <Table key={f.dataset_id}>
             <caption>{f.filename} → {preview.base}{f.missing.length > 0 && ` · missing: ${f.missing.join(', ')}`}</caption>
-            <thead><tr><th>Column</th><th>Becomes</th><th>Match</th></tr></thead>
-            <tbody>
+            <TableHeader><Tr><Th>Column</Th><Th>Becomes</Th><Th>Match</Th></Tr></TableHeader>
+            <TableBody>
               {f.columns.map((c) => (
-                <tr key={c.column}>
-                  <td>{c.column}</td><td>{c.target}</td>
-                  <td>{c.status === 'suggested'
+                <Tr key={c.column}>
+                  <Td>{c.column}</Td><Td>{c.target}</Td>
+                  <Td>{c.status === 'suggested'
                     ? <CheckboxInput size="sm" label={`Rename ${c.column} → ${c.target}`} description={c.why} value={ok[f.dataset_id]?.[c.column] === c.target} onChange={(on) => confirm(f.dataset_id, c.column, c.target, on)} />
-                    : STATUS[c.status]}</td>
-                </tr>
+                    : STATUS[c.status]}</Td>
+                </Tr>
               ))}
-            </tbody>
-          </table>
+            </TableBody>
+          </Table>
         ))}
         <Button label={pending ? 'Confirm every suggested rename first' : 'Combine into a new dataset'} variant="primary" isDisabled={busy || pending}
           onClick={async () => { const d = await act(() => api.union(picked, ok)); if (d) onCreated(d) }} />

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Ask } from './Ask'
 
@@ -66,7 +66,7 @@ test('shows the error code when the engine asks for clarification', async () => 
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, statusText: 'x', json: async () => ({ detail: { code: 'NEEDS_CLARIFICATION', message: 'Which period?' } }) }))
   render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
-  expect((await screen.findByRole('alert')).textContent).toBe('NEEDS_CLARIFICATION: Which period?')
+  expect(within(await screen.findByRole('alert')).getByText('NEEDS_CLARIFICATION: Which period?')).toBeTruthy()
 })
 
 
@@ -94,7 +94,7 @@ test('renders a SQL table with its query and caution', async () => {
   await askAndRun()
   expect(await screen.findByText('Pune')).toBeTruthy()
   expect(screen.getByText('MODEL_WRITTEN_SQL')).toBeTruthy()
-  expect(screen.getByText(sql.result.sql)).toBeTruthy()
+  expect(screen.getByText((_, el) => el?.tagName === 'CODE' && el.textContent === sql.result.sql)).toBeTruthy()  // CodeBlock splits it into highlighted spans
 })
 
 test('Edit re-plans from new words; with Ask me first off the question runs at once', async () => {
@@ -112,7 +112,7 @@ test('Edit re-plans from new words; with Ask me first off the question runs at o
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Plan to approve' })).toBeNull())
-  fireEvent.click(screen.getByRole('checkbox', { name: /Ask me first/ }))
+  fireEvent.click(screen.getByRole('switch', { name: /Ask me first/ }))
   expect(localStorage.getItem('ciara.askFirst')).toBe('off')
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
   expect(await screen.findByText(run.sentence)).toBeTruthy()

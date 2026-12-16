@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
+import { Table, TableBody, TableCell as Td, TableRow as Tr } from '@astryxdesign/core/Table'
 import { Busy } from './Busy'
 import { cellText } from './format'
 import { api, type Fix, type Profile, type TransformPreview, type TransformStep } from './api'
@@ -124,10 +125,10 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
           </p>
           {preview.columns && <p className="muted">Columns: {preview.columns.join(' · ')}</p>}
           {preview.examples.length > 0 && (
-            <table>
+            <Table>
               <caption>Before → after (examples)</caption>
-              <tbody>{preview.examples.map((e, i) => <tr key={i}><td>{cellText(e.before)}</td><td aria-hidden>→</td><td>{e.after == null ? '(empty)' : cellText(e.after)}</td></tr>)}</tbody>
-            </table>
+              <TableBody>{preview.examples.map((e, i) => <Tr key={i}><Td>{cellText(e.before)}</Td><Td aria-hidden>→</Td><Td>{e.after == null ? '(empty)' : cellText(e.after)}</Td></Tr>)}</TableBody>
+            </Table>
           )}
           {preview.failed_examples && preview.failed_examples.length > 0 && (
             <p className="muted">Not readable: {preview.failed_examples.join(' · ')}</p>
