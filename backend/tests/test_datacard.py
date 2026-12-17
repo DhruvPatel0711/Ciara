@@ -129,3 +129,16 @@ def test_a_short_code_list_is_not_personal_by_its_name():
     small = classify({"name": "address", "physical_type": "VARCHAR", "n": 12, "non_null": 12, "distinct": 3,
                       "avg_len": 20, "samples": ["12 MG Road", "4 Park Street", "9 Lake View"]})
     assert small["role"] == "sensitive"  # too few rows to call it a code list: stay on the safe side
+
+
+def test_camel_case_id_columns_are_keys():
+    # W1 (NYC taxi + zone lookup, Online Retail): LocationID, PULocationID, CustomerID were 'quantity', so no relationship
+    # or cohort key was found. camelCase names split into words; an integer column named ...ID is a key even with repeats.
+    look = classify({"name": "LocationID", "physical_type": "BIGINT", "n": 265, "non_null": 265, "distinct": 265,
+                     "min": 1, "max": 265, "integer": True, "nonneg": True, "samples": []})
+    trips = classify({"name": "PULocationID", "physical_type": "INTEGER", "n": 2_964_624, "non_null": 2_964_624, "distinct": 260,
+                      "min": 1, "max": 265, "integer": True, "nonneg": True, "samples": []})
+    items = classify({"name": "num_items", "physical_type": "INTEGER", "n": 5000, "non_null": 5000, "distinct": 60,
+                      "min": 1, "max": 60, "integer": True, "nonneg": True, "samples": []})
+    assert look["semantic_type"] == trips["semantic_type"] == "identifier"
+    assert items["semantic_type"] != "identifier"  # 'num' at the start is a count, not a key

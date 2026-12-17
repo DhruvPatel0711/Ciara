@@ -23,9 +23,18 @@ CUSTOMER_RE = re.compile(r"customer|client|buyer|member|shopper|user", re.IGNORE
 BOOL_VALUES = {"true", "false", "yes", "no", "y", "n", "0", "1", "t", "f"}
 
 
+def words_of(name: str) -> str:
+    """'PULocationID' -> 'pu location id': camelCase splits like snake_case (W1: taxi and retail ids were missed)."""
+    split = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ", name)
+    return re.sub(r"[_\-./()]+", " ", split.lower())
+
+
 def name_has(name: str, kind: str) -> bool:
-    words = re.sub(r"[_\-./()]+", " ", name.lower())
-    return re.search(TOKENS[kind], words) is not None
+    return re.search(TOKENS[kind], words_of(name)) is not None
+
+
+def ends_in_id(name: str) -> bool:
+    return re.search(r"\b(id|code|key|no)$", words_of(name).strip()) is not None
 
 
 
@@ -73,6 +82,8 @@ def classify(col: dict) -> dict:
             sem = "percentage"; evidence.append("name says rate/percent, values within 0–100")
         elif name_has(name, "identifier") and col["integer"] and uniq >= 0.98:  # 99.8% unique codes are still IDs (gold 15)
             sem = "identifier"; evidence.append("whole numbers, (nearly) unique, id-like name")
+        elif ends_in_id(name) and col["integer"] and distinct > 1:  # a foreign key repeats (PULocationID); 'num_items' does not end in an id word
+            sem = "identifier"; evidence.append("whole numbers named ...id: a key that repeats")
         elif name_has(name, "currency"):
             sem = "currency"; unit = "INR" if re.search(r"inr|₹|rs", name.lower()) else None
             evidence.append("money-like name")
