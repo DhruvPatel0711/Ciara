@@ -44,7 +44,7 @@ test('upload, fix a warning, ask, approve, download the report', async ({ page }
   for (const box of await preview.getByRole('checkbox').all()) await box.check()
   await axe(page, 'cleaning preview')
   await preview.getByRole('button', { name: 'Apply' }).click()
-  await expect(page.getByRole('heading', { name: 'Cleaning steps' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Cleaning steps' })).toBeVisible({ timeout: 30_000 })  // a new snapshot and profile: over 5 s under load
 
   await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
@@ -65,11 +65,14 @@ test('upload, fix a warning, ask, approve, download the report', async ({ page }
 test('compare groups', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await toChat(page)
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Compare groups' }).click()
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await choose(tools, 'Group by', 'channel')
   await tools.getByRole('button', { name: 'Run' }).click()
-  await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
-  await expect(tools.getByRole('table', { name: 'By group' })).toBeVisible()
+  await expect(ask.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
+  await expect(ask.getByRole('table', { name: 'By group' })).toBeVisible()
+  await expect(tools).toBeHidden()  // the form closes; the result is a message
   await axe(page, 'compare result')
 
   await page.getByRole('button', { name: 'Data card', exact: true }).click()
@@ -83,6 +86,8 @@ test('compare groups', async ({ page }) => {
 test('cohort retention, by keyboard only', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await toChat(page)
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Compare groups' }).click()
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await tools.getByRole('radio', { name: 'Compare groups' }).focus()
   await page.keyboard.press('ArrowRight')  // a radio group: arrows move the choice
@@ -90,16 +95,17 @@ test('cohort retention, by keyboard only', async ({ page }) => {
   await page.keyboard.press('Tab')  // one tab stop for the whole group
   await expect(tools.getByLabel('Months to follow')).toBeFocused()
   await page.keyboard.press('Enter')  // submits the form
-  await expect(tools.getByRole('table', { name: /Retention by cohort/ })).toBeVisible({ timeout: 60_000 })
-  await expect(tools.getByRole('link', { name: 'Download Excel' })).toBeVisible()
+  await expect(ask.getByRole('table', { name: /Retention by cohort/ })).toBeVisible({ timeout: 60_000 })
+  await expect(ask.getByRole('link', { name: 'Download Excel' })).toBeVisible()
   await axe(page, 'cohort result')
 })
 
 test('price and volume bridge', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await toChat(page)
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Price and volume' }).click()
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await tools.getByText('Price and volume', { exact: true }).click()  // the card, not its hidden radio
   await expect(tools.getByRole('radio', { name: 'Price and volume' })).toBeChecked()
   await choose(tools, 'Item', 'category')
   await choose(tools, 'Quantity', 'qty')
@@ -111,8 +117,8 @@ test('price and volume bridge', async ({ page }) => {
     await tools.getByLabel(name).fill(v)
   }
   await tools.getByRole('button', { name: 'Run' }).click()
-  await expect(tools.getByRole('table', { name: 'Bridge from base to current' })).toBeVisible({ timeout: 60_000 })
-  await expect(tools.getByText('✓ volume + price + new + lost equals the total change')).toBeVisible()
+  await expect(ask.getByRole('table', { name: 'Bridge from base to current' })).toBeVisible({ timeout: 60_000 })
+  await expect(ask.getByText('✓ volume + price + new + lost equals the total change')).toBeVisible()
   await axe(page, 'price and volume result')
 })
 

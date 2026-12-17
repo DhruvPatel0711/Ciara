@@ -132,3 +132,21 @@ test('the thread lives outside Ask, so it survives leaving the screen', async ()
   expect(screen.getByText(/net sales by region$/, { selector: 'p' })).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Plan to approve' })).toBeTruthy()
 })
+
+test('a tool chip opens its form in the thread, and the run comes back as a message', () => {
+  const tool = vi.fn((t: string, done: (r: never, label: string) => void, close: () => void) => (
+    <div aria-label="Analysis tools" role="region">
+      <span>form for {t}</span>
+      <button onClick={() => done(run as never, 'Cohort retention')}>Run tool</button>
+      <button onClick={close}>Close tools</button>
+    </div>))
+  render(<Ask datasetId="d1" tools={[['compare', 'Compare groups'], ['cohort', 'Cohort retention']]} tool={tool} />)
+  expect(screen.queryByRole('region', { name: 'Analysis tools' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Cohort retention' }))
+  expect(screen.getByText('form for cohort')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Run tool' }))
+  expect(screen.queryByRole('region', { name: 'Analysis tools' })).toBeNull()
+  const thread = screen.getByRole('list', { name: 'Conversation' })
+  expect(within(thread).getByText('Ran Cohort retention')).toBeTruthy()
+  expect(within(thread).getByText('North led with ₹16,53,115.')).toBeTruthy()
+})

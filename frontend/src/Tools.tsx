@@ -12,8 +12,8 @@ import { Busy } from './Busy'
 import { Result } from './Results'
 
 const NUMERIC = /INT|DOUBLE|FLOAT|DECIMAL|REAL|NUMERIC/i
-type Tool = 'compare' | 'cohort' | 'decompose' | 'bayes' | 'did' | 'codebook'
-const TOOLS: [Tool, string, string][] = [
+export type Tool = 'compare' | 'cohort' | 'decompose' | 'bayes' | 'did' | 'codebook'
+export const TOOLS: [Tool, string, string][] = [
   ['compare', 'Compare groups', 'Do the groups differ, and by how much?'],
   ['cohort', 'Cohort retention', 'How many customers buy again, month by month'],
   ['decompose', 'Price and volume', 'Why revenue changed between two periods'],
@@ -61,7 +61,9 @@ function DateRange({ label, value, onChange }: { label: string; value: [string, 
   )
 }
 
-export function Tools({ datasetId, profile }: { datasetId: string; profile: Profile }) {
+/** With onRun (V6, in the chat) the result goes to the thread as a message; without it the result shows here. */
+export function Tools({ datasetId, profile, initial = 'compare', onRun, onClose }:
+  { datasetId: string; profile: Profile; initial?: Tool; onRun?: (run: Run, label: string) => void; onClose?: () => void }) {
   const cols = profile.columns.filter((c) => !profile.masked_columns?.includes(c.name))
   const numeric = cols.filter((c) => NUMERIC.test(c.physical_type) && c.semantic_type !== 'identifier').map((c) => c.name)
   const groups = cols.filter((c) => c.semantic_type !== 'identifier' && c.role !== 'timestamp').map((c) => c.name)
@@ -69,7 +71,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
   const sums = profile.candidate_metrics.filter((m) => (m.kind ?? 'sum') === 'sum').map((m) => m.id)
   const measures = [...sums, ...numeric]
   const revenues = [...sums, ...numeric.filter((n) => cols.find((c) => c.name === n)?.additive === 'additive')]
-  const [tool, setTool] = useState<Tool>('compare')
+  const [tool, setTool] = useState<Tool>(initial)
   const [outcome, setOutcome] = useState(measures[0] ?? '')
   const [revenue, setRevenue] = useState(revenues[0] ?? '')
   const [group, setGroup] = useState(groups.find((g) => !numeric.includes(g)) ?? groups[0] ?? '')
@@ -98,12 +100,14 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
     setError(null)
     setRun(null)
     try {
-      if (tool === 'compare') setRun(await api.compare(datasetId, { outcome, group, segment: segment || undefined, expected_split: parseSplit(split) }))
-      else if (tool === 'cohort') setRun(await api.cohort(datasetId, months))
-      else if (tool === 'bayes') setRun(await api.bayesAb(datasetId, { outcome: binary, group, expected_split: parseSplit(split) }))
-      else if (tool === 'did') setRun(await api.did(datasetId, { outcome, unit, treated: treated.split(',').map((x) => x.trim()).filter(Boolean), start }))
-      else if (tool === 'codebook') setRun(await api.applyCodebook(datasetId, text, parseCodes(codes)))
-      else setRun(await api.decompose(datasetId, { item, qty, revenue, base, current }))
+      const r = tool === 'compare' ? await api.compare(datasetId, { outcome, group, segment: segment || undefined, expected_split: parseSplit(split) })
+        : tool === 'cohort' ? await api.cohort(datasetId, months)
+        : tool === 'bayes' ? await api.bayesAb(datasetId, { outcome: binary, group, expected_split: parseSplit(split) })
+        : tool === 'did' ? await api.did(datasetId, { outcome, unit, treated: treated.split(',').map((x) => x.trim()).filter(Boolean), start })
+        : tool === 'codebook' ? await api.applyCodebook(datasetId, text, parseCodes(codes))
+        : await api.decompose(datasetId, { item, qty, revenue, base, current })
+      if (onRun) onRun(r, TOOLS.find(([k]) => k === tool)![1])
+      else setRun(r)
     } catch (err) {
       setError((err as Error).message)
     } finally {
@@ -176,6 +180,7 @@ export function Tools({ datasetId, profile }: { datasetId: string; profile: Prof
         <div className="row">
           <Button type="submit" variant="primary" label={tool === 'codebook' ? 'Approve and count' : 'Run'} isDisabled={!!busy || !ready}>{busy === 'calc' ? <Busy activity="calc" inline /> : undefined}</Button>
           {!ready && !busy && <small className="muted">Fill in every field to run.</small>}
+          {onClose && <Button variant="ghost" label="Close tools" onClick={onClose} />}
         </div>
       </form>
       {error && <div role="alert"><Banner status="error" title="The tool did not run" description={error} collapsible={false} /></div>}

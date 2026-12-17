@@ -17,11 +17,11 @@ import { DbImport } from './DbImport'
 import { NewData } from './NewData'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
-import { Tools } from './Tools'
+import { TOOLS, Tools, type Tool } from './Tools'
+import { Union } from './Union'
 import { usePalette } from './mode'
 import { PALETTES } from './palettes'
 import { Settings } from './Settings'
-import { Union } from './Union'
 import { CountUp, DecryptedText } from './motion'
 import { Figure } from './Figure'
 import { LogoMark } from './Logo'
@@ -218,9 +218,10 @@ export default function App() {
                       <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
                       <Button label="Data card" onClick={() => setSheet(true)} />
                     </div>
-                    <Tools key={'t' + full.reader.read_path} datasetId={active.id} profile={full} />
                     <Ask key={full.reader.read_path} datasetId={active.id} suggestions={full.candidate_questions} filename={active.filename}
-                      thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))} />
+                      thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}
+                      tools={TOOLS.map(([k, label]) => [k, label])}
+                      tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />
                     <Drawer isOpen={sheet} onOpenChange={setSheet} label="Data card" width={720}>
                       <DrawerHeader title="Data card" subtitle={active.filename} onOpenChange={setSheet} />
                       <div className="sheet-body stack"><DataCard profile={full} /></div>

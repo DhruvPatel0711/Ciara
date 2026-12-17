@@ -63,12 +63,15 @@ test('every screen', async ({ page }, info) => {
   await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
+  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Compare groups' }).click()
   const tools = page.getByRole('region', { name: 'Analysis tools' })
+  await tools.scrollIntoViewIfNeeded()
+  await shot(page, '08a-tools-form')
   await tools.getByRole('combobox', { name: 'Group by' }).click()
   await page.getByRole('option', { name: 'channel', exact: true }).click()
   await tools.getByRole('button', { name: 'Run' }).click()
-  await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
-  await tools.scrollIntoViewIfNeeded()
+  await expect(ask.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
+  await ask.getByText('How this was tested').scrollIntoViewIfNeeded()
   await shot(page, '08-tools-compare')
 
   await nav(page, 'Files')

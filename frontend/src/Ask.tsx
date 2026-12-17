@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
@@ -26,8 +26,11 @@ const msg = (m: New<Msg>) => ({ ...m, id: nextId++ }) as Msg
 
 // Chat (21st "Message Thread", "AI Suggestions" and "Assistant Composer" structure, ported to Astryx and CSS):
 // question, plan with Run, run progress and the result are messages; the composer sits under the thread.
-export function Ask({ datasetId, suggestions = [], filename, thread, onThread }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update }) {
+// V6: the analysis tools are composer actions; `tool` draws one tool's form inline in the thread, and its run returns
+// through `done` as a message.
+type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
+export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool }:
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [string, string][]; tool?: ToolForm }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
@@ -36,6 +39,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread }:
   const [askFirst, setAskFirst] = useState(() => localStorage.getItem('ciara.askFirst') !== 'off')
   const [editing, setEditing] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
+  const [form, setForm] = useState<string | null>(null)
   const end = useRef<HTMLDivElement>(null)
   const open = msgs.findLast((m) => m.role === 'plan' && m.state === 'open') as Extract<Msg, { role: 'plan' }> | undefined
   const asked = msgs.findLast((m) => m.role === 'user')?.text ?? question
@@ -165,6 +169,11 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread }:
           ))}
         </ol>
       )}
+      {form && tool && (
+        <div className="bubble ciara tool-sheet">
+          {tool(form, (run, label) => { setForm(null); add({ role: 'user', text: `Ran ${label}` }, { role: 'run', run }) }, () => setForm(null))}
+        </div>
+      )}
       {busy && !running && <p className="working"><Busy activity={busy === 'planning' ? 'plan' : 'calc'} /></p>}
       {running && <RunProgress runId={running} size={64} />}
       <div ref={end} />
@@ -173,6 +182,14 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread }:
         {suggestions.length > 0 && (
           <div className="chips" role="group" aria-label="Suggested questions">
             {suggestions.map((sq) => <Button key={sq} size="sm" label={sq} onClick={() => setQuestion(short(sq))} />)}
+          </div>
+        )}
+        {tool && tools.length > 0 && (
+          <div className="chips" role="group" aria-label="Run a tool">
+            {tools.map(([k, label]) => (
+              <Button key={k} size="sm" variant={form === k ? 'primary' : 'secondary'} label={label} aria-pressed={form === k}
+                onClick={() => { setForm(form === k ? null : k); requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' })) }} />
+            ))}
           </div>
         )}
         <div className="row ask-row">
