@@ -19,6 +19,10 @@ async function upload(page: Page, path: string) {
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
+/** Opening a file goes to Chat; upload stays on Files, where the data card is built. */
+const toChat = (page: Page) => page.getByRole('link', { name: 'Chat', exact: true }).click()
+const toFiles = (page: Page) => page.getByRole('link', { name: 'Files', exact: true }).click()
+
 /** Astryx Selector: open the combobox, then pick the option (the list opens in a popover outside the region). */
 async function choose(scope: ReturnType<Page['getByRole']>, label: string, option: string) {
   await scope.getByRole('combobox', { name: label }).click()
@@ -42,6 +46,7 @@ test('upload, fix a warning, ask, approve, download the report', async ({ page }
   await preview.getByRole('button', { name: 'Apply' }).click()
   await expect(page.getByRole('heading', { name: 'Cleaning steps' })).toBeVisible()
 
+  await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await ask.getByLabel('Ask about this file').fill('orders by region')
   await ask.getByRole('button', { name: 'Ask', exact: true }).click()
@@ -59,6 +64,7 @@ test('upload, fix a warning, ask, approve, download the report', async ({ page }
 
 test('compare groups', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
+  await toChat(page)
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await choose(tools, 'Group by', 'channel')
   await tools.getByRole('button', { name: 'Run' }).click()
@@ -69,6 +75,7 @@ test('compare groups', async ({ page }) => {
 
 test('cohort retention, by keyboard only', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
+  await toChat(page)
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await tools.getByRole('radio', { name: 'Compare groups' }).focus()
   await page.keyboard.press('ArrowRight')  // a radio group: arrows move the choice
@@ -83,6 +90,7 @@ test('cohort retention, by keyboard only', async ({ page }) => {
 
 test('price and volume bridge', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
+  await toChat(page)
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await tools.getByText('Price and volume', { exact: true }).click()  // the card, not its hidden radio
   await expect(tools.getByRole('radio', { name: 'Price and volume' })).toBeChecked()
@@ -140,6 +148,7 @@ test('find and approve a relationship', async ({ page }) => {
 
 test('pin an answer, refresh the dashboard, see what changed', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
+  await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await ask.getByLabel('Ask about this file').fill('net sales by region')
   await ask.getByRole('button', { name: 'Ask', exact: true }).click()
@@ -164,6 +173,7 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
   writeFileSync(base, lines.slice(0, 2001).join('\n') + '\n')  // header + 2,000 rows
   writeFileSync(more, [lines[0], ...lines.slice(1901, 2601)].join('\n') + '\n')  // 100 rows already there, 600 new
   await upload(page, base)
+  await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await ask.getByLabel('Ask about this file').fill('net sales by region')
   await ask.getByRole('button', { name: 'Ask', exact: true }).click()
@@ -176,6 +186,7 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
   await board.getByRole('link', { name: 'Board', exact: true }).click()
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
+  await toFiles(page)
   await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
   await page.getByRole('radio', { name: /Append/ }).check()
   await page.getByRole('button', { name: 'Preview' }).click()
@@ -195,6 +206,7 @@ test('watched folder: dropping this month\'s export updates the open dashboard w
   mkdirSync(folder, { recursive: true })
   writeFileSync(base, lines.slice(0, 2001).join('\n') + '\n')
   await upload(page, base)
+  await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await ask.getByLabel('Ask about this file').fill('net sales by region')
   await ask.getByRole('button', { name: 'Ask', exact: true }).click()
@@ -202,6 +214,7 @@ test('watched folder: dropping this month\'s export updates the open dashboard w
   await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
+  await toFiles(page)
   await page.getByLabel('Full path of a file or folder').fill(folder)
   await page.getByRole('radio', { name: /Add each new file/ }).check()
   await page.getByRole('button', { name: 'Start watching' }).click()

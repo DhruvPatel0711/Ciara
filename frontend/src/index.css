@@ -235,3 +235,11 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .palette-card input { position: absolute; opacity: 0; }
 .swatches { display: flex; gap: 3px; }
 .swatches i { flex: 1; height: 18px; border-radius: 3px; outline: 1px solid color-mix(in oklab, var(--color-text-primary) 25%, transparent); outline-offset: -1px; }
+
+/* V4 Files: intake side by side, then the list, then the open file's card */
+.intake { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: var(--spacing-4); align-items: start; }
+.files { max-width: 72rem; }
+.files .first-run { max-width: 40rem; }
+.card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-3); }
+.card-head h2 { margin: 0; }
+.card-full, .card-stage { margin-top: var(--spacing-6); padding-top: var(--spacing-4); border-top: 1px solid var(--color-border); }

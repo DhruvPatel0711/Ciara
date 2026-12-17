@@ -9,10 +9,10 @@ test('shows offline status and upload prompt when API is down', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
   render(<App />)
   expect(await screen.findByRole('img', { name: 'API offline' })).toBeTruthy()
-  expect(screen.getByText('Upload a file to see its data card.')).toBeTruthy()
+  expect(screen.getByText('Open or upload a file on the Files screen.')).toBeTruthy()
 })
 
-test('shows the first-run screen when there are no files yet', async () => {
+test('opens on Files with the first-run screen when there are no files yet', async () => {
   const body: Record<string, unknown> = { '/api/health': { status: 'ok', db: 'ok', llm_provider: 'none' }, '/api/datasets': [] }
   vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(body[path] ?? []) })))
   const view = within(render(<App />).container)  // earlier tests' renders stay mounted in this file
@@ -33,7 +33,9 @@ test('marks personal columns as Masked in the column profile', async () => {
   vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(body[path] ?? []) })))
   render(<App />)
   screen.getAllByRole('link', { name: 'Files' })[0].click()
-  ;(await screen.findByText('buyers.csv')).click()
+  ;(await screen.findByText('buyers.csv')).click()  // opening goes to Chat; the card lives on Files
+  await screen.findByRole('heading', { name: 'buyers.csv · 3 rows' })
+  screen.getAllByRole('link', { name: 'Files' })[0].click()
   const badge = await screen.findByText('Masked')
   expect(badge.closest('td')?.textContent).toBe('emailMasked')
   expect(screen.getAllByText('Masked')).toHaveLength(1)

@@ -47,6 +47,7 @@ test('every screen', async ({ page }, info) => {
   await shot(page, '05-cleaning-steps')
 
   await upload(page, 'sales.csv', base)
+  await nav(page, 'Chat')
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await ask.getByLabel('Ask about this file').fill('net sales by region')
   await ask.getByRole('button', { name: 'Ask', exact: true }).click()
@@ -70,6 +71,7 @@ test('every screen', async ({ page }, info) => {
   await tools.scrollIntoViewIfNeeded()
   await shot(page, '08-tools-compare')
 
+  await nav(page, 'Files')
   await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
   await page.getByRole('radio', { name: /Append/ }).check()
   await page.getByRole('button', { name: 'Preview' }).click()

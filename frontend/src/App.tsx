@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Badge } from '@astryxdesign/core/Badge'
+import { useEffect, useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
+import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FileInput } from '@astryxdesign/core/FileInput'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
@@ -9,9 +9,9 @@ import { cellText, typeText } from './format'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
 import { Busy } from './Busy'
 import { Ask } from './Ask'
-import { Chart } from './Chart'
 import { Cleaning } from './Cleaning'
 import { Dashboard } from './Dashboard'
+import { DataCard } from './DataCard'
 import { DbImport } from './DbImport'
 import { NewData } from './NewData'
 import { Relationships } from './Relationships'
@@ -28,6 +28,7 @@ import { BottomNav } from './BottomNav'
 import { parseHash, type Screen } from './route'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
+const ACCEPT = '.csv,.tsv,.txt,.xlsx,.parquet,.json'
 
 export default function App() {
   const palette = usePalette()
@@ -46,14 +47,19 @@ export default function App() {
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
-    api.datasets().then((ds) => { setDatasets(ds); setListed(true) }).catch(() => {})
+    api.datasets().then((ds) => {
+      setDatasets(ds)
+      setListed(true)
+      if (!ds.length && !parseHash(location.hash)) setScreen('files')  // first run: the Files screen greets
+    }).catch(() => {})
     const onHash = () => { const s = parseHash(location.hash); if (s) setScreen(s) }
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
   }, [])
 
-  async function open(d: DatasetSummary) {
-    go('chat')
+  /** Make a file the chat's file. Upload and import stay on Files, where its data card is built and checked. */
+  async function open(d: DatasetSummary, to: Screen = 'chat') {
+    go(to)
     setActive(d)
     setError(null)
     setProfile(null)
@@ -64,19 +70,21 @@ export default function App() {
     }
   }
 
+  function added(d: DatasetSummary & { profile: Profile }) {
+    setDatasets((ds) => [d, ...ds])
+    setActive(d)
+    setError(null)
+    setProfile(d.profile)
+  }
+
   async function onUpload(file: File | undefined) {
     if (!file) return
     setBusy(true)
     setError(null)
     try {
-      const d = await api.upload(file)
-      go('chat')
-      setDatasets((ds) => [d, ...ds])
-      setActive(d)
-      setProfile(d.profile)
+      added(await api.upload(file))
     } catch (e) {
       setError(String((e as Error).message))
-      go('chat')  // the read error shows there, with its figure
     } finally {
       setBusy(false)
     }
@@ -89,19 +97,16 @@ export default function App() {
     setDatasets((ds) => ds.map((d) => (d.id === id ? { ...d, row_count: p.row_count } : d)))
   }
 
-  const nullChart = useMemo(() => {
-    if (!profile || profile.stage) return null
-    const cols = [...profile.columns].sort((a, b) => b.null_pct - a.null_pct)
-    return {
-      data: [{ type: 'bar', x: cols.map((c) => c.name), y: cols.map((c) => c.null_pct) }] as Plotly.Data[],
-      layout: { title: { text: 'Missing values by column (%)' }, yaxis: { range: [0, 100], title: { text: '% missing' } } } as Partial<Plotly.Layout>,
-      alt: `Bar chart of missing values per column. Highest: ${cols[0]?.name} at ${cols[0]?.null_pct.toFixed(1)}%.`,
-    }
-  }, [profile])
+  const dropzone = (label: string) => (
+    <FileInput label={label} mode="dropzone" accept={ACCEPT} value={null} isLoading={busy}
+      description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
+  )
+  const failed = error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>
+  const full = profile && !profile.stage && active ? profile : null
 
   return (
     <div className="app">
-      <a className="skip" href="#main">Skip to the data card</a>
+      <a className="skip" href="#main">Skip to the main content</a>
       <header className="topbar">
         <h1 aria-label="Ciara"><LogoMark swatches={swatches} /><DecryptedText text="Ciara" /></h1>
         {active && <span className="open-file" title="Open file">{active.filename}</span>}
@@ -112,110 +117,103 @@ export default function App() {
       <main className="centre" id="main" tabIndex={-1}>
         {screen === 'files' && (
           <section className="files stack" aria-label="Files">
-            <h2>Files</h2>
-            <FileInput label="Upload a file" mode="dropzone" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" value={null}
-              isLoading={busy} description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
-            {busy && <p className="working"><Busy activity="upload" /></p>}
-            <DbImport onImported={(d) => { setDatasets((ds) => [d, ...ds]); go('chat'); setActive(d); setProfile(d.profile) }} />
-            {datasets.length > 0 && (
-              <ul className="file-list plain" aria-label="Your files">
-                {datasets.map((d) => (
-                  <li key={d.id}>
-                    <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}>
-                      {d.filename} <small>{d.row_count?.toLocaleString('en-IN')} rows</small>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {listed && datasets.length === 0 && !active ? (
+              <div className="first-run">
+                <Figure name="drawer" />
+                <h2>Start with one sales file</h2>
+                <p className="muted">Ciara builds its data card, cleans only what you approve, and ties every number in a report to the rows behind it.</p>
+                {dropzone('Upload your first file')}
+                {busy && <p className="working"><Busy activity="upload" /></p>}
+                {failed}
+                <ol>
+                  <li>Check the data card</li>
+                  <li>Ask a question in plain words</li>
+                  <li>Export the report with its evidence</li>
+                </ol>
+              </div>
+            ) : <>
+              <h2>Files</h2>
+              <div className="intake">
+                {dropzone('Upload a file')}
+                <DbImport onImported={added} />
+              </div>
+              {busy && <p className="working"><Busy activity="upload" /></p>}
+              {datasets.length > 0 && (
+                <ul className="file-list plain" aria-label="Your files">
+                  {datasets.map((d) => (
+                    <li key={d.id}>
+                      <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}
+                        title="Open in Chat">
+                        <span>{d.filename}</span> <small>{d.row_count != null ? `${d.row_count.toLocaleString('en-IN')} rows` : 'rows not counted yet'}</small>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {failed}
+              {active && !profile && !error && <p className="working"><Busy activity="upload" /></p>}
+              {profile?.stage && active && (
+                <div className="card-stage stack">
+                  <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
+                  {profile.stage === 'preview'
+                    ? <>
+                        <p className="muted">First look from the start of the file.</p>
+                        {profile.run_id && <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} />}
+                      </>
+                    : <Banner status="error" title="The full data card could not be built" description={profile.error?.message} collapsible={false} />}
+                  <div className="scroll">
+                    <Table>
+                      <caption>First rows</caption>
+                      <TableHeader><Tr>{profile.columns.map((c) => <Th key={c.name}>{c.name} <small className="muted">{typeText(c.physical_type)}</small></Th>)}</Tr></TableHeader>
+                      <TableBody>
+                        {profile.preview.map((r, i) => <Tr key={i}>{profile.columns.map((c) => <Td key={c.name}>{cellText(r[c.name], c.unit)}</Td>)}</Tr>)}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </div>
+              )}
+              {full && active && (
+                <div className="card-full stack">
+                  <div className="card-head">
+                    <h2>{active.filename} · <CountUp value={full.row_count} format={rowsText} /> rows</h2>
+                    <Button variant="primary" label="Ask about this file" onClick={() => go('chat')} />
+                  </div>
+                  {full.workbook && (
+                    <p className="muted">
+                      Table {full.table_id} of {full.workbook.tables.length} found:{' '}
+                      {full.workbook.tables.map((t) => `${t.id}${t.hidden ? ' (hidden)' : ''}`).join(' · ')}
+                    </p>
+                  )}
+                  <Cleaning key={`${active.id}:${version}`} datasetId={active.id} profile={full} onProfile={setProfile} />
+                  <NewData key={'n' + active.id} datasetId={active.id} onProfile={(p) => {
+                    setProfile(p)
+                    setVersion((v) => v + 1)
+                    setDatasets((ds) => ds.map((d) => (d.id === active.id ? { ...d, row_count: p.row_count } : d)))
+                  }} />
+                  <DataCard profile={full} />
+                </div>
+              )}
+            </>}
           </section>
         )}
         {screen === 'board' && <Dashboard />}
         {screen === 'links' && <div className="stack"><Relationships /><Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} /></div>}
         {screen === 'settings' && <Settings health={health} />}
-        {screen === 'chat' && error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>}
-        {screen === 'chat' && !profile && !error && (active ? <p className="working"><Busy activity="upload" /></p>
-          : listed && datasets.length === 0 ? (
-            <section className="first-run" aria-labelledby="first-run">
-              <Figure name="drawer" />
-              <h2 id="first-run">Start with one sales file</h2>
-              <p className="muted">Ciara builds its data card, cleans only what you approve, and ties every number in a report to the rows behind it.</p>
-              <FileInput label="Upload your first file" mode="dropzone" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" value={null}
-                isLoading={busy} description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
-              <ol>
-                <li>Check the data card</li>
-                <li>Ask a question in plain words</li>
-                <li>Export the report with its evidence</li>
-              </ol>
-            </section>
-          ) : <EmptyState title="No file open" description="Upload a file to see its data card." headingLevel={2} icon={<Figure name="drawer" />} />)}
-        {screen === 'chat' && profile?.stage && active && (
-          <>
-            <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
-            {profile.stage === 'preview'
-              ? <>
-                  <p className="muted">First look from the start of the file.</p>
-                  {profile.run_id && <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} />}
-                </>
-              : <Banner status="error" title="The full data card could not be built" description={profile.error?.message} collapsible={false} />}
-            <Table>
-              <caption>First rows</caption>
-              <TableHeader><Tr>{profile.columns.map((c) => <Th key={c.name}>{c.name} <small className="muted">{typeText(c.physical_type)}</small></Th>)}</Tr></TableHeader>
-              <TableBody>
-                {profile.preview.map((r, i) => <Tr key={i}>{profile.columns.map((c) => <Td key={c.name}>{cellText(r[c.name], c.unit)}</Td>)}</Tr>)}
-              </TableBody>
-            </Table>
-          </>
-        )}
-        {screen === 'chat' && profile && !profile.stage && active && (
-          <>
-            <h2>{active.filename} · <CountUp value={profile.row_count} format={rowsText} /> rows</h2>
-            {profile.workbook && (
-              <p className="muted">
-                Table {profile.table_id} of {profile.workbook.tables.length} found:{' '}
-                {profile.workbook.tables.map((t) => `${t.id}${t.hidden ? ' (hidden)' : ''}`).join(' · ')}
-              </p>
-            )}
-            <Cleaning key={`${active.id}:${version}`} datasetId={active.id} profile={profile} onProfile={setProfile} />
-            <NewData key={'n' + active.id} datasetId={active.id} onProfile={(p) => {
-              setProfile(p)
-              setVersion((v) => v + 1)
-              setDatasets((ds) => ds.map((d) => (d.id === active.id ? { ...d, row_count: p.row_count } : d)))
-            }} />
-            {profile.candidate_metrics.length > 0 && (
-              <div className="metrics">
-                <h3>Suggested metrics <small>(working definitions, not certified)</small></h3>
-                <ul>
-                  {profile.candidate_metrics.map((m) => (
-                    <li key={m.id}><b>{m.name}</b> = <code>{m.formula}</code> <small className="muted">{m.rationale}</small></li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {nullChart && (profile.columns.some((c) => c.null_pct > 0) ? <Chart {...nullChart} /> : <p className="muted">No missing values in any column.</p>)}
-            <Table>
-              <caption>Column profile</caption>
-              <TableHeader><Tr><Th>Column</Th><Th>Meaning</Th><Th>Role</Th><Th>Type</Th><Th>% missing</Th><Th>Distinct</Th><Th>Min</Th><Th>Median</Th><Th>Max</Th></Tr></TableHeader>
-              <TableBody>
-                {profile.columns.map((c) => (
-                  <Tr key={c.name}>
-                    <Td>{c.name}{profile.masked_columns?.includes(c.name) && <Badge variant="purple" label="Masked" />}</Td>
-                    <Td><span title={c.evidence.join('; ')}>{c.semantic_type.replace('_', ' ')}{c.unit ? ` (${c.unit})` : ''}</span></Td>
-                    <Td>
-                      {c.role.replace('_', ' ')}
-                      {c.needs_confirmation && <> <Badge variant="warning" label="check this" /></>}
-                    </Td>
-                    <Td>{typeText(c.physical_type)}</Td><Td className="n">{c.null_pct.toFixed(1)}</Td>
-                    <Td className="n">{c.distinct.toLocaleString('en-IN')}</Td><Td className="n">{cellText(c.min, c.unit)}</Td><Td className="n">{cellText(c.q50, c.unit)}</Td><Td className="n">{cellText(c.max, c.unit)}</Td>
-                  </Tr>
-                ))}
-              </TableBody>
-            </Table>
-            {!!profile.masked_columns?.length && <p className="muted">Masked: personal data. Values stay hidden here and are never sent to a cloud model.</p>}
-            <Tools key={'t' + profile.reader.read_path} datasetId={active.id} profile={profile} />
-            <Ask key={profile.reader.read_path} datasetId={active.id} suggestions={profile.candidate_questions} />
-          </>
-        )}
+        {screen === 'chat' && (!active
+          ? <EmptyState title="No file open" description="Open or upload a file on the Files screen." headingLevel={2} icon={<Figure name="drawer" />} />
+          : <section className="chat stack" aria-label="Chat">
+              {error ? failed
+                : !full ? <>
+                    <h2>{active.filename}</h2>
+                    <p className="working"><Busy activity="upload" /></p>
+                    <p className="muted">The data card is still being built on the Files screen.</p>
+                  </>
+                : <>
+                    <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
+                    <Tools key={'t' + full.reader.read_path} datasetId={active.id} profile={full} />
+                    <Ask key={full.reader.read_path} datasetId={active.id} suggestions={full.candidate_questions} />
+                  </>}
+            </section>)}
       </main>
 
       <BottomNav current={screen} />
