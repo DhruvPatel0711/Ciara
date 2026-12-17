@@ -5,11 +5,11 @@ import App from './App'
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => vi.unstubAllGlobals())
 
-test('shows offline status and upload prompt when API is down', async () => {
+test('shows the upload prompt and no status dot in the header when API is down', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
   render(<App />)
-  expect(await screen.findByRole('img', { name: 'API offline' })).toBeTruthy()
-  expect(screen.getByText('Open or upload a file on the Files screen.')).toBeTruthy()
+  expect(await screen.findByText('Open or upload a file on the Files screen.')).toBeTruthy()
+  expect(within(screen.getByRole('banner')).queryByRole('img', { name: /API/ })).toBeNull()
 })
 
 test('opens on Files with the first-run screen when there are no files yet', async () => {

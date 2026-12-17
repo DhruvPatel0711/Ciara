@@ -4,7 +4,6 @@ import { Button } from '@astryxdesign/core/Button'
 import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FileInput } from '@astryxdesign/core/FileInput'
-import { StatusDot } from '@astryxdesign/core/StatusDot'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { cellText, typeText } from './format'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
@@ -34,7 +33,6 @@ export default function App() {
   const palette = usePalette()
   const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
-  const statusText = health === undefined ? 'Starting up' : health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [listed, setListed] = useState(false)  // the file list came back, so an empty one means a first run
   const [active, setActive] = useState<DatasetSummary | null>(null)
@@ -113,8 +111,7 @@ export default function App() {
       <header className="topbar">
         <h1 aria-label="Ciara"><LogoMark swatches={swatches} /><DecryptedText text="Ciara" /></h1>
         {active && <span className="open-file" title="Open file">{active.filename}</span>}
-        {health === undefined ? <Busy activity="startup" />
-          : <StatusDot variant={health?.db === 'ok' ? 'success' : 'error'} label={statusText} />}
+        {health === undefined && <Busy activity="startup" />}
       </header>
 
       <main className="centre" id="main" tabIndex={-1}>
