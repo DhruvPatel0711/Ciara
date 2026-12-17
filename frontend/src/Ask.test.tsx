@@ -10,8 +10,13 @@ const plan = { plan_id: 'p1', action: { action: 'aggregate', question: 'q' }, st
 const ok = (body: unknown) => ({ ok: true, json: async () => body })
 // plan first, then the run once Run is pressed
 const routed = (result: unknown) => vi.fn((url: string) => Promise.resolve(ok(url.endsWith('/plan') ? plan : url.endsWith('/cancel') ? { status: 'cancelled' } : result)))
-async function askAndRun() {
+// no prefill (W2): pick the first suggested question, then ask
+function pickAndAsk() {
+  fireEvent.click(within(screen.getByRole('group', { name: 'Suggested questions' })).getAllByRole('button')[0])
   fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+}
+async function askAndRun() {
+  pickAndAsk()
   fireEvent.click(await screen.findByRole('button', { name: 'Run' }))
 }
 
@@ -31,7 +36,7 @@ test('asks the question and shows the bound sentence, Indian-format table and re
   const fetchMock = routed(run)
   vi.stubGlobal('fetch', fetchMock)
   render(<Ask datasetId="d1" suggestions={['net sales by region last quarter', 'net sales by channel']} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  pickAndAsk()
   expect(await screen.findByText(plan.steps[0])).toBeTruthy()
   expect(fetchMock).toHaveBeenCalledTimes(1)  // nothing runs before approval
   fireEvent.click(screen.getByRole('button', { name: 'Run' }))
@@ -50,10 +55,16 @@ test('cancel drops the plan without running it', async () => {
   const fetchMock = routed(run)
   vi.stubGlobal('fetch', fetchMock)
   render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  pickAndAsk()
   fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
   await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Plan to approve' })).toBeNull())
   expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/analyses/plan', '/api/analyses/plans/p1/cancel'])
+})
+
+test('the box starts empty and shows at most 3 suggested questions', () => {
+  render(<Ask datasetId="d1" suggestions={['a one', 'b two', 'c three', 'd four']} />)
+  expect((screen.getByLabelText('Ask about this file') as HTMLInputElement).value).toBe('')
+  expect(within(screen.getByRole('group', { name: 'Suggested questions' })).getAllByRole('button')).toHaveLength(3)
 })
 
 test('a suggestion chip fills the question box', () => {
@@ -65,7 +76,7 @@ test('a suggestion chip fills the question box', () => {
 test('shows the error code when the engine asks for clarification', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, statusText: 'x', json: async () => ({ detail: { code: 'NEEDS_CLARIFICATION', message: 'Which period?' } }) }))
   render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  pickAndAsk()
   expect(within(await screen.findByRole('alert')).getByText('NEEDS_CLARIFICATION: Which period?')).toBeTruthy()
 })
 
@@ -102,7 +113,7 @@ test('Edit re-plans from new words; with Ask me first off the question runs at o
   const fetchMock = vi.fn((url: string) => Promise.resolve(ok(url.endsWith('/edit') ? edited : url.endsWith('/plan') ? plan : run)))
   vi.stubGlobal('fetch', fetchMock)
   render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  pickAndAsk()
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
   fireEvent.change(screen.getByLabelText('Question'), { target: { value: 'net sales by channel' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save plan' }))
@@ -125,7 +136,7 @@ test('the thread lives outside Ask, so it survives leaving the screen', async ()
   let kept: Msg[] = []
   const onThread = (f: (m: Msg[]) => Msg[]) => { kept = f(kept) }
   const { unmount } = render(<Ask datasetId="d1" suggestions={['net sales by region']} thread={kept} onThread={onThread} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  pickAndAsk()
   await vi.waitFor(() => expect(kept.map((m) => m.role)).toEqual(['user', 'plan']))
   unmount()
   render(<Ask datasetId="d1" suggestions={['net sales by region']} thread={kept} onThread={onThread} />)
@@ -133,7 +144,7 @@ test('the thread lives outside Ask, so it survives leaving the screen', async ()
   expect(screen.getByRole('region', { name: 'Plan to approve' })).toBeTruthy()
 })
 
-test('a tool chip opens its form in the thread, and the run comes back as a message', () => {
+test('a tool from the Run a tool menu opens its form in the thread, and the run comes back as a message', async () => {
   const tool = vi.fn((t: string, done: (r: never, label: string) => void, close: () => void) => (
     <div aria-label="Analysis tools" role="region">
       <span>form for {t}</span>
@@ -142,8 +153,9 @@ test('a tool chip opens its form in the thread, and the run comes back as a mess
     </div>))
   render(<Ask datasetId="d1" tools={[['compare', 'Compare groups'], ['cohort', 'Cohort retention']]} tool={tool} />)
   expect(screen.queryByRole('region', { name: 'Analysis tools' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Cohort retention' }))
-  expect(screen.getByText('form for cohort')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Run a tool' }))
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Cohort retention' }))
+  expect(await screen.findByText('form for cohort')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Run tool' }))
   expect(screen.queryByRole('region', { name: 'Analysis tools' })).toBeNull()
   const thread = screen.getByRole('list', { name: 'Conversation' })

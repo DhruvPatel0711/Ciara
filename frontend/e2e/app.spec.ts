@@ -6,7 +6,13 @@ import { fileURLToPath } from 'node:url'
 const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
 
 /** WCAG 2.2 AA scan of the page as it is now; fails on serious or critical issues. */
+// W2: analysis tools sit in one "Run a tool" menu under the composer
+async function openTool(page: Page, name: string) {
+  await page.getByRole('region', { name: 'Ask a question' }).getByRole('button', { name: 'Run a tool' }).click()
+  await page.getByRole('menuitem', { name }).click()
+}
 async function axe(page: Page, what: string) {
+  await expect(page.locator('.answer .word')).toHaveCount(0)  // W3: audit the settled answer, not words mid-fade
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`), `axe on ${what}`).toEqual([])
@@ -66,7 +72,7 @@ test('compare groups', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
-  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Compare groups' }).click()
+  await openTool(page, 'Compare groups')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await choose(tools, 'Group by', 'channel')
   await tools.getByRole('button', { name: 'Run' }).click()
@@ -87,7 +93,11 @@ test('cohort retention, by keyboard only', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
-  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Compare groups' }).click()
+  await ask.getByRole('button', { name: 'Run a tool' }).focus()
+  await page.keyboard.press('Enter')  // opens the menu on its first row; arrows walk to the tool
+  const item = page.getByRole('menuitem', { name: 'Compare groups' })
+  for (let i = 0; i < 12 && !(await item.evaluate((el) => el === el.ownerDocument.activeElement)); i++) await page.keyboard.press('ArrowDown')
+  await page.keyboard.press('Enter')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await tools.getByRole('radio', { name: 'Compare groups' }).focus()
   await page.keyboard.press('ArrowRight')  // a radio group: arrows move the choice
@@ -104,7 +114,7 @@ test('price and volume bridge', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await toChat(page)
   const ask = page.getByRole('region', { name: 'Ask a question' })
-  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Price and volume' }).click()
+  await openTool(page, 'Price and volume')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await expect(tools.getByRole('radio', { name: 'Price and volume' })).toBeChecked()
   await choose(tools, 'Item', 'category')

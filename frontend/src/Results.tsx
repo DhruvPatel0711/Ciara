@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, 
 import { api } from './api'
 import { Busy } from './Busy'
 import { Chart } from './Chart'
+import { Reveal } from './motion'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
@@ -86,7 +87,7 @@ function AggregateView({ run }: { run: Analysis }) {
   const forecast = run.result.metadata.model != null  // A2: history rows, then forecast rows with a 95% range
   return (
     <>
-      <p className="answer">{run.sentence}</p>
+      <p className="answer"><Reveal text={run.sentence} /></p>
       <Warnings items={run.warnings ?? []} />
       <Table>
         <caption>{run.chart.spec.title}</caption>
@@ -118,7 +119,7 @@ function CompareView({ run }: { run: CompareRun }) {
   const groupKey = r.describe?.[0] ? Object.keys(r.describe[0]).find((k) => !['n', 'mean', 'sd', 'median', 'q1', 'q3'].includes(k)) : undefined
   return (
     <>
-      <p className="answer">{run.sentence}</p>
+      <p className="answer"><Reveal text={run.sentence} /></p>
       {run.chart && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
       <Method title="How this was tested" open>
         <p>
@@ -287,7 +288,7 @@ function ReportView({ run }: { run: ReportRun }) {
   const r = run.report
   return (
     <>
-      <p className="answer">{r.sentence}</p>
+      <p className="answer"><Reveal text={r.sentence} /></p>
       <p className="muted">{r.scope}</p>
       <Warnings items={run.warnings} />
       {r.tables.map((t) => (

@@ -289,6 +289,11 @@ of 600 ms, and the Star Border on the Ask button is an ambient colour loop that 
 Exception (V2): the bottom nav's active pill slides by `transform`, 200 ms ease-out.
 Exception (V5): the chat's data card opens in the Astryx Drawer, which slides in from the end edge by its own
 `transform`; the global reduced-motion rule stops it, so it lands open.
+Exception (W3, pacing): an answer takes visible time. The Busy "working" state stays at least 800 ms; plan steps fade
+in one after another (opacity, 200 ms each, 250 ms apart); the answer sentence fades in word by word (opacity only),
+the whole reveal capped at 2.5 s however long the sentence. Screen readers hear the sentence once, when the reveal
+ends. Under reduced motion none of it runs: no minimum wait, steps and sentence appear final at once. Pacing is
+presentational only; the engine's numbers and timing are unchanged.
 
 ## Components
 

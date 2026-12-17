@@ -31,6 +31,8 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
 /* U7 motion (React Bits pieces as CSS). Keyframes have only a `from` step, so `animation: none` lands on the end state. */
 @keyframes fade-in { from { opacity: 0; } }
 .answer, .history li { animation: fade-in var(--duration-medium, 200ms) ease-out; }
+/* W3 pacing (DESIGN.md exception): plan steps one after another, answer words one after another; `both` keeps them hidden until their delay */
+.paced > li, .answer .word { animation: fade-in 200ms ease-out both; }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 .tool-sheet { animation: rise-in var(--duration-medium, 200ms) ease-out; }
 /* Dot Grid: static and faint; the React Bits cursor physics needs gsap, so it is skipped */

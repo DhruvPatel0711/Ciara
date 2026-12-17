@@ -49,6 +49,39 @@ export function DecryptedText({ text }: { text: string }) {
   return <span aria-hidden="true">{shown}</span>
 }
 
+// W3 pacing (DESIGN.md exception): the working state lasts at least MIN_WORK_MS; the answer reveals word by word
+export const MIN_WORK_MS = 800
+const WORD_MS = 90, REVEAL_CAP_MS = 2500, FADE_MS = 200
+
+/** Delay between words and the whole reveal, capped so a long sentence still lands within REVEAL_CAP_MS. */
+export function wordPace(words: number) {
+  const step = Math.min(WORD_MS, (REVEAL_CAP_MS - FADE_MS) / Math.max(words, 1))
+  return { step, total: Math.round(step * Math.max(words - 1, 0) + FADE_MS) }
+}
+
+/** Resolves after ms, or at once under reduced motion. */
+export const pause = (ms: number) => new Promise<void>((done) => (reducedMotion() ? done() : setTimeout(done, ms)))
+
+// Word-by-word answer: words fade in (opacity, hidden from screen readers); when the reveal ends the plain sentence
+// replaces them inside the live region, so it is announced once
+export function Reveal({ text }: { text: string }) {
+  const [done, setDone] = useState(reducedMotion)
+  const words = text.split(' ')
+  const { step, total } = wordPace(words.length)
+  useEffect(() => {
+    if (done) return
+    const t = setTimeout(() => setDone(true), total)
+    return () => clearTimeout(t)
+  }, [done, total])
+  return (
+    <span aria-live="polite">
+      {done ? text : words.map((w, i) => (
+        <span key={i} aria-hidden="true" className="word" style={{ animationDelay: `${Math.round(i * step)}ms` }}>{w}{i < words.length - 1 ? ' ' : ''}</span>
+      ))}
+    </span>
+  )
+}
+
 // Spotlight Card: a soft accent glow that follows the pointer (CSS in index.css, off under reduced motion)
 export function Spotlight({ children }: { children: ReactNode }) {
   return (

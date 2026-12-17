@@ -14,6 +14,11 @@ const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name
 const shot = (page: Page, name: string) => page.screenshot({ path: `${dir}/${theme}-${name}.png`, fullPage: true })
 const nav = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 
+// W2: analysis tools sit in one "Run a tool" menu under the composer
+async function openTool(page: Page, name: string) {
+  await page.getByRole('region', { name: 'Ask a question' }).getByRole('button', { name: 'Run a tool' }).click()
+  await page.getByRole('menuitem', { name }).click()
+}
 async function upload(page: Page, name: string, path = sample(name)) {
   await page.getByRole('link', { name: 'Files', exact: true }).click()
   await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').first().setInputFiles(path)
@@ -63,7 +68,7 @@ test('every screen', async ({ page }, info) => {
   await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
-  await ask.getByRole('group', { name: 'Run a tool' }).getByRole('button', { name: 'Compare groups' }).click()
+  await openTool(page, 'Compare groups')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await tools.scrollIntoViewIfNeeded()
   await shot(page, '08a-tools-form')

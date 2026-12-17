@@ -2,10 +2,12 @@ import { useRef, useState, type ReactNode } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
+import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
 import { Switch } from '@astryxdesign/core/Switch'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
+import { MIN_WORK_MS, pause } from './motion'
 import { api, type Plan, type Run } from './api'
 import { PlannerBadge, Result } from './Results'
 import { RunProgress } from './RunProgress'
@@ -34,7 +36,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
-  const [question, setQuestion] = useState(suggestions[0] ?? '')
+  const [question, setQuestion] = useState('')
   const [busy, setBusy] = useState<'planning' | 'running' | null>(null)
   const [askFirst, setAskFirst] = useState(() => localStorage.getItem('ciara.askFirst') !== 'off')
   const [editing, setEditing] = useState<string | null>(null)
@@ -54,7 +56,8 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   async function step<T>(kind: 'planning' | 'running', fn: () => Promise<T>): Promise<T | undefined> {
     setBusy(kind)
     try {
-      return await fn()
+      const [out] = await Promise.all([fn(), pause(MIN_WORK_MS)])  // W3: the working state is seen, not flashed
+      return out
     } catch (err) {
       add({ role: 'error', text: (err as Error).message })
     } finally {
@@ -125,7 +128,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       <div className="bubble ciara plan stack" role="region" aria-label="Plan to approve">
         <PlannerBadge planner={plan.planner} />
         <p><b>Here is what I will do.</b> Nothing is calculated until you press Run.</p>
-        <ol>{plan.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+        <ol className="paced">{plan.steps.map((s, i) => <li key={s} style={{ animationDelay: `${i * 250}ms` }}>{s}</li>)}</ol>
         {editing !== null
           ? (plan.action.action === 'sql'
               ? <TextArea label="SQL" rows={6} value={editing} onChange={setEditing} hasSpellCheck={false} />
@@ -176,22 +179,14 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       )}
       {busy && !running && <p className="working"><Busy activity={busy === 'planning' ? 'plan' : 'calc'} /></p>}
       {running && <RunProgress runId={running} size={64} />}
+      {suggestions.length > 0 && (
+        <div className="chips" role="group" aria-label="Suggested questions">
+          {suggestions.slice(0, 3).map((sq) => <Button key={sq} size="sm" label={sq} onClick={() => setQuestion(short(sq))} />)}
+        </div>
+      )}
       <div ref={end} />
 
       <form onSubmit={ask} className="composer stack">
-        {suggestions.length > 0 && (
-          <div className="chips" role="group" aria-label="Suggested questions">
-            {suggestions.map((sq) => <Button key={sq} size="sm" label={sq} onClick={() => setQuestion(short(sq))} />)}
-          </div>
-        )}
-        {tool && tools.length > 0 && (
-          <div className="chips" role="group" aria-label="Run a tool">
-            {tools.map(([k, label]) => (
-              <Button key={k} size="sm" variant={form === k ? 'primary' : 'secondary'} label={label} aria-pressed={form === k}
-                onClick={() => { setForm(form === k ? null : k); requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' })) }} />
-            ))}
-          </div>
-        )}
         <div className="row ask-row">
           <TextInput label="Ask about this file" value={question} onChange={(v) => setQuestion(short(v))} width="100%"
             placeholder="e.g. net sales by region last quarter" />
@@ -201,6 +196,11 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
         </div>
         <div className="composer-foot">
           {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
+          {tool && tools.length > 0 && (
+            <DropdownMenu button={{ label: 'Run a tool', size: 'sm', variant: 'secondary' }} hasChevron
+              items={tools.map(([k, label]) => ({ id: k, label,
+                onClick: () => { setForm(k); requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' })) } }))} />
+          )}
           <Switch label="Ask me first" description="Always show the plan before anything runs" size="sm" value={askFirst} onChange={toggleAskFirst} />
         </div>
       </form>
