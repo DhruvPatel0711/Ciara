@@ -130,6 +130,7 @@ test('combine two files with a renamed column', async ({ page }, info) => {
   await upload(page, a)
   await upload(page, b)
   await page.getByRole('link', { name: 'Links', exact: true }).click()
+  await page.getByRole('tab', { name: 'Combine files' }).click()
   const view = page.getByRole('region', { name: 'Combine files' })
   await view.getByRole('checkbox', { name: /sales_jan\.csv/ }).check()
   await view.getByRole('checkbox', { name: /sales_feb\.csv/ }).check()

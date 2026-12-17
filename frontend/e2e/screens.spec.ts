@@ -91,7 +91,8 @@ test('every screen', async ({ page }, info) => {
   await expect(rel.getByRole('listitem').first()).toBeVisible({ timeout: 60_000 })
   await shot(page, '11-relationships')
 
-  await page.getByRole('region', { name: 'Combine files' }).scrollIntoViewIfNeeded()
+  await page.getByRole('tab', { name: 'Combine files' }).click()
+  await expect(page.getByRole('region', { name: 'Combine files' })).toBeVisible()
   await shot(page, '12-union')
 
   await nav(page, 'Settings')

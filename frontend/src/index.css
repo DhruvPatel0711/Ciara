@@ -278,3 +278,6 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .tile-chip { flex: none; padding: 0 var(--spacing-2); border: 1px solid var(--color-border); border-radius: 999px; font-size: var(--font-size-sm); white-space: nowrap; }
 .tile-chip.changed { border-color: var(--color-text-success); color: var(--color-text-success); }
 .tile-chip.attention { border-color: var(--color-text-error); color: var(--color-text-error); }
+
+/* V8 Links: one panel per tab; the panel rises in on a tab change */
+.tab-panel { animation: rise-in var(--duration-medium, 200ms) ease-out; }

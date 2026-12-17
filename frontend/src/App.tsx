@@ -15,10 +15,9 @@ import { Dashboard } from './Dashboard'
 import { DataCard } from './DataCard'
 import { DbImport } from './DbImport'
 import { NewData } from './NewData'
-import { Relationships } from './Relationships'
+import { Links } from './Links'
 import { RunProgress } from './RunProgress'
 import { TOOLS, Tools, type Tool } from './Tools'
-import { Union } from './Union'
 import { usePalette } from './mode'
 import { PALETTES } from './palettes'
 import { Settings } from './Settings'
@@ -202,7 +201,7 @@ export default function App() {
           </section>
         )}
         {screen === 'board' && <Dashboard />}
-        {screen === 'links' && <div className="stack"><Relationships /><Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} /></div>}
+        {screen === 'links' && <Links datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {screen === 'settings' && <Settings health={health} />}
         {screen === 'chat' && (!active
           ? <EmptyState title="No file open" description="Open or upload a file on the Files screen." headingLevel={2} icon={<Figure name="drawer" />} />
