@@ -1,6 +1,6 @@
 // U7 motion pieces, ported from React Bits (https://reactbits.dev) without their motion/gsap dependencies.
-// The CSS-only pieces (Dot Grid, Fade Content, Animated List, Star Border) live in index.css.
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+// The CSS-only pieces (Fade Content, Animated List, Star Border) live in index.css.
+import { useEffect, useRef, useState } from 'react'
 
 const ENTRANCE_MS = 600  // DESIGN.md exception: one-time entrances (Count Up, Decrypted Text) may run 600 ms
 
@@ -79,16 +79,5 @@ export function Reveal({ text }: { text: string }) {
         <span key={i} aria-hidden="true" className="word" style={{ animationDelay: `${Math.round(i * step)}ms` }}>{w}{i < words.length - 1 ? ' ' : ''}</span>
       ))}
     </span>
-  )
-}
-
-// Spotlight Card: a soft accent glow that follows the pointer (CSS in index.css, off under reduced motion)
-export function Spotlight({ children }: { children: ReactNode }) {
-  return (
-    <div className="spotlight" onPointerMove={(e) => {
-      const r = e.currentTarget.getBoundingClientRect()
-      e.currentTarget.style.setProperty('--mx', `${e.clientX - r.left}px`)
-      e.currentTarget.style.setProperty('--my', `${e.clientY - r.top}px`)
-    }}>{children}</div>
   )
 }

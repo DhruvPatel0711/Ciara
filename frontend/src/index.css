@@ -35,13 +35,6 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
 .paced > li, .answer .word { animation: fade-in 200ms ease-out both; }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } }
 .tool-sheet { animation: rise-in var(--duration-medium, 200ms) ease-out; }
-/* Dot Grid: static and faint; the React Bits cursor physics needs gsap, so it is skipped */
-.centre { background-image: radial-gradient(color-mix(in oklab, var(--color-text-secondary) 22%, transparent) 1px, transparent 1.5px); background-size: 20px 20px; }
-/* Spotlight Card: pointer position comes from Spotlight in motion.tsx */
-.spotlight { position: relative; border-radius: var(--radius-container); }
-.spotlight::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity var(--duration-medium, 200ms) ease-out;
-  background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--color-accent) 14%, transparent), transparent 70%); }
-.spotlight:hover::after { opacity: 1; }
 /* Star Border on the one primary action (Ask). DESIGN.md exception: an ambient colour loop, stopped when disabled or reduced */
 @property --star { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
 @keyframes star { to { --star: 360deg; } }
@@ -52,7 +45,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
 .app {
   display: grid;
   grid-template-rows: 56px 1fr;
-  height: 100vh;
+  height: 100dvh;
   font-family: var(--font-family-body);
   font-size: var(--text-body-size);
   line-height: var(--text-body-leading);
@@ -60,15 +53,16 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
   background: var(--color-background-body);
 }
 header { display: flex; align-items: center; gap: var(--spacing-4); padding: 0 var(--spacing-5); border-bottom: 1px solid var(--color-border); background: var(--color-background-surface); }
-h1 { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin: 0 auto 0 0; letter-spacing: 0.04em; }
+h1 { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin: 0 auto 0 0; }
 .status { font-size: var(--font-size-sm); }
 .status.ok { color: var(--color-text-success); }
 .status.bad { color: var(--color-text-error); }
 h1 { display: inline-flex; align-items: center; gap: var(--spacing-2); }
 .logo-mark { flex: none; color: var(--color-text-primary); }
 
-/* the floating nav sits over the bottom of the screen, so the screen scrolls clear of it */
-.centre { padding: var(--spacing-6) var(--spacing-6) calc(var(--spacing-6) + 88px + env(safe-area-inset-bottom)); overflow: auto; }
+/* the floating nav sits over the bottom of the screen; --nav-space is its height plus its offset, so the screen scrolls clear of it */
+.app { --nav-space: calc(52px + 2 * var(--spacing-1-5) + 2px + var(--spacing-4)); }
+.centre { padding: var(--spacing-6) var(--spacing-6) calc(var(--spacing-6) + var(--nav-space) + env(safe-area-inset-bottom)); overflow: auto; }
 
 
 h2 { font-size: var(--text-heading-2-size); font-weight: var(--font-weight-semibold); margin: 0 0 var(--spacing-4); }
@@ -109,6 +103,7 @@ a { color: var(--color-text-accent); }
 .nav-pill { position: absolute; top: var(--spacing-1-5); left: var(--spacing-1-5); width: 76px; height: 52px; border-radius: var(--radius-full);
   background: var(--color-accent-muted); transition: transform var(--duration-medium, 200ms) ease-out; }
 @media (max-width: 40rem) {
+  .app { --nav-space: calc(52px + 2 * var(--spacing-1-5) + 1px); }
   .bottom-nav { left: 0; right: 0; bottom: 0; transform: none; grid-template-columns: repeat(5, 1fr); border-radius: 0; border-width: 1px 0 0;
     padding-bottom: calc(var(--spacing-1-5) + env(safe-area-inset-bottom)); }
   .nav-pill { width: calc((100% - 2 * var(--spacing-1-5)) / 5); }

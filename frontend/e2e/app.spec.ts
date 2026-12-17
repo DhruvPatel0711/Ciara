@@ -13,6 +13,8 @@ async function openTool(page: Page, name: string) {
 }
 async function axe(page: Page, what: string) {
   await expect(page.locator('.answer .word')).toHaveCount(0)  // W3: audit the settled answer, not words mid-fade
+  // paced plan steps fade in too: scan once no finite animation is running (the Ask star border loops forever)
+  await page.waitForFunction("document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)")
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).slice(0, 3).join(' | ')}`), `axe on ${what}`).toEqual([])

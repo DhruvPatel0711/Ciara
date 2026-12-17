@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
 import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
-import { CountUp, Spotlight } from './motion'
+import { CountUp } from './motion'
 import { Figure } from './Figure'
 import { Chart } from './Chart'
 
@@ -36,7 +36,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
   const changed = changedIn(tile)
   const state = tileState(tile)
   return (
-    <Spotlight><Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
+    <Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
       <div className="tile-head">
         <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
         <span className={`tile-chip ${state}`}>{CHIP[state]}</span>
@@ -68,7 +68,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
         </Table>
       )}
       <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
-    </article></Card></Spotlight>
+    </article></Card>
   )
 }
 

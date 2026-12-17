@@ -1,4 +1,4 @@
-import Plotly from 'plotly.js-dist-min'
+import type Plotly from 'plotly.js-dist-min'
 import { useEffect, useRef } from 'react'
 import { type Mode, useMode, usePalette } from './mode'
 import { CHART_INK, PALETTES } from './palettes'
@@ -33,8 +33,14 @@ export function Chart({ data, layout, alt }: Props) {
     const el = ref.current
     if (!el) return
     const fig = themeFigure(data, layout, id, mode)
-    Plotly.react(el, fig.data, fig.layout, { displaylogo: false, responsive: true })
-    return () => Plotly.purge(el)
+    // Plotly is ~5 MB, so it loads on the first chart instead of in the main bundle
+    let lib: typeof Plotly | null = null, gone = false
+    import('plotly.js-dist-min').then((m) => {
+      if (gone) return
+      lib = m.default
+      lib.react(el, fig.data, fig.layout, { displaylogo: false, responsive: true })
+    })
+    return () => { gone = true; lib?.purge(el) }
   }, [data, layout, id, mode])
   return <div ref={ref} role="figure" aria-label={alt} className="chart" />  // figure, not img: Plotly puts buttons inside
 }
