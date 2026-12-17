@@ -9,7 +9,7 @@ from pathlib import Path
 import duckdb
 
 from .pii import apply_to_card, scan_column
-from .semantics import candidate_metrics, candidate_questions, classify, fixes_for, name_has
+from .semantics import candidate_metrics, candidate_questions, classify, fixes_for, is_numeric_type, name_has
 from .workbook import discover
 
 PREVIEW_ROWS = 5
@@ -106,7 +106,7 @@ def qi(name: str) -> str:
 
 def column_stats(con: duckdb.DuckDBPyConnection, name: str, ptype: str, has_raw: bool = False) -> dict:
     q = qi(name)
-    numeric = any(t in ptype.upper() for t in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC"))
+    numeric = is_numeric_type(ptype)
     extra = (f", min({q})::DOUBLE, max({q})::DOUBLE, coalesce(bool_and({q} = floor({q})), true), coalesce(bool_and({q} >= 0), true)"
              if numeric else f", avg(length({q}::VARCHAR))")
     row = con.execute(f"SELECT count(*), count({q}), count(DISTINCT {q}){extra} FROM t").fetchone()

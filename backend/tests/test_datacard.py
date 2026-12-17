@@ -102,3 +102,16 @@ def test_headerless_csv_keeps_cell_values_out_of_column_names(tmp_path):
     assert names[0] == "column00"
     assert card["row_count"] == 200  # the first row is data, not lost to a header
     assert card["reader"]["header"] is False
+
+
+def test_json_with_a_nested_object_loads(tmp_path):
+    # W0 finding 2 (NYC 311 JSON): `location` is a GeoJSON object; the profiler ran floor() on the STRUCT and failed
+    import json
+    rows = [{"id": str(i), "agency": "NYPD" if i % 2 else "DSNY", "latitude": str(40.7 + i / 1000),
+             "location": {"type": "Point", "coordinates": [-73.9 - i / 1000, 40.7 + i / 1000]}} for i in range(50)]
+    f = tmp_path / "raw" / "311.json"
+    f.parent.mkdir()
+    f.write_text(json.dumps(rows), encoding="utf-8")
+    card = profile_file(f, "json", tmp_path / "derived")
+    assert card["row_count"] == 50
+    assert "location" in [c["name"] for c in card["columns"]]

@@ -14,6 +14,7 @@ from .parse import COMMA_DECIMAL_SQL, DATE_FORMATS, parse_number
 from .pii import is_personal, mask
 from .profile import open_table, profile_file, qi, sql_lit, sql_str
 from .workbook import discover, to_frame
+from .semantics import is_numeric_type
 
 EXAMPLES = 5
 
@@ -89,7 +90,6 @@ OPS: dict[str, type[Strict]] = {
     "deduplicate": Deduplicate, "remove_rows": RemoveRows, "select_table": SelectTable, "set_header_rows": SetHeaderRows,
 }
 WORKBOOK_OPS = {"select_table", "set_header_rows"}
-NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC", "HUGEINT")
 CMP = {"eq": "=", "ne": "<>", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 
 
@@ -151,7 +151,7 @@ def build_sql(operation: str, a: Strict, card: dict) -> tuple[str, str | None]:
         return f"SELECT * REPLACE ((CASE {qi(a.column)}::VARCHAR {whens} ELSE {qi(a.column)}::VARCHAR END) AS {qi(a.column)}) FROM t", a.column
     if operation == "fill_missing":
         need(cols, a.column)
-        numeric = any(n in cols[a.column] for n in NUMERIC)
+        numeric = is_numeric_type(cols[a.column])
         return f"SELECT * REPLACE (coalesce({qi(a.column)}, {literal(a.value, numeric)}) AS {qi(a.column)}) FROM t", a.column
     if operation == "deduplicate":
         need(cols, *a.keys, *([a.order_by] if a.order_by else []))
@@ -161,7 +161,7 @@ def build_sql(operation: str, a: Strict, card: dict) -> tuple[str, str | None]:
                 f"FROM (SELECT *, row_number() OVER () AS __pos FROM t)) WHERE __rn = 1 ORDER BY __pos"), None
     if operation == "remove_rows":
         need(cols, a.column)
-        c, numeric = qi(a.column), any(n in cols[a.column] for n in NUMERIC)
+        c, numeric = qi(a.column), is_numeric_type(cols[a.column])
         if a.op == "is_null":
             pred = f"{c} IS NULL"
         elif a.op == "not_null":

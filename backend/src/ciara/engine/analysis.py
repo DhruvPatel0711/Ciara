@@ -7,9 +7,9 @@ import duckdb
 
 from ..tools.schemas import AggregateMetricArgs, AnalysisPlan, Period, PlanStep
 from .periods import FORECAST_RE, PeriodError, months_between, parse_period
+from .semantics import is_numeric_type
 
 SYNONYMS = {"net_sales": ["net sales", "net revenue", "sales", "revenue"]}
-NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC")
 QUARTER_MONTHS = {1: "Jan–Mar", 2: "Apr–Jun", 3: "Jul–Sep", 4: "Oct–Dec"}
 
 
@@ -104,7 +104,7 @@ COMPARE_RE = re.compile(r"\b(differ|differs|different|difference|differences|var
 
 
 def numeric_col(c: dict) -> bool:
-    return (any(t in c["physical_type"].upper() for t in NUMERIC) and c["semantic_type"] not in ("identifier", "category", "boolean", "date", "datetime"))
+    return (is_numeric_type(c["physical_type"]) and c["semantic_type"] not in ("identifier", "category", "boolean", "date", "datetime"))
 
 
 def compare_intent(question: str, card: dict) -> tuple[str, str] | None:
@@ -181,7 +181,7 @@ def metric_contract(metric_id: str, card: dict) -> dict:
         raise AnalysisError("METRIC_UNDEFINED", "This file has no gross-sales column to build net sales from." if metric_id == "net_sales"
                             else f"'{metric_id}' is not a metric of this file.")
     cols = {c["name"]: c for c in card["columns"]}
-    text_cols = [c for c in cand["columns"] if not any(t in cols[c]["physical_type"].upper() for t in NUMERIC)
+    text_cols = [c for c in cand["columns"] if not is_numeric_type(cols[c]["physical_type"])
                  and cand.get("kind", "sum") != "count_distinct" and c not in id_columns(cand)]
     if text_cols:
         raise AnalysisError("COLUMN_NEEDS_PARSING", f"{', '.join(text_cols)} hold numbers as text (e.g. 'Rs. 1,00,000'); confirm how to read them first.")

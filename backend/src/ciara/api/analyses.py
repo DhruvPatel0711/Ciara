@@ -33,6 +33,7 @@ from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
 from .runs import current_run, emit, step
 from ..tools.schemas import AggregateMetricArgs
+from ..engine.semantics import is_numeric_type
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
 
@@ -277,7 +278,6 @@ class CompareRequest(BaseModel):
     segment: str | None = None  # a column to check the 2-group difference within (Simpson's paradox)
 
 
-NUMERIC = ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC", "HUGEINT")
 MAX_ROWS = 1_000_000
 
 
@@ -303,7 +303,7 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
         group_kind = "category"
     elif req.group in cols:
         g = cols[req.group]
-        group_kind = "numeric" if any(t in g["physical_type"].upper() for t in NUMERIC) and g["semantic_type"] not in ("identifier", "category", "boolean") else "category"
+        group_kind = "numeric" if is_numeric_type(g["physical_type"]) and g["semantic_type"] not in ("identifier", "category", "boolean") else "category"
         if group_kind == "category" and g["semantic_type"] == "identifier":
             raise AnalysisError("GROUP_IS_ID", f"'{req.group}' is an ID; group by a category instead.")
     else:
@@ -698,7 +698,7 @@ def table_opener(db: Session, ds: Dataset, column: str, related: dict):
 def outcome_expr(name: str, card: dict, cols: dict) -> tuple[str, str | None, str]:
     if name in cols:
         c = cols[name]
-        numeric = any(t in c["physical_type"].upper() for t in NUMERIC) and c["semantic_type"] not in ("identifier",)
+        numeric = is_numeric_type(c["physical_type"]) and c["semantic_type"] not in ("identifier",)
         if not numeric and c["parse"] and c["parse"].get("kind") == "number":
             raise AnalysisError("COLUMN_NEEDS_PARSING", f"'{name}' holds numbers as text; convert it first.")
         return f'"{name}"' if numeric else f'"{name}"::VARCHAR', c.get("unit"), "numeric" if numeric else "category"

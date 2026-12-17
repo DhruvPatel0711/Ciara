@@ -28,6 +28,13 @@ def name_has(name: str, kind: str) -> bool:
     return re.search(TOKENS[kind], words) is not None
 
 
+
+def is_numeric_type(ptype: str) -> bool:
+    """A DuckDB type that holds one number. Nested types (a GeoJSON STRUCT(... DOUBLE[]), lists, maps) are not, though
+    their name contains a number type (W0: NYC 311 JSON)."""
+    t = ptype.upper()
+    return not any(n in t for n in ("STRUCT", "MAP", "UNION", "[]")) and any(n in t for n in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC"))
+
 def classify(col: dict) -> dict:
     """col: name, physical_type, n, non_null, distinct, samples (str), and for numerics min/max/integer/nonneg."""
     name, ptype = col["name"], col["physical_type"].upper()
@@ -40,7 +47,7 @@ def classify(col: dict) -> dict:
     unit = None
     sem = "unknown"
     parse = None
-    numeric = any(t in ptype for t in ("INT", "DOUBLE", "FLOAT", "DECIMAL", "REAL", "NUMERIC"))
+    numeric = is_numeric_type(ptype)
 
     if "TIMESTAMP" in ptype or "DATE" in ptype:
         sem = "datetime" if "TIMESTAMP" in ptype else "date"
