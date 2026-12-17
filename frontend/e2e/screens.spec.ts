@@ -12,10 +12,11 @@ test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, colorSc
 
 const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
 const shot = (page: Page, name: string) => page.screenshot({ path: `${dir}/${theme}-${name}.png`, fullPage: true })
-const nav = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click()
+const nav = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
 
 async function upload(page: Page, name: string, path = sample(name)) {
-  await page.locator('aside[aria-label=Files] input[type=file]').first().setInputFiles(path)
+  await page.getByRole('link', { name: 'Files', exact: true }).click()
+  await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').first().setInputFiles(path)
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
@@ -29,6 +30,7 @@ test('every screen', async ({ page }, info) => {
   await expect(page.getByRole('heading', { name: 'Start with one sales file' })).toBeVisible()  // first run: no files yet
   await shot(page, '01-shell-empty')
 
+  await nav(page, 'Files')
   await page.getByText('From a database').click()
   await shot(page, '02-dbimport')
 
@@ -74,20 +76,20 @@ test('every screen', async ({ page }, info) => {
   await expect(page.getByText(/already here, \d/)).toBeVisible({ timeout: 60_000 })
   await shot(page, '09-newdata-preview')
 
-  await nav(page, 'Dashboard')
+  await nav(page, 'Board')
   await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
   await shot(page, '10-dashboard')
 
-  await nav(page, 'Relationships between files')
+  await nav(page, 'Links')
   const rel = page.getByRole('region', { name: 'Relationships between files' })
   await rel.getByRole('button', { name: 'Find relationships' }).click()
   await expect(rel.getByRole('listitem').first()).toBeVisible({ timeout: 60_000 })
   await shot(page, '11-relationships')
 
-  await nav(page, 'Combine files')
+  await page.getByRole('region', { name: 'Combine files' }).scrollIntoViewIfNeeded()
   await shot(page, '12-union')
 
-  await nav(page, 'Storage clean-up')
+  await nav(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Storage clean-up' })).toBeVisible()
   await shot(page, '13-storage')
 })

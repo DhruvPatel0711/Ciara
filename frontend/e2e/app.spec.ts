@@ -14,7 +14,8 @@ async function axe(page: Page, what: string) {
 
 async function upload(page: Page, path: string) {
   const name = path.split(/[\\/]/).pop()!
-  await page.locator('aside[aria-label=Files] input[type=file]').first().setInputFiles(path)
+  await page.getByRole('link', { name: 'Files', exact: true }).click()
+  await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').first().setInputFiles(path)
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 
@@ -107,7 +108,7 @@ test('combine two files with a renamed column', async ({ page }, info) => {
   writeFileSync(b, [head.replace('gross_amount_inr', 'gross_value_inr'), ...rows.slice(100, 180)].join('\n'))
   await upload(page, a)
   await upload(page, b)
-  await page.getByRole('button', { name: 'Combine files' }).click()
+  await page.getByRole('link', { name: 'Links', exact: true }).click()
   const view = page.getByRole('region', { name: 'Combine files' })
   await view.getByRole('checkbox', { name: /sales_jan\.csv/ }).check()
   await view.getByRole('checkbox', { name: /sales_feb\.csv/ }).check()
@@ -124,7 +125,7 @@ test('combine two files with a renamed column', async ({ page }, info) => {
 test('find and approve a relationship', async ({ page }) => {
   await upload(page, sample('india_sales.csv'))
   await upload(page, sample('customers.csv'))
-  await page.getByRole('button', { name: 'Relationships between files' }).click()
+  await page.getByRole('link', { name: 'Links', exact: true }).click()
   const view = page.getByRole('region', { name: 'Relationships between files' })
   await view.getByRole('button', { name: 'Find relationships' }).click()
   const item = view.getByRole('listitem').filter({ hasText: /india_sales\.csv.*customer_id.*customers\.csv/ }).first()
@@ -148,7 +149,7 @@ test('pin an answer, refresh the dashboard, see what changed', async ({ page }) 
   await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
-  await page.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await page.getByRole('link', { name: 'Board', exact: true }).click()
   await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(page.getByRole('table', { name: 'Changed since last run' }).first()).toBeVisible({ timeout: 60_000 })
@@ -172,7 +173,7 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
 
   const board = await context.newPage()
   await board.goto('/')
-  await board.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await board.getByRole('link', { name: 'Board', exact: true }).click()
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
   await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
@@ -209,7 +210,7 @@ test('watched folder: dropping this month\'s export updates the open dashboard w
 
   const board = await context.newPage()
   await board.goto('/')
-  await board.getByRole('button', { name: 'Dashboard', exact: true }).click()
+  await board.getByRole('link', { name: 'Board', exact: true }).click()
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
   const tile = board.getByRole('article').last()  // this test's tile, not one an earlier test refreshed

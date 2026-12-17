@@ -5,9 +5,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FileInput } from '@astryxdesign/core/FileInput'
 import { Selector } from '@astryxdesign/core/Selector'
-import { SideNav, SideNavItem, SideNavSection } from '@astryxdesign/core/SideNav'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
-import { TopNav } from '@astryxdesign/core/TopNav'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { cellText, typeText } from './format'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
@@ -28,6 +26,8 @@ import { Union } from './Union'
 import { CountUp, DecryptedText } from './motion'
 import { Figure } from './Figure'
 import { LogoMark } from './Logo'
+import { BottomNav } from './BottomNav'
+import { parseHash, type Screen } from './route'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 
@@ -36,6 +36,7 @@ export default function App() {
   const palette = usePalette()
   const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
+  const statusText = health === undefined ? 'Starting up' : health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [listed, setListed] = useState(false)  // the file list came back, so an empty one means a first run
   const [active, setActive] = useState<DatasetSummary | null>(null)
@@ -43,15 +44,19 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)  // bumped when new data replaces the dataset's rows
   const [error, setError] = useState<string | null>(null)
-  const [view, setView] = useState<'dataset' | 'dashboard' | 'relationships' | 'union' | 'storage'>('dataset')
+  const [screen, setScreen] = useState<Screen>(() => parseHash(location.hash) ?? 'chat')
+  const go = (s: Screen) => { setScreen(s); location.hash = `/${s}` }
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => setHealth(null))
     api.datasets().then((ds) => { setDatasets(ds); setListed(true) }).catch(() => {})
+    const onHash = () => { const s = parseHash(location.hash); if (s) setScreen(s) }
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
   }, [])
 
   async function open(d: DatasetSummary) {
-    setView('dataset')
+    go('chat')
     setActive(d)
     setError(null)
     setProfile(null)
@@ -68,11 +73,13 @@ export default function App() {
     setError(null)
     try {
       const d = await api.upload(file)
+      go('chat')
       setDatasets((ds) => [d, ...ds])
       setActive(d)
       setProfile(d.profile)
     } catch (e) {
       setError(String((e as Error).message))
+      go('chat')  // the read error shows there, with its figure
     } finally {
       setBusy(false)
     }
@@ -98,49 +105,50 @@ export default function App() {
   return (
     <div className="app">
       <a className="skip" href="#main">Skip to the data card</a>
-      <header>
-        <TopNav label="Ciara" heading={<h1 aria-label="Ciara"><LogoMark swatches={swatches} /><DecryptedText text="Ciara" /></h1>} endContent={<>
-          <span className="status" role={health === undefined ? undefined : 'status'}>
-            {health === undefined ? <Busy activity="startup" /> : <>
-              <StatusDot variant={health?.db === 'ok' ? 'success' : 'error'} label={health ? 'Connected' : 'Offline'} />
-              {health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'}
-            </>}
-          </span>
-          <Selector label="Colour palette" isLabelHidden size="sm" variant="ghost" value={palette}
-            options={PALETTES.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => v && setPalette(v)} />
-          <Button size="sm" variant="ghost" label={mode === 'dark' ? 'Light mode' : 'Dark mode'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
-        </>} />
+      <header className="topbar">
+        <h1 aria-label="Ciara"><LogoMark swatches={swatches} /><DecryptedText text="Ciara" /></h1>
+        {active && <span className="open-file" title="Open file">{active.filename}</span>}
+        {health === undefined ? <Busy activity="startup" />
+          : <StatusDot variant={health?.db === 'ok' ? 'success' : 'error'} label={statusText} />}
       </header>
 
-      <aside className="left" aria-label="Files">
-        <SideNav topContent={<div className="intake">
-          <FileInput label="Upload a file" mode="dropzone" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" value={null}
-            isLoading={busy} description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
-          {busy && <p className="working"><Busy activity="upload" /></p>}
-          <DbImport onImported={(d) => { setDatasets((ds) => [d, ...ds]); setView('dataset'); setActive(d); setProfile(d.profile) }} />
-        </div>}>
-          <SideNavSection title="Files">
-            {datasets.map((d) => (
-              <SideNavItem key={d.id} label={d.filename} isSelected={view === 'dataset' && active?.id === d.id} onClick={() => open(d)}
-                endContent={<small>{d.row_count?.toLocaleString('en-IN')} rows</small>} />
-            ))}
-          </SideNavSection>
-          <SideNavSection title="Across files">
-            <SideNavItem label="Dashboard" isSelected={view === 'dashboard'} onClick={() => setView('dashboard')} />
-            <SideNavItem label="Relationships between files" isSelected={view === 'relationships'} onClick={() => setView('relationships')} />
-            <SideNavItem label="Combine files" isSelected={view === 'union'} onClick={() => setView('union')} />
-            <SideNavItem label="Storage clean-up" isSelected={view === 'storage'} onClick={() => setView('storage')} />
-          </SideNavSection>
-        </SideNav>
-      </aside>
-
       <main className="centre" id="main" tabIndex={-1}>
-        {view === 'relationships' && <Relationships />}
-        {view === 'storage' && <Storage />}
-        {view === 'dashboard' && <Dashboard />}
-        {view === 'union' && <Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
-        {view === 'dataset' && error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>}
-        {view === 'dataset' && !profile && !error && (active ? <p className="working"><Busy activity="upload" /></p>
+        {screen === 'files' && (
+          <section className="files stack" aria-label="Files">
+            <h2>Files</h2>
+            <FileInput label="Upload a file" mode="dropzone" accept=".csv,.tsv,.txt,.xlsx,.parquet,.json" value={null}
+              isLoading={busy} description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
+            {busy && <p className="working"><Busy activity="upload" /></p>}
+            <DbImport onImported={(d) => { setDatasets((ds) => [d, ...ds]); go('chat'); setActive(d); setProfile(d.profile) }} />
+            {datasets.length > 0 && (
+              <ul className="file-list plain" aria-label="Your files">
+                {datasets.map((d) => (
+                  <li key={d.id}>
+                    <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}>
+                      {d.filename} <small>{d.row_count?.toLocaleString('en-IN')} rows</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        )}
+        {screen === 'board' && <Dashboard />}
+        {screen === 'links' && <div className="stack"><Relationships /><Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} /></div>}
+        {screen === 'settings' && (
+          <section className="settings stack" aria-labelledby="settings">
+            <h2 id="settings">Settings</h2>
+            <p className="status" role="status">{statusText}</p>
+            <div className="row">
+              <Button label={mode === 'dark' ? 'Light mode' : 'Dark mode'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
+              <Selector label="Colour palette" value={palette}
+                options={PALETTES.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => v && setPalette(v)} />
+            </div>
+            <Storage />
+          </section>
+        )}
+        {screen === 'chat' && error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>}
+        {screen === 'chat' && !profile && !error && (active ? <p className="working"><Busy activity="upload" /></p>
           : listed && datasets.length === 0 ? (
             <section className="first-run" aria-labelledby="first-run">
               <Figure name="drawer" />
@@ -155,7 +163,7 @@ export default function App() {
               </ol>
             </section>
           ) : <EmptyState title="No file open" description="Upload a file to see its data card." headingLevel={2} icon={<Figure name="drawer" />} />)}
-        {view === 'dataset' && profile?.stage && active && (
+        {screen === 'chat' && profile?.stage && active && (
           <>
             <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
             {profile.stage === 'preview'
@@ -173,7 +181,7 @@ export default function App() {
             </Table>
           </>
         )}
-        {view === 'dataset' && profile && !profile.stage && active && (
+        {screen === 'chat' && profile && !profile.stage && active && (
           <>
             <h2>{active.filename} · <CountUp value={profile.row_count} format={rowsText} /> rows</h2>
             {profile.workbook && (
@@ -224,10 +232,7 @@ export default function App() {
         )}
       </main>
 
-      <aside className="right" aria-label="Context">
-        <h3>Context</h3>
-        <p className="muted">Definitions, filters, warnings and evidence will appear here.</p>
-      </aside>
+      <BottomNav current={screen} />
     </div>
   )
 }

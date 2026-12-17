@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals())
 test('shows offline status and upload prompt when API is down', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
   render(<App />)
-  expect(await screen.findByText('API offline')).toBeTruthy()
+  expect(await screen.findByRole('img', { name: 'API offline' })).toBeTruthy()
   expect(screen.getByText('Upload a file to see its data card.')).toBeTruthy()
 })
 
@@ -32,6 +32,7 @@ test('marks personal columns as Masked in the column profile', async () => {
   }
   vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(body[path] ?? []) })))
   render(<App />)
+  screen.getAllByRole('link', { name: 'Files' })[0].click()
   ;(await screen.findByText('buyers.csv')).click()
   const badge = await screen.findByText('Masked')
   expect(badge.closest('td')?.textContent).toBe('emailMasked')

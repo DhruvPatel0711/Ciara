@@ -286,6 +286,7 @@ Radius 4 px for controls, 8 px for cards and boxes, full for chips and tags. Lin
 the planner note may use a 2 px Indigo edge. Motion: 200 ms or less, ease-out, colour and opacity only; all of it
 stops under `prefers-reduced-motion`. Exceptions (U7): Count Up and the Decrypted Text wordmark are one-time entrances
 of 600 ms, and the Star Border on the Ask button is an ambient colour loop that stops while the button is disabled.
+Exception (V2): the bottom nav's active pill slides by `transform`, 200 ms ease-out.
 
 ## Components
 

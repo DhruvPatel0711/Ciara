@@ -47,9 +47,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
 
 .app {
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr) 260px;
   grid-template-rows: 56px 1fr;
-  grid-template-areas: 'head head head' 'left centre right';
   height: 100vh;
   font-family: var(--font-family-body);
   font-size: var(--text-body-size);
@@ -57,7 +55,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--color-accent); }
   color: var(--color-text-primary);
   background: var(--color-background-body);
 }
-header { grid-area: head; display: flex; align-items: center; gap: var(--spacing-4); padding: 0 var(--spacing-5); border-bottom: 1px solid var(--color-border); background: var(--color-background-surface); }
+header { display: flex; align-items: center; gap: var(--spacing-4); padding: 0 var(--spacing-5); border-bottom: 1px solid var(--color-border); background: var(--color-background-surface); }
 h1 { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); margin: 0 auto 0 0; letter-spacing: 0.04em; }
 .status { font-size: var(--font-size-sm); }
 .status.ok { color: var(--color-text-success); }
@@ -65,10 +63,8 @@ h1 { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); m
 h1 { display: inline-flex; align-items: center; gap: var(--spacing-2); }
 .logo-mark { flex: none; color: var(--color-text-primary); }
 
-.left, .right { padding: var(--spacing-4); background: var(--color-background-surface); overflow: auto; }
-.left { grid-area: left; border-right: 1px solid var(--color-border); }
-.right { grid-area: right; border-left: 1px solid var(--color-border); }
-.centre { grid-area: centre; padding: var(--spacing-6); overflow: auto; }
+/* the floating nav sits over the bottom of the screen, so the screen scrolls clear of it */
+.centre { padding: var(--spacing-6) var(--spacing-6) calc(var(--spacing-6) + 88px + env(safe-area-inset-bottom)); overflow: auto; }
 
 
 h2 { font-size: var(--text-heading-2-size); font-weight: var(--font-weight-semibold); margin: 0 0 var(--spacing-4); }
@@ -94,14 +90,31 @@ th { color: var(--color-text-secondary); font-weight: var(--font-weight-medium);
 .report { display: inline-block; margin-top: var(--spacing-2); color: var(--color-text-accent); font-weight: var(--font-weight-semibold); }
 a { color: var(--color-text-accent); }
 
-@media (max-width: 1100px) {
-  .app { grid-template-columns: 260px minmax(0, 1fr); grid-template-areas: 'head head' 'left centre'; }
-  .right { display: none; }
+/* V2 shell: slim top bar and the floating bottom nav (21st "Bottom Nav Bar" structure; flat, per DESIGN.md) */
+.topbar h1 { margin-right: auto; }
+.open-file { font-size: var(--font-size-sm); color: var(--color-text-secondary); max-width: 40ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bottom-nav { position: fixed; left: 50%; bottom: calc(var(--spacing-4) + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 5;
+  display: grid; grid-template-columns: repeat(5, 76px); padding: var(--spacing-1-5); border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-full); background: var(--color-background-surface); }
+.bottom-nav a { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 52px;
+  border-radius: var(--radius-full); color: var(--color-text-secondary); font-size: var(--font-size-sm); text-decoration: none; }
+.bottom-nav a:hover { color: var(--color-text-primary); }
+.bottom-nav a[aria-current=page] { color: var(--color-text-accent); font-weight: var(--font-weight-semibold); }
+.bottom-nav svg { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* DESIGN.md exception (V2): the active pill slides by transform, 200 ms ease-out */
+.nav-pill { position: absolute; top: var(--spacing-1-5); left: var(--spacing-1-5); width: 76px; height: 52px; border-radius: var(--radius-full);
+  background: var(--color-accent-muted); transition: transform var(--duration-medium, 200ms) ease-out; }
+@media (max-width: 40rem) {
+  .bottom-nav { left: 0; right: 0; bottom: 0; transform: none; grid-template-columns: repeat(5, 1fr); border-radius: 0; border-width: 1px 0 0;
+    padding-bottom: calc(var(--spacing-1-5) + env(safe-area-inset-bottom)); }
+  .nav-pill { width: calc((100% - 2 * var(--spacing-1-5)) / 5); }
+  .centre { padding-inline: var(--spacing-4); }
 }
-@media (max-width: 760px) {
-  .app { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; grid-template-areas: 'head' 'left' 'centre'; height: auto; }
-  .left { border-right: 0; border-bottom: 1px solid var(--color-border); }
-}
+.file-list { margin-top: var(--spacing-4); }
+.file-list button { width: 100%; display: flex; justify-content: space-between; gap: var(--spacing-3); text-align: left; padding: var(--spacing-2) var(--spacing-3); }
+.file-list button[aria-current] { border-color: var(--color-accent); }
+.file-list small { color: var(--color-text-secondary); }
+.files, .settings { max-width: 48rem; }
 
 .warnings { list-style: none; padding: var(--spacing-3) var(--spacing-4); margin: 0 0 var(--spacing-4); background: var(--color-warning-muted); border-radius: var(--radius-element); font-size: var(--font-size-sm); }
 .warnings li + li { margin-top: var(--spacing-1); }
@@ -169,12 +182,7 @@ tr.bad td { color: var(--color-text-error); font-weight: var(--font-weight-semib
 /* U4: layout glue around Astryx components (they bring their own control styles) */
 .skip { position: absolute; left: var(--spacing-2); top: -40px; z-index: 10; padding: var(--spacing-2) var(--spacing-3); background: var(--color-background-surface); border-radius: var(--radius-inner); }
 .skip:focus { top: var(--spacing-2); }
-header > nav { flex: 1; }
 .status { display: inline-flex; align-items: center; gap: var(--spacing-2); color: var(--color-text-secondary); }
-.left { padding: 0; overflow: hidden; }
-.left small { color: inherit; }  /* SideNav paints endContent secondary grey, under AA on the dark selected row */
-.intake { padding: var(--spacing-3) var(--spacing-3) 0; }
-.intake > * + * { margin-top: var(--spacing-3); }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--spacing-2); margin: var(--spacing-2) 0; }
 .plain { list-style: none; padding: 0; margin: 0; }
 .plain li + li { margin-top: var(--spacing-1-5); }
