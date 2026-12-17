@@ -1,10 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Banner } from '@astryxdesign/core/Banner'
-import { Button } from '@astryxdesign/core/Button'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FileInput } from '@astryxdesign/core/FileInput'
-import { Selector } from '@astryxdesign/core/Selector'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { cellText, typeText } from './format'
@@ -19,9 +17,9 @@ import { NewData } from './NewData'
 import { Relationships } from './Relationships'
 import { RunProgress } from './RunProgress'
 import { Tools } from './Tools'
-import { setMode, setPalette, useMode, usePalette } from './mode'
+import { usePalette } from './mode'
 import { PALETTES } from './palettes'
-import { Storage } from './Storage'
+import { Settings } from './Settings'
 import { Union } from './Union'
 import { CountUp, DecryptedText } from './motion'
 import { Figure } from './Figure'
@@ -32,7 +30,6 @@ import { parseHash, type Screen } from './route'
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 
 export default function App() {
-  const mode = useMode()
   const palette = usePalette()
   const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
@@ -135,18 +132,7 @@ export default function App() {
         )}
         {screen === 'board' && <Dashboard />}
         {screen === 'links' && <div className="stack"><Relationships /><Union datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} /></div>}
-        {screen === 'settings' && (
-          <section className="settings stack" aria-labelledby="settings">
-            <h2 id="settings">Settings</h2>
-            <p className="status" role="status">{statusText}</p>
-            <div className="row">
-              <Button label={mode === 'dark' ? 'Light mode' : 'Dark mode'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
-              <Selector label="Colour palette" value={palette}
-                options={PALETTES.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => v && setPalette(v)} />
-            </div>
-            <Storage />
-          </section>
-        )}
+        {screen === 'settings' && <Settings health={health} />}
         {screen === 'chat' && error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>}
         {screen === 'chat' && !profile && !error && (active ? <p className="working"><Busy activity="upload" /></p>
           : listed && datasets.length === 0 ? (

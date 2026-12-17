@@ -91,5 +91,5 @@ test('every screen', async ({ page }, info) => {
 
   await nav(page, 'Settings')
   await expect(page.getByRole('heading', { name: 'Storage clean-up' })).toBeVisible()
-  await shot(page, '13-storage')
+  await shot(page, '13-settings')
 })

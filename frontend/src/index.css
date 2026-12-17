@@ -218,3 +218,20 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .first-run ol { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--spacing-2) var(--spacing-5); counter-reset: step; color: var(--color-text-secondary); }
 .first-run li { counter-increment: step; }
 .first-run li::before { content: counter(step) '. '; color: var(--color-text-primary); }
+
+/* V3 Settings (21st "Settings Panel" structure): grouped rows, label left and control right; palette as a swatch grid */
+.set-group { border: 1px solid var(--color-border); border-radius: var(--radius-container); background: var(--color-background-surface); padding: var(--spacing-2) var(--spacing-4) var(--spacing-4); }
+.set-group > h3 { margin: var(--spacing-2) 0; }
+.set-row { display: flex; align-items: center; justify-content: space-between; gap: var(--spacing-4); padding: var(--spacing-3) 0; border-top: 1px solid var(--color-border); }
+.set-row p { margin: 2px 0 0; font-size: var(--font-size-sm); }
+.set-value { display: inline-flex; align-items: center; gap: var(--spacing-2); font-family: var(--font-family-code); font-size: var(--font-size-sm); }
+.palettes { border: 0; border-top: 1px solid var(--color-border); margin: 0; padding: var(--spacing-3) 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: var(--spacing-2); }
+.palettes legend { display: contents; font-weight: var(--font-weight-semibold); }
+.preview-mark { display: flex; align-items: center; gap: var(--spacing-2); margin: 0 0 var(--spacing-2); font-weight: var(--font-weight-regular, 400); color: var(--color-text-secondary); grid-column: 1 / -1; }
+.palette-card { position: relative; display: grid; gap: var(--spacing-1-5); padding: var(--spacing-2) var(--spacing-3); min-height: 44px; border: 1px solid var(--color-border); border-radius: var(--radius-element); font-size: var(--font-size-sm); cursor: pointer; transition: border-color var(--duration-fast-min, 120ms) ease-out; }
+.palette-card:hover { border-color: var(--color-border-emphasized); }
+.palette-card:has(:checked) { border-color: var(--color-accent); background: var(--color-accent-muted); font-weight: var(--font-weight-semibold); }
+.palette-card:has(:focus-visible) { outline: 2px solid var(--focus-outline-color, var(--color-accent)); outline-offset: 2px; }
+.palette-card input { position: absolute; opacity: 0; }
+.swatches { display: flex; gap: 3px; }
+.swatches i { flex: 1; height: 18px; border-radius: 3px; outline: 1px solid color-mix(in oklab, var(--color-text-primary) 25%, transparent); outline-offset: -1px; }
