@@ -27,7 +27,7 @@ import { BottomNav } from './BottomNav'
 import { parseHash, type Screen } from './route'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
-const ACCEPT = '.csv,.tsv,.txt,.xlsx,.parquet,.json'
+const ACCEPT = '.csv,.tsv,.txt,.xlsx,.parquet,.json,.zip'
 
 export default function App() {
   const palette = usePalette()
@@ -100,7 +100,7 @@ export default function App() {
 
   const dropzone = (label: string) => (
     <FileInput label={label} mode="dropzone" accept={ACCEPT} value={null} isLoading={busy}
-      description="CSV, TSV, Excel, Parquet or JSON" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
+      description="CSV, TSV, Excel, Parquet or JSON, or a zip of them" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
   )
   const failed = error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>
   const full = profile && !profile.stage && active ? profile : null

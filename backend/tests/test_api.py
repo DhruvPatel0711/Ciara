@@ -49,6 +49,30 @@ def test_slow_format_preview_then_full_card(client, monkeypatch, name):
     assert "stage" not in full and full["row_count"] > 0
 
 
+def test_zip_of_csv_parts_loads_as_one_file(client):
+    # W0 finding 7 (Citi Bike): a month ships as a zip of CSV parts with one header. Parts stack into one dataset;
+    # parts with different columns are refused, and so are members that are not data files.
+    import io
+    import zipfile
+
+    def zipped(members: dict[str, str]) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, text in members.items():
+                z.writestr(name, text)
+        return buf.getvalue()
+
+    head = "ride_id,member_casual,minutes\n"
+    parts = {f"trips_{p}.csv": head + "".join(f"R{p}{i},{'member' if i % 3 else 'casual'},{i}\n" for i in range(20)) for p in (1, 2)}
+    r = client.post("/api/datasets", files={"file": ("trips.zip", zipped({**parts, "__MACOSX/._x": "junk"}), "application/zip")})
+    assert r.status_code == 200, r.text
+    assert r.json()["row_count"] == 40 and [c["name"] for c in r.json()["profile"]["columns"]] == ["ride_id", "member_casual", "minutes"]
+    bad = client.post("/api/datasets", files={"file": ("mix.zip", zipped({"a.csv": head + "x,member,1\n", "b.csv": "other\n1\n"}), "application/zip")})
+    assert bad.status_code == 415 and bad.json()["detail"]["code"] == "ZIP_MEMBERS_DIFFER"
+    exe = client.post("/api/datasets", files={"file": ("x.zip", zipped({"run.exe": "MZ"}), "application/zip")})
+    assert exe.status_code == 415 and exe.json()["detail"]["code"] == "UPLOAD_TYPE_REJECTED"
+
+
 def test_upload_profiles_csv(client):
     r = client.post("/api/datasets", files={"file": ("sales.csv", CSV, "text/csv")})
     assert r.status_code == 200, r.text
