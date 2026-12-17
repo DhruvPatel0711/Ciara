@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Ask } from './Ask'
+import { Ask, type Msg } from './Ask'
 
 vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
@@ -118,4 +118,17 @@ test('Edit re-plans from new words; with Ask me first off the question runs at o
   expect(await screen.findByText(run.sentence)).toBeTruthy()
   expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/analyses')
   localStorage.clear()
+})
+
+test('the thread lives outside Ask, so it survives leaving the screen', async () => {
+  vi.stubGlobal('fetch', routed(run))
+  let kept: Msg[] = []
+  const onThread = (f: (m: Msg[]) => Msg[]) => { kept = f(kept) }
+  const { unmount } = render(<Ask datasetId="d1" suggestions={['net sales by region']} thread={kept} onThread={onThread} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  await vi.waitFor(() => expect(kept.map((m) => m.role)).toEqual(['user', 'plan']))
+  unmount()
+  render(<Ask datasetId="d1" suggestions={['net sales by region']} thread={kept} onThread={onThread} />)
+  expect(screen.getByText(/net sales by region$/, { selector: 'p' })).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Plan to approve' })).toBeTruthy()
 })

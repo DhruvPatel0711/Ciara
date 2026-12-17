@@ -71,6 +71,13 @@ test('compare groups', async ({ page }) => {
   await expect(tools.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
   await expect(tools.getByRole('table', { name: 'By group' })).toBeVisible()
   await axe(page, 'compare result')
+
+  await page.getByRole('button', { name: 'Data card', exact: true }).click()
+  const sheet = page.getByRole('dialog', { name: 'Data card' })
+  await expect(sheet.getByRole('table', { name: 'Column profile' })).toBeVisible()
+  await axe(page, 'data card sheet')
+  await page.keyboard.press('Escape')
+  await expect(sheet).toBeHidden()
 })
 
 test('cohort retention, by keyboard only', async ({ page }) => {

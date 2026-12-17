@@ -243,3 +243,24 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-3); }
 .card-head h2 { margin: 0; }
 .card-full, .card-stage { margin-top: var(--spacing-6); padding-top: var(--spacing-4); border-top: 1px solid var(--color-border); }
+
+/* V5 Chat (21st "Message Thread", "AI Suggestions", "Assistant Composer"): your questions right, Ciara's replies left,
+   the composer sticks above the floating nav */
+.chat { max-width: 60rem; margin-inline: auto; }
+.ask.chat-thread { margin-top: var(--spacing-6); }
+.thread { display: grid; gap: var(--spacing-3); }
+.thread li + li { margin-top: 0; }
+.msg.from-you { justify-self: end; max-width: min(70%, 36rem); }
+.msg.from-ciara { min-width: 0; }
+.bubble { margin: 0; padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-container); }
+.bubble.you { background: var(--color-accent-muted); color: var(--color-text-primary); border-end-end-radius: var(--radius-inner); }
+.bubble.ciara { background: var(--color-background-surface); border: 1px solid var(--color-border); border-end-start-radius: var(--radius-inner); }
+.bubble.ciara.plan { border-color: var(--color-accent); margin: 0; }
+.composer { position: sticky; bottom: 0; z-index: 2; padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border-emphasized);
+  border-radius: var(--radius-container); background: var(--color-background-surface); }
+.composer .chips { margin-top: 0; }
+.composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-3); }
+.file-chip { display: inline-flex; align-items: center; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px var(--spacing-2-5, 10px);
+  border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.file-chip::before { content: ''; width: 8px; height: 8px; margin-right: var(--spacing-1-5); border-radius: 2px; background: var(--color-accent); flex: none; }
+.sheet-body { padding: var(--spacing-4); }

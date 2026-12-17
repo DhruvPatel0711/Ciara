@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
+import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FileInput } from '@astryxdesign/core/FileInput'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
@@ -8,7 +9,7 @@ import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, 
 import { cellText, typeText } from './format'
 import { api, type DatasetSummary, type Health, type Profile } from './api'
 import { Busy } from './Busy'
-import { Ask } from './Ask'
+import { Ask, type Msg } from './Ask'
 import { Cleaning } from './Cleaning'
 import { Dashboard } from './Dashboard'
 import { DataCard } from './DataCard'
@@ -42,6 +43,9 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)  // bumped when new data replaces the dataset's rows
   const [error, setError] = useState<string | null>(null)
+  // one chat thread per file, in memory for this session only (saving threads would be a data-handling change)
+  const [threads, setThreads] = useState<Record<string, Msg[]>>({})
+  const [sheet, setSheet] = useState(false)
   const [screen, setScreen] = useState<Screen>(() => parseHash(location.hash) ?? 'chat')
   const go = (s: Screen) => { setScreen(s); location.hash = `/${s}` }
 
@@ -123,6 +127,7 @@ export default function App() {
                 <h2>Start with one sales file</h2>
                 <p className="muted">Ciara builds its data card, cleans only what you approve, and ties every number in a report to the rows behind it.</p>
                 {dropzone('Upload your first file')}
+                <DbImport onImported={added} />
                 {busy && <p className="working"><Busy activity="upload" /></p>}
                 {failed}
                 <ol>
@@ -209,9 +214,17 @@ export default function App() {
                     <p className="muted">The data card is still being built on the Files screen.</p>
                   </>
                 : <>
-                    <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
+                    <div className="card-head">
+                      <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
+                      <Button label="Data card" onClick={() => setSheet(true)} />
+                    </div>
                     <Tools key={'t' + full.reader.read_path} datasetId={active.id} profile={full} />
-                    <Ask key={full.reader.read_path} datasetId={active.id} suggestions={full.candidate_questions} />
+                    <Ask key={full.reader.read_path} datasetId={active.id} suggestions={full.candidate_questions} filename={active.filename}
+                      thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))} />
+                    <Drawer isOpen={sheet} onOpenChange={setSheet} label="Data card" width={720}>
+                      <DrawerHeader title="Data card" subtitle={active.filename} onOpenChange={setSheet} />
+                      <div className="sheet-body stack"><DataCard profile={full} /></div>
+                    </Drawer>
                   </>}
             </section>)}
       </main>

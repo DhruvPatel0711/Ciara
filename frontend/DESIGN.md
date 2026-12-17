@@ -287,6 +287,8 @@ the planner note may use a 2 px Indigo edge. Motion: 200 ms or less, ease-out, c
 stops under `prefers-reduced-motion`. Exceptions (U7): Count Up and the Decrypted Text wordmark are one-time entrances
 of 600 ms, and the Star Border on the Ask button is an ambient colour loop that stops while the button is disabled.
 Exception (V2): the bottom nav's active pill slides by `transform`, 200 ms ease-out.
+Exception (V5): the chat's data card opens in the Astryx Drawer, which slides in from the end edge by its own
+`transform`; the global reduced-motion rule stops it, so it lands open.
 
 ## Components
 

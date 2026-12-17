@@ -307,8 +307,8 @@ function ReportView({ run }: { run: ReportRun }) {
 }
 
 /** Pin a finished run to the dashboard; the server re-runs it once and refuses it if it cannot replay. */
-function Pin({ runId }: { runId: string }) {
-  const [state, setState] = useState<'idle' | 'busy' | 'pinned'>('idle')
+function Pin({ runId, pinned, onPinned }: { runId: string; pinned?: boolean; onPinned?: () => void }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'pinned'>(pinned ? 'pinned' : 'idle')
   const [error, setError] = useState<string | null>(null)
   async function pin() {
     setState('busy')
@@ -316,6 +316,7 @@ function Pin({ runId }: { runId: string }) {
     try {
       await api.pin(runId)
       setState('pinned')
+      onPinned?.()
     } catch (e) {
       setError((e as Error).message)
       setState('idle')
@@ -331,7 +332,8 @@ function Pin({ runId }: { runId: string }) {
   )
 }
 
-export function Result({ run }: { run: Run }) {
+/** `pinned` and `onPinned` let a chat thread remember the pin when the message is drawn again. */
+export function Result({ run, pinned, onPinned }: { run: Run; pinned?: boolean; onPinned?: () => void }) {
   const blocked = 'errors' in run && run.errors.length > 0
   return (
     <div className="result stack">
@@ -339,7 +341,7 @@ export function Result({ run }: { run: Run }) {
       {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} />
         : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} />
         : run.kind === 'report' ? <ReportView run={run} /> : <AggregateView run={run} />}
-      {!blocked && run.kind !== 'report' && <Pin key={run.run_id} runId={run.run_id} />}
+      {!blocked && run.kind !== 'report' && <Pin key={run.run_id} runId={run.run_id} pinned={pinned} onPinned={onPinned} />}
     </div>
   )
 }
