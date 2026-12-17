@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
@@ -29,6 +29,18 @@ import { parseHash, type Screen } from './route'
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.parquet,.json,.zip'
 
+
+// W6: wide screens show the data card beside the chat; narrower ones keep it in a sheet
+const WIDE = '(min-width: 85rem)'
+function useWide() {
+  return useSyncExternalStore((on) => {
+    if (typeof matchMedia !== 'function') return () => {}
+    const m = matchMedia(WIDE)
+    m.addEventListener('change', on)
+    addEventListener('resize', on)  // some emulated resizes skip the media 'change' event
+    return () => { m.removeEventListener('change', on); removeEventListener('resize', on) }
+  }, () => typeof matchMedia === 'function' && matchMedia(WIDE).matches)
+}
 export default function App() {
   const palette = usePalette()
   const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
@@ -43,6 +55,7 @@ export default function App() {
   // one chat thread per file, in memory for this session only (saving threads would be a data-handling change)
   const [threads, setThreads] = useState<Record<string, Msg[]>>({})
   const [sheet, setSheet] = useState(false)
+  const wide = useWide()
   const [screen, setScreen] = useState<Screen>(() => parseHash(location.hash) ?? 'chat')
   const go = (s: Screen) => { setScreen(s); location.hash = `/${s}` }
 
@@ -202,7 +215,7 @@ export default function App() {
         {screen === 'settings' && <Settings health={health} />}
         {screen === 'chat' && (!active
           ? <EmptyState title="No file open" description="Open or upload a file on the Files screen." headingLevel={2} icon={<Figure name="drawer" />} />
-          : <section className="chat stack" aria-label="Chat">
+          : <section className={wide && full ? 'chat with-pane' : 'chat stack'} aria-label="Chat">
               {error ? failed
                 : !full ? <>
                     <h2>{active.filename}</h2>
@@ -210,18 +223,21 @@ export default function App() {
                     <p className="muted">The data card is still being built on the Files screen.</p>
                   </>
                 : <>
+                  <div className="thread stack">
                     <div className="card-head">
                       <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
-                      <Button label="Data card" onClick={() => setSheet(true)} />
+                      {!wide && <Button label="Data card" onClick={() => setSheet(true)} />}
                     </div>
                     <Ask key={full.reader.read_path} datasetId={active.id} suggestions={full.candidate_questions} filename={active.filename}
                       thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}
                       tools={TOOLS.map(([k, label]) => [k, label])}
                       tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />
-                    <Drawer isOpen={sheet} onOpenChange={setSheet} label="Data card" width={720}>
+                  </div>
+                    {wide ? <aside className="card-pane stack" aria-labelledby="pane-h"><h2 id="pane-h">Data card</h2><DataCard profile={full} /></aside>
+                    : <Drawer isOpen={sheet} onOpenChange={setSheet} label="Data card" width={720}>
                       <DrawerHeader title="Data card" subtitle={active.filename} onOpenChange={setSheet} />
                       <div className="sheet-body stack"><DataCard profile={full} /></div>
-                    </Drawer>
+                    </Drawer>}
                   </>}
             </section>)}
       </main>

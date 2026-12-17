@@ -246,6 +246,11 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 /* V5 Chat (21st "Message Thread", "AI Suggestions", "Assistant Composer"): your questions right, Ciara's replies left,
    the composer closes the thread */
 .chat { max-width: 60rem; margin-inline: auto; }
+/* W6 Chat: thread plus a data card pane (W4 measure: reading column ~672 px, side pane 384 px) */
+.chat.with-pane { max-width: none; display: grid; grid-template-columns: minmax(0, 52rem) 24rem; justify-content: center; gap: var(--spacing-6); align-items: start; }
+.card-pane { position: sticky; top: 0; max-height: calc(100dvh - 56px - var(--nav-space) - 2 * var(--spacing-6)); overflow: auto;
+  padding: var(--spacing-4); border: 1px solid var(--color-border); border-radius: var(--radius-container); background: var(--color-background-surface); }
+.card-pane > h2 { margin: 0; font-size: var(--text-heading-4-size); }
 .ask.chat-thread { margin-top: var(--spacing-6); }
 .thread { display: grid; gap: var(--spacing-3); }
 .thread li + li { margin-top: 0; }
