@@ -265,14 +265,21 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .sheet-body { padding: var(--spacing-4); }
 
 /* V7 Board: stat tiles (21st "KPI stat card" structure) and a status chip per pinned tile */
-.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--spacing-3); }
+.stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 14rem)); gap: var(--spacing-3); }
 .stat { display: flex; flex-direction: column; gap: var(--spacing-1); padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border);
   border-radius: var(--radius-element); background: var(--color-background-surface); animation: rise-in var(--duration-medium, 200ms) ease-out; }
-.stat-value { font-size: var(--font-size-2xl, 1.5rem); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-value { font-size: var(--font-size-2xl, 1.5rem); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
 .stat-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .tile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-2); }
 .tile-head h3 { margin: 0; }
-.tile-chip { flex: none; padding: 0 var(--spacing-2); border: 1px solid var(--color-border); border-radius: 999px; font-size: var(--font-size-sm); white-space: nowrap; }
+.tile-head h3::first-letter { text-transform: uppercase; }  /* the title is the question as typed */
+/* W6 Board: tiles fill the width (one per row up to ~76rem, then two); a wide tile puts its values beside the chart */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 38rem), 1fr)); gap: var(--spacing-4); }
+.tile { container-type: inline-size; }
+.tile-body { display: grid; gap: var(--spacing-4); align-items: start; }
+.tile-body .chart { margin-bottom: 0; }
+@container (min-width: 46rem) { .tile-body { grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); } }
+.tile-chip { flex: none; padding: 0 var(--spacing-2); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); white-space: nowrap; }
 .tile-chip.changed { border-color: var(--color-text-success); color: var(--color-text-success); }
 .tile-chip.attention { border-color: var(--color-text-error); color: var(--color-text-error); }
 

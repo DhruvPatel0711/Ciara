@@ -1,7 +1,6 @@
 import { Button } from '@astryxdesign/core/Button'
 import { Card } from '@astryxdesign/core/Card'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
-import { Grid } from '@astryxdesign/core/Grid'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
@@ -52,8 +51,9 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
       {last?.period_moved && <p role="status">Period moved: {last.period_moved.from ?? 'whole file'} → {last.period_moved.to ?? 'whole file'}. Before and Now cover different periods.</p>}
       {last?.status === 'failed' && <p className="error" role="alert">This tile could not re-run: {last.error?.code}: {last.error?.message}</p>}
       {last?.status === 'paused' && <p className="warning" role="alert">Paused after new data: {last.error?.message} Press Refresh to run it anyway.</p>}
-      {last?.status === 'complete' && last.chart && <Chart data={last.chart.figure.data} layout={last.chart.figure.layout} alt={last.chart.spec.alt_text} />}
-      {last?.status === 'complete' && (
+      {last?.status === 'complete' && <div className="tile-body">
+      {last.chart && <Chart data={last.chart.figure.data} layout={last.chart.figure.layout} alt={last.chart.spec.alt_text} />}
+      {(
         <Table density="compact">
           <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
           <TableHeader><Tr><Th>Value</Th>{last.changes && <Th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</Th>}<Th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</Th>{last.changes && <Th className="n">Change</Th>}</Tr></TableHeader>
@@ -67,6 +67,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
           </TableBody>
         </Table>
       )}
+      </div>}
       <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
     </article></Card>
   )
@@ -127,12 +128,12 @@ export function Dashboard() {
         act(async () => setBoard(await api.dashboard()))
       }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
-      {board && board.tiles.length > 0 && <Grid columns={{ minWidth: 360, max: 3 }} gap={4}>{board.tiles.map((t) => (
+      {board && board.tiles.length > 0 && <div className="tiles">{board.tiles.map((t) => (
         <TileView key={t.id} tile={t} onRemove={() => act(async () => {
           await api.unpin(t.id)
           setBoard((b) => b && { ...b, tiles: b.tiles.filter((x) => x.id !== t.id) })
         })} />
-      ))}</Grid>}
+      ))}</div>}
     </section>
   )
 }
