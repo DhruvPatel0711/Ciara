@@ -62,8 +62,8 @@ h1 { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); m
 .status { font-size: var(--font-size-sm); }
 .status.ok { color: var(--color-text-success); }
 .status.bad { color: var(--color-text-error); }
-header .swatches { display: inline-flex; }
-header .swatches i { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--color-border-emphasized); margin-left: -3px; }
+h1 { display: inline-flex; align-items: center; gap: var(--spacing-2); }
+.logo-mark { flex: none; color: var(--color-text-primary); }
 
 .left, .right { padding: var(--spacing-4); background: var(--color-background-surface); overflow: auto; }
 .left { grid-area: left; border-right: 1px solid var(--color-border); }
@@ -175,7 +175,6 @@ header > nav { flex: 1; }
 .left small { color: inherit; }  /* SideNav paints endContent secondary grey, under AA on the dark selected row */
 .intake { padding: var(--spacing-3) var(--spacing-3) 0; }
 .intake > * + * { margin-top: var(--spacing-3); }
-header .swatches { margin-left: var(--spacing-3); }
 .row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--spacing-2); margin: var(--spacing-2) 0; }
 .plain { list-style: none; padding: 0; margin: 0; }
 .plain li + li { margin-top: var(--spacing-1-5); }

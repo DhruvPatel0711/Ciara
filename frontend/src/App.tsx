@@ -27,6 +27,7 @@ import { Storage } from './Storage'
 import { Union } from './Union'
 import { CountUp, DecryptedText } from './motion'
 import { Figure } from './Figure'
+import { LogoMark } from './Logo'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 
@@ -98,14 +99,13 @@ export default function App() {
     <div className="app">
       <a className="skip" href="#main">Skip to the data card</a>
       <header>
-        <TopNav label="Ciara" heading={<h1 aria-label="Ciara"><DecryptedText text="Ciara" /></h1>} endContent={<>
+        <TopNav label="Ciara" heading={<h1 aria-label="Ciara"><LogoMark swatches={swatches} /><DecryptedText text="Ciara" /></h1>} endContent={<>
           <span className="status" role={health === undefined ? undefined : 'status'}>
             {health === undefined ? <Busy activity="startup" /> : <>
               <StatusDot variant={health?.db === 'ok' ? 'success' : 'error'} label={health ? 'Connected' : 'Offline'} />
               {health ? `API ok · DB ${health.db} · LLM ${health.llm_provider}` : 'API offline'}
             </>}
           </span>
-          <span className="swatches" aria-hidden>{Object.values(swatches).map((c) => <i key={c} style={{ background: c }} />)}</span>
           <Selector label="Colour palette" isLabelHidden size="sm" variant="ghost" value={palette}
             options={PALETTES.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => v && setPalette(v)} />
           <Button size="sm" variant="ghost" label={mode === 'dark' ? 'Light mode' : 'Dark mode'} onClick={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
