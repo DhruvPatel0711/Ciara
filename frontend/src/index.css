@@ -266,3 +266,15 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
   border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .file-chip::before { content: ''; width: 8px; height: 8px; margin-right: var(--spacing-1-5); border-radius: 2px; background: var(--color-accent); flex: none; }
 .sheet-body { padding: var(--spacing-4); }
+
+/* V7 Board: stat tiles (21st "KPI stat card" structure) and a status chip per pinned tile */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--spacing-3); }
+.stat { display: flex; flex-direction: column; gap: var(--spacing-1); padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border);
+  border-radius: var(--radius-element); background: var(--color-background-surface); animation: rise-in var(--duration-medium, 200ms) ease-out; }
+.stat-value { font-size: var(--font-size-2xl, 1.5rem); font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.tile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-2); }
+.tile-head h3 { margin: 0; }
+.tile-chip { flex: none; padding: 0 var(--spacing-2); border: 1px solid var(--color-border); border-radius: 999px; font-size: var(--font-size-sm); white-space: nowrap; }
+.tile-chip.changed { border-color: var(--color-text-success); color: var(--color-text-success); }
+.tile-chip.attention { border-color: var(--color-text-error); color: var(--color-text-error); }

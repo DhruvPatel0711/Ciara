@@ -16,13 +16,30 @@ const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
 const show = (x: number | null) => (x === null ? '—' : num.format(x))
 const signed = (x: number | null) => (x === null ? '—' : (x > 0 ? '+' : '') + num.format(x))
 
+const changedIn = (t: Tile) => t.last?.changes?.filter((c) => c.changed).length ?? 0
+/** One word for a tile's last run, shown as a chip and counted in the stat row. */
+export function tileState(t: Tile): 'changed' | 'steady' | 'first' | 'attention' | 'none' {
+  if (!t.last) return 'none'
+  if (t.last.status !== 'complete') return 'attention'
+  return !t.last.changes ? 'first' : changedIn(t) ? 'changed' : 'steady'
+}
+const CHIP = { changed: 'Changed', steady: 'No change', first: 'First run', attention: 'Needs you', none: 'Not run' }
+
+function Stat({ label, value }: { label: string; value: number }) {
+  return <div className="stat"><span className="stat-value"><CountUp value={value} format={num.format} /></span><span className="stat-label">{label}</span></div>
+}
+
 function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
   const last = tile.last
   const rows = last?.changes ?? Object.entries(last?.values ?? {}).map(([key, v]) => ({ key, old: null, new: v, delta: null, changed: false }))
-  const changed = last?.changes?.filter((c) => c.changed).length ?? 0
+  const changed = changedIn(tile)
+  const state = tileState(tile)
   return (
     <Spotlight><Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
-      <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
+      <div className="tile-head">
+        <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
+        <span className={`tile-chip ${state}`}>{CHIP[state]}</span>
+      </div>
       {last && (
         <p className="muted">
           {last.status === 'paused' ? 'New data' : 'Last run'} {new Date(last.at).toLocaleString('en-IN')}
@@ -80,9 +97,9 @@ export function Dashboard() {
   }, [])
 
   return (
-    <section aria-labelledby="dash-h">
+    <section aria-labelledby="dash-h" className="board stack">
+      <div className="card-head">
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
-      {board && board.tiles.length === 0 && <EmptyState title="Nothing pinned yet" description="Run an analysis, then use “Pin to dashboard”." icon={<Figure name="plinth" />} />}
       {board && board.tiles.length > 0 && (
         <Button variant="primary" label="Refresh" isDisabled={busy || live !== null} onClick={() => act(async () => {
           setBusy(true)
@@ -93,12 +110,22 @@ export function Dashboard() {
           } finally { setBusy(false) }
         })}>{busy && !live ? <Busy activity="refresh" inline /> : 'Refresh'}</Button>
       )}
+      </div>
+      {board && board.tiles.length === 0 && <EmptyState title="Nothing pinned yet" description="Run an analysis, then use “Pin to dashboard”." icon={<Figure name="plinth" />} />}
+      {board && board.tiles.length > 0 && (
+        <div className="stats" role="group" aria-label="Board summary">
+          <Stat label="Pinned tiles" value={board.tiles.length} />
+          <Stat label="Values changed" value={board.tiles.reduce((n, t) => n + changedIn(t), 0)} />
+          <Stat label="Tiles that changed" value={board.tiles.filter((t) => tileState(t) === 'changed').length} />
+          <Stat label="Need you" value={board.tiles.filter((t) => tileState(t) === 'attention').length} />
+        </div>
+      )}
       {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
         setLive(null)
         act(async () => setBoard(await api.dashboard()))
       }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
-      {board && board.tiles.length > 0 && <Grid columns={{ minWidth: 360, max: 2 }} gap={4}>{board.tiles.map((t) => (
+      {board && board.tiles.length > 0 && <Grid columns={{ minWidth: 360, max: 3 }} gap={4}>{board.tiles.map((t) => (
         <TileView key={t.id} tile={t} onRemove={() => act(async () => {
           await api.unpin(t.id)
           setBoard((b) => b && { ...b, tiles: b.tiles.filter((x) => x.id !== t.id) })

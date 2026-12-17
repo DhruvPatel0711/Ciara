@@ -180,6 +180,7 @@ test('pin an answer, refresh the dashboard, see what changed', async ({ page }) 
 })
 
 test('append new data: cleaning replays and an open dashboard refreshes by itself', async ({ page, context }, info) => {
+  test.setTimeout(180_000)  // two pages, a run, an append and a refresh: near 90 s on this machine, so the last axe scan ran out
   const lines = readFileSync(sample('india_sales.csv'), 'utf-8').trimEnd().split('\n')
   const base = info.outputPath('d2_sales.csv')
   const more = info.outputPath('d2_more.csv')

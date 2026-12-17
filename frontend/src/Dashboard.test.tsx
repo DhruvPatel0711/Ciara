@@ -10,7 +10,8 @@ const board = (last: object) => ({ id: 'b', name: 'My dashboard', last_refresh_r
 test('refresh shows before, now and the engine delta; a failed tile shows its error', async () => {
   const refreshed = board({ run_id: 'r2', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null,
     changes: [{ key: 'North · net_sales', old: 100, new: 150.5, delta: 50.5, changed: true }, { key: 'South · net_sales', old: 7, new: 7, delta: 0, changed: false }] })
-  const fetchMock = vi.fn((url: string) => Promise.resolve({ ok: true, json: async () => (url === '/api/dashboard/refresh' ? refreshed
+  let done = false  // after Refresh the server holds the refreshed board, so a 3 s poll under load returns it too
+  const fetchMock = vi.fn((url: string) => Promise.resolve({ ok: true, json: async () => (url === '/api/dashboard/refresh' ? (done = true, refreshed) : done ? refreshed
     : board({ run_id: 'r1', at: '2026-12-11T09:00:00', status: 'failed', values: {}, changes: null, error: { code: 'COLUMN_NOT_FOUND', message: 'No column region' } })) }))
   vi.stubGlobal('fetch', fetchMock)
   render(<Dashboard />)
@@ -20,7 +21,7 @@ test('refresh shows before, now and the engine delta; a failed tile shows its er
   const north = within(table).getByText('North · net_sales').closest('tr')!
   expect(north.textContent).toContain('+50.5')
   expect(screen.getByText(/1 value changed since the run before/)).toBeTruthy()
-  expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(['/api/dashboard', '/api/dashboard/refresh'])
+  expect(fetchMock.mock.calls.map((c) => c[0]).filter((u, i) => i < 1 || u !== '/api/dashboard')).toEqual(['/api/dashboard', '/api/dashboard/refresh'])  // polls may add GETs
 })
 
 test('a paused tile says why and that Refresh runs it anyway', async () => {
@@ -42,4 +43,14 @@ test('a tile whose period moved says so and labels Before and Now', async () => 
   expect(screen.getByRole('columnheader', { name: 'Before (Nov 2026)' })).toBeTruthy()
   expect(screen.getByRole('columnheader', { name: 'Now (Dec 2026)' })).toBeTruthy()
   expect(screen.getByText(/data to 31 Dec 2026/)).toBeTruthy()
+})
+
+test('tileState names each tile for its chip and the stat row', async () => {
+  const { tileState } = await import('./Dashboard')
+  const base = { run_id: 'r', at: '2026-12-11T10:00:00', values: {}, error: null }
+  expect(tileState(tile(null as never) as never)).toBe('none')
+  expect(tileState(tile({ ...base, status: 'failed', changes: null }) as never)).toBe('attention')
+  expect(tileState(tile({ ...base, status: 'complete', changes: null }) as never)).toBe('first')
+  expect(tileState(tile({ ...base, status: 'complete', changes: [{ key: 'N', old: 1, new: 2, delta: 1, changed: true }] }) as never)).toBe('changed')
+  expect(tileState(tile({ ...base, status: 'complete', changes: [{ key: 'N', old: 1, new: 1, delta: 0, changed: false }] }) as never)).toBe('steady')
 })
