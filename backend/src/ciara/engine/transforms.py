@@ -79,6 +79,10 @@ class SelectTable(Strict):
     table_id: str
 
 
+class CombineTables(Strict):
+    table_ids: list[str] = Field(min_length=2)
+
+
 class SetHeaderRows(Strict):
     table_id: str
     rows: int = Field(ge=1, le=5)
@@ -88,8 +92,9 @@ OPS: dict[str, type[Strict]] = {
     "cast_date": CastDate, "excel_serial_date": ExcelSerialDate, "parse_number": ParseNumber, "rename": Rename,
     "trim_case": TrimCase, "replace_values": ReplaceValues, "fill_missing": FillMissing,
     "deduplicate": Deduplicate, "remove_rows": RemoveRows, "select_table": SelectTable, "set_header_rows": SetHeaderRows,
+    "combine_tables": CombineTables,
 }
-WORKBOOK_OPS = {"select_table", "set_header_rows"}
+WORKBOOK_OPS = {"select_table", "set_header_rows", "combine_tables"}
 CMP = {"eq": "=", "ne": "<>", "lt": "<", "le": "<=", "gt": ">", "ge": ">="}
 
 
@@ -281,9 +286,9 @@ def apply(operation: str, args: dict, card: dict, derived: Path, out_path: Path,
         if keep in card:
             new_card[keep] = card[keep]
     if operation in WORKBOOK_OPS:
-        new_card["table_id"] = a.table_id
+        new_card["table_id"] = table_key(a)
         if "workbook" in new_card:
-            new_card["workbook"] = {**new_card["workbook"], "selected": a.table_id}
+            new_card["workbook"] = {**new_card["workbook"], "selected": table_key(a)}
     new_card["reader"] = {"kind": "parquet", "read_path": str(out_path), "source": card["reader"].get("source", card["reader"])}
     return {"preview": pv, "content_hash": h, "card": new_card}
 
@@ -296,9 +301,23 @@ def workbook_table(card: dict, table_id: str) -> dict:
     return t
 
 
+def table_key(a: Strict) -> str:
+    return " + ".join(a.table_ids) if isinstance(a, CombineTables) else a.table_id
+
+
+def same_columns(tables: list[dict]) -> bool:
+    return len({frozenset(t["columns"]) for t in tables}) == 1
+
+
 def workbook_preview(operation: str, a: Strict, card: dict) -> dict:
-    t = workbook_table(card, a.table_id)
     out = {"operation": operation, "args": a.model_dump(), "sql": None, "rows_in": card["row_count"], "guards": [], "examples": []}
+    if isinstance(a, CombineTables):
+        ts = [workbook_table(card, i) for i in a.table_ids]
+        if not same_columns(ts):
+            raise TransformError("TABLES_DIFFER", "These tables have different columns; combine files with different columns from Links.")
+        out.update(rows_out=sum(t["data_rows"] for t in ts), columns=ts[0]["columns"] + ["source_table"], rows_removed=0)
+        return out
+    t = workbook_table(card, a.table_id)
     if operation == "select_table":
         out.update(rows_out=t["data_rows"], columns=t["columns"])
     else:
@@ -316,6 +335,12 @@ def rebuild_frame(card: dict, t: dict, header_rows: int):
 
 
 def workbook_write(operation: str, a: Strict, card: dict, out_path: Path) -> None:
+    if isinstance(a, CombineTables):  # stacked by column name; source_table keeps each row's sheet
+        parts = [f"SELECT *, {sql_lit(t['id'])} AS source_table FROM read_parquet({sql_str(Path(t['parquet']))})"
+                 for t in (workbook_table(card, i) for i in a.table_ids)]
+        with duckdb.connect() as con:
+            con.execute(f"COPY ({' UNION ALL BY NAME '.join(parts)}) TO {sql_str(out_path)} (FORMAT parquet)")
+        return
     t = workbook_table(card, a.table_id)
     if operation == "select_table":
         shutil.copyfile(t["parquet"], out_path)

@@ -274,8 +274,13 @@ def fixes_for(warning: dict, card: dict) -> list[dict]:
     if code == "EXCEL_EPOCH_AMBIGUOUS":
         return [{"label": f"Excel {e} date system", "operation": "excel_serial_date", "args": {"column": col, "epoch": e}} for e in ("1900", "1904")]
     if code == "TABLE_REGION_AMBIGUOUS":
-        return [{"label": f"Use {t['id']} ({t['data_rows']} rows)", "operation": "select_table", "args": {"table_id": t["id"]}}
-                for t in card.get("workbook", {}).get("tables", []) if not t["hidden"] and t["id"] != card.get("table_id")]
+        visible = [t for t in card.get("workbook", {}).get("tables", []) if not t["hidden"]]
+        picks = [{"label": f"Use {t['id']} ({t['data_rows']} rows)", "operation": "select_table", "args": {"table_id": t["id"]}}
+                 for t in visible if t["id"] != card.get("table_id")]
+        if len({frozenset(t["columns"]) for t in visible}) == 1:  # W0: one sheet per year, same columns -> stack them
+            picks.insert(0, {"label": f"Combine all {len(visible)} tables ({sum(t['data_rows'] for t in visible)} rows)",
+                             "operation": "combine_tables", "args": {"table_ids": [t["id"] for t in visible]}})
+        return picks
     if code == "HEADER_DEPTH_AMBIGUOUS":
         return [{"label": f"{n} header row{'s' if n > 1 else ''}", "operation": "set_header_rows", "args": {"table_id": card["table_id"], "rows": n}}
                 for n in (1, 2, 3) if n != card.get("reader", {}).get("header_rows")]

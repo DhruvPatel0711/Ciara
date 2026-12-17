@@ -95,3 +95,26 @@ def test_replay_reproduces_every_step():
         cur = res["card"]
     out = replay(card, steps, d, work / "replay")
     assert [r["ok"] for r in out] == [True, True]
+
+
+def test_combine_workbook_tables_with_the_same_columns(tmp_path):
+    # W0 finding 3 (Online Retail II): one sheet per year; only the largest was read. Same columns -> offer to stack them.
+    from openpyxl import Workbook
+    wb = Workbook()
+    for title, year, n in (("2009-2010", 2009, 30), ("2010-2011", 2010, 40)):
+        ws = wb.create_sheet(title)
+        ws.append(["Invoice", "Country", "Price"])
+        for i in range(n):
+            ws.append([f"{year}-{i}", "UK" if i % 2 else "France", 1.5 + i])
+    del wb["Sheet"]
+    raw = tmp_path / "raw" / "retail.xlsx"
+    raw.parent.mkdir()
+    wb.save(raw)
+    card = profile_file(raw, "xlsx", tmp_path / "derived")
+    assert card["row_count"] == 40
+    warn = next(w for w in card["warnings"] if w["code"] == "TABLE_REGION_AMBIGUOUS")
+    fix = next(f for f in warn["fixes"] if f["operation"] == "combine_tables")
+    assert fix["label"] == "Combine all 2 tables (70 rows)"
+    out = apply(fix["operation"], fix["args"], card, tmp_path / "derived", tmp_path / "derived" / "c.parquet", [], has_applied=False)
+    assert out["card"]["row_count"] == 70
+    assert {c["name"] for c in out["card"]["columns"]} == {"Invoice", "Country", "Price", "source_table"}

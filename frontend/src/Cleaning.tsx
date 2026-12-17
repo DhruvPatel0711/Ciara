@@ -19,7 +19,7 @@ type Props = { datasetId: string; profile: Profile; onProfile: (p: Profile) => v
 const OP_LABEL: Record<string, string> = {
   cast_date: 'Read dates', excel_serial_date: 'Convert Excel dates', parse_number: 'Convert text to numbers',
   rename: 'Rename', trim_case: 'Trim / case', replace_values: 'Replace values', fill_missing: 'Fill missing',
-  deduplicate: 'Remove duplicates', remove_rows: 'Remove rows', select_table: 'Use table', set_header_rows: 'Header rows',
+  deduplicate: 'Remove duplicates', remove_rows: 'Remove rows', select_table: 'Use table', set_header_rows: 'Header rows', combine_tables: 'Combine tables',
 }
 
 export function Cleaning({ datasetId, profile, onProfile }: Props) {
