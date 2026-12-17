@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test'
+import { readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -6,6 +7,14 @@ import { join } from 'node:path'
 // Set in the main process so workers inherit the same folder.
 process.env.CIARA_E2E_DIR ??= join(tmpdir(), `ciara-e2e-${Date.now()}`)
 const dir = process.env.CIARA_E2E_DIR.replaceAll('\\', '/')
+// Earlier runs' storage goes now: a run cannot delete its own while its backend holds the files open.
+// The fixed ports rule out two runs at once, so every other ciara-e2e-* folder is stale (a BIG run leaves ~1.6 GB).
+for (const name of readdirSync(tmpdir())) {
+  const old = join(tmpdir(), name)
+  if (name.startsWith('ciara-e2e-') && old !== process.env.CIARA_E2E_DIR) {
+    try { rmSync(old, { recursive: true, force: true }) } catch { /* still locked: the next run tries again */ }
+  }
+}
 
 export default defineConfig({
   testDir: 'e2e',

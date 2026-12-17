@@ -8,10 +8,11 @@ import json
 import os
 import re
 import sys
-import tempfile
 from pathlib import Path
 
-_TMP = Path(tempfile.mkdtemp(prefix="ciara-dabench-"))  # throwaway database and storage, never backend/storage
+from gold.scratch import scratch
+
+_TMP = scratch("ciara-dabench-")  # throwaway database and storage, never backend/storage
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
 os.environ["THROWAWAY_DB"] = "bench"  # fresh Postgres database, dropped at exit
 

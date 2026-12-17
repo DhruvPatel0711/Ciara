@@ -59,9 +59,8 @@ def matches(plan: dict, ok: dict) -> bool:
 
 
 def card() -> dict:
-    import tempfile
-    from pathlib import Path
-    d = Path(tempfile.mkdtemp(prefix="ciara-bench-"))
+    from gold.scratch import scratch
+    d = scratch("ciara-bench-")
     (d / "raw").mkdir()
     p = d / "raw" / "sales.csv"
     p.write_bytes(synth.to_csv(synth.sales_rows(600, seed=7), synth.SALES_COLUMNS))

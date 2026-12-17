@@ -5,7 +5,6 @@ known gap rather than a failure. Run: `uv run python -m gold` (from backend/).""
 
 import json
 import random
-import tempfile
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -16,6 +15,7 @@ import numpy as np
 from scipy import stats
 
 from . import synth
+from .scratch import scratch
 
 TASKS: list["Task"] = []
 
@@ -46,7 +46,7 @@ def missing(id: int, title: str, gap: str):
 class Env:
     def __init__(self, client):
         self.c = client
-        self.work = Path(tempfile.mkdtemp(prefix="ciara-gold-"))
+        self.work = scratch("ciara-gold-")
 
     def upload(self, name: str, data: bytes) -> dict:
         r = self.c.post("/api/datasets", files={"file": (name, data, "application/octet-stream")})

@@ -2,10 +2,11 @@
 
 import os
 import sys
-import tempfile
 from pathlib import Path
 
-_TMP = Path(tempfile.mkdtemp(prefix="ciara-gold-"))
+from gold.scratch import scratch  # noqa: E402
+
+_TMP = scratch("ciara-gold-")
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
 os.environ["THROWAWAY_DB"] = "gold"  # fresh Postgres database, dropped at exit
 os.environ["PLANNER_ENABLED"] = "false"  # deterministic: no real model is called
