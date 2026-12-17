@@ -209,17 +209,47 @@ def preview_file(path: Path, derived_dir: Path) -> dict:
         rel = con.sql(f"SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = {str(header).lower()}, sample_size = 20480, ignore_errors = true) LIMIT {SAMPLE_ROWS}")
         names, types = rel.columns, [str(t) for t in rel.types]
         rows = [[None if v is None else str(v) for v in r] for r in rel.fetchall()]
+    return head_card(names, types, rows, est, {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path,
+                                               "delimiter": delim, "header": header})
+
+
+def head_card(names: list[str], types: list[str], rows: list[list], est: int | None, reader: dict) -> dict:
+    """Stage-1 card from the first rows: names, types, masked preview. Personal columns are found here too."""
     columns = []
     for i, (n, t) in enumerate(zip(names, types)):
         tag = scan_column([r[i] for r in rows], n)
         dc = tag["data_class"] if tag else ("personal" if name_has(n, "sensitive") else "internal")
         columns.append({"name": n, "physical_type": t, "data_class": dc, "pii": tag})
     return apply_to_card({
-        "stage": "preview", "row_count": est, "row_count_estimated": True,
-        "reader": {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim, "header": header},
+        "stage": "preview", "row_count": est or 0, "row_count_estimated": True, "reader": reader,
         "columns": columns, "warnings": [], "candidate_metrics": [], "candidate_questions": [],
         "preview": [dict(zip(names, r)) for r in rows[:PREVIEW_ROWS]],
     })
+
+
+def preview_head(path: Path, kind: str) -> dict:
+    """First stage for a slow format (W0: a 44 MB workbook took 5 minutes in the upload request): the first rows only.
+    xlsx streams the first sheet read-only; the full card picks the table region in the background."""
+    if kind == "json":
+        with duckdb.connect() as con:
+            rel = con.sql(f"SELECT * FROM read_json({sql_str(path)}) LIMIT {SAMPLE_ROWS}")
+            names, types = rel.columns, [str(t) for t in rel.types]
+            rows = [[None if v is None else str(v) for v in r] for r in rel.fetchall()]
+        return head_card(names, types, rows, None, {"kind": "json", "read_path": str(path)})
+    from itertools import islice
+
+    from openpyxl import load_workbook
+    wb = load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = next((w for w in wb.worksheets if w.sheet_state == "visible"), wb.worksheets[0])
+        got = [list(r) for r in islice(ws.iter_rows(values_only=True), SAMPLE_ROWS + 1)]
+        est = (ws.max_row or 1) - 1
+    finally:
+        wb.close()
+    head = got[0] if got else []
+    names = [str(v) if v not in (None, "") else f"column{i:02d}" for i, v in enumerate(head)]
+    rows = [[None if v is None else str(v) for v in r] + [None] * (len(names) - len(r)) for r in got[1:]]
+    return head_card(names, ["VARCHAR"] * len(names), rows, est, {"kind": "xlsx", "sheet": ws.title})
 
 
 def personal_data(name: str, samples: list[str], card: dict) -> dict:

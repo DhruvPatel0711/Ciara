@@ -7,12 +7,13 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import Dataset, SessionLocal, get_session
 from ..engine.ingest import store_upload
-from ..engine.profile import preview_file, profile_file
+from ..engine.profile import preview_file, preview_head, profile_file
 from .runs import emit
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
 
 PREVIEW_MB = 100  # CSVs above this get a head-only preview at once and the full card in the background
+SLOW_MB = 5  # workbooks and JSON above this too: they parse far slower per MB than CSV (W0: 44 MB xlsx = 293 s)
 FULL_CARD_TIMEOUT_S = 300  # Scale budget: cancel the background profile at 5 min
 
 
@@ -37,12 +38,18 @@ def finish_profile(dataset_id: str, path, kind: str, run_id: str | None = None) 
 @router.post("")
 async def upload(file: UploadFile, background: BackgroundTasks, db: Session = Depends(get_session)):
     stored = await store_upload(file, settings.storage_dir / "raw", settings.max_upload_mb * 2**20)
-    big = stored["kind"] == "csv" and stored["path"].stat().st_size > PREVIEW_MB * 2**20
+    size = stored["path"].stat().st_size
+    big = size > PREVIEW_MB * 2**20 if stored["kind"] == "csv" else stored["kind"] in ("xlsx", "json") and size > SLOW_MB * 2**20
     run_id = str(uuid.uuid4())
     emit(run_id, "queued", stored["filename"])
     emit(run_id, "profiling", "Reading the start of the file" if big else "Building the data card", 0)
     try:
-        profile = preview_file(stored["path"], stored["path"].parent.parent / "derived") if big else profile_file(stored["path"], stored["kind"])
+        if not big:
+            profile = profile_file(stored["path"], stored["kind"])
+        elif stored["kind"] == "csv":
+            profile = preview_file(stored["path"], stored["path"].parent.parent / "derived")
+        else:
+            profile = preview_head(stored["path"], stored["kind"])
     except Exception as e:  # parser failure is reported, never hidden
         emit(run_id, "failed", str(e)[:300])
         raise HTTPException(422, {"code": "PARSE_FAILED", "message": str(e)[:300]})

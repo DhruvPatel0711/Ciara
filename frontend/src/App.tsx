@@ -155,7 +155,7 @@ export default function App() {
               {active && !profile && !error && <p className="working"><Busy activity="upload" /></p>}
               {profile?.stage && active && (
                 <div className="card-stage stack">
-                  <h2>{active.filename} · about {profile.row_count.toLocaleString('en-IN')} rows</h2>
+                  <h2>{active.filename} · {profile.row_count > 0 ? `about ${profile.row_count.toLocaleString('en-IN')} rows` : 'counting rows'}</h2>
                   {profile.stage === 'preview'
                     ? <>
                         <p className="muted">First look from the start of the file.</p>

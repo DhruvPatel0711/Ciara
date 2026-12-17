@@ -31,6 +31,24 @@ def test_big_csv_preview_then_full_card(client, monkeypatch):
     assert "stage" not in full and full["row_count"] == 2000
 
 
+@pytest.mark.parametrize("name", ["messy_workbook.xlsx", "rows.json"])
+def test_slow_format_preview_then_full_card(client, monkeypatch, name):
+    # W0: a 44 MB workbook held the upload request for 5 minutes; slow formats now answer with the first rows at once
+    import json
+    from pathlib import Path
+
+    from ciara.api import datasets
+    monkeypatch.setattr(datasets, "SLOW_MB", 0)  # treat any workbook or JSON as slow
+    body = ((Path(__file__).parents[2] / "data" / "sample" / name).read_bytes() if name.endswith(".xlsx")
+            else json.dumps([{"id": i, "region": "North" if i % 2 else "South", "email": f"user{i}@mail.com"} for i in range(50)]).encode())
+    r = client.post("/api/datasets", files={"file": (name, body, "application/octet-stream")})
+    assert r.status_code == 200, r.text
+    first = r.json()["profile"]
+    assert first["stage"] == "preview" and first["columns"] and "@mail.com" not in str(first["preview"])
+    full = client.get(f"/api/datasets/{r.json()['id']}/profile").json()  # TestClient runs the background task before returning
+    assert "stage" not in full and full["row_count"] > 0
+
+
 def test_upload_profiles_csv(client):
     r = client.post("/api/datasets", files={"file": ("sales.csv", CSV, "text/csv")})
     assert r.status_code == 200, r.text
