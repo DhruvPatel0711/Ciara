@@ -9,6 +9,7 @@ import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
 import { CountUp, Spotlight } from './motion'
 import { Figure } from './Figure'
+import { Chart } from './Chart'
 
 const POLL_MS = 3000  // shortcut: polls for a new refresh run; a dashboard-wide event stream could replace it
 
@@ -51,6 +52,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
       {last?.period_moved && <p role="status">Period moved: {last.period_moved.from ?? 'whole file'} → {last.period_moved.to ?? 'whole file'}. Before and Now cover different periods.</p>}
       {last?.status === 'failed' && <p className="error" role="alert">This tile could not re-run: {last.error?.code}: {last.error?.message}</p>}
       {last?.status === 'paused' && <p className="warning" role="alert">Paused after new data: {last.error?.message} Press Refresh to run it anyway.</p>}
+      {last?.status === 'complete' && last.chart && <Chart data={last.chart.figure.data} layout={last.chart.figure.layout} alt={last.chart.spec.alt_text} />}
       {last?.status === 'complete' && (
         <Table density="compact">
           <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>

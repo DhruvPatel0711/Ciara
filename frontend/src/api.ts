@@ -162,7 +162,8 @@ export type RunEvent = { seq: number; state: RunState; message: string | null; p
 export type Retention = { days: number; runs: number; derived_files: number; bytes: number }
 export type TileChange = { key: string; old: number | null; new: number | null; delta: number | null; changed: boolean }
 export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null
-  period?: string | null; data_ends?: string | null; period_moved?: { from: string | null; to: string | null } }
+  period?: string | null; data_ends?: string | null; period_moved?: { from: string | null; to: string | null }
+  chart?: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } } | null }
 export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; runs: number; last: TileRun | null }
 export type Dashboard = { id: string; name: string; last_refresh_run_id: string | null; tiles: Tile[] }
 export type NewDataMode = 'replace' | 'append'

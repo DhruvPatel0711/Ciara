@@ -177,6 +177,7 @@ test('pin an answer, refresh the dashboard, see what changed', async ({ page }) 
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(page.getByRole('table', { name: 'Changed since last run' }).first()).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText(/no change since the run before/).first()).toBeVisible()
+  await expect(page.locator('article.tile').getByRole('figure').first()).toBeVisible()  // the tile's chart, from the engine
   await axe(page, 'dashboard')
 })
 

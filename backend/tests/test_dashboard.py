@@ -41,6 +41,7 @@ def test_pin_refresh_unpin(client):
     d = client.post("/api/dashboard/refresh").json()
     t = next(x for x in d["tiles"] if x["id"] == tile["id"])
     assert t["runs"] == 2 and t["last"]["run_id"] != run["run_id"] and all(c["delta"] == 0 for c in t["last"]["changes"])
+    assert t["last"]["chart"]["figure"]["data"] and t["last"]["chart"]["spec"]["alt_text"]  # the engine's chart rides on the tile
     events = client.get(f"/api/runs/{d['last_refresh_run_id']}/events").text
     assert '"state": "complete"' in events and "Re-running" in events
     assert client.delete(f"/api/dashboard/tiles/{tile['id']}").status_code == 200

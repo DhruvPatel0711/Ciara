@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, test, vi } from 'vitest'
 import { Dashboard } from './Dashboard'
 
+vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const tile = (last: object) => ({ id: 't1', title: 'net sales by region', kind: 'aggregate', dataset_id: 'd', runs: 2, last })
@@ -53,4 +54,12 @@ test('tileState names each tile for its chip and the stat row', async () => {
   expect(tileState(tile({ ...base, status: 'complete', changes: null }) as never)).toBe('first')
   expect(tileState(tile({ ...base, status: 'complete', changes: [{ key: 'N', old: 1, new: 2, delta: 1, changed: true }] }) as never)).toBe('changed')
   expect(tileState(tile({ ...base, status: 'complete', changes: [{ key: 'N', old: 1, new: 1, delta: 0, changed: false }] }) as never)).toBe('steady')
+})
+
+test('a tile draws the chart the engine made for its last run', async () => {
+  const chart = { spec: { title: 'Net sales by region', alt_text: 'Bar chart of net sales by region' }, figure: { data: [], layout: {} } }
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board({ run_id: 'r1', at: '2026-12-11T10:00:00', status: 'complete',
+    values: { 'North · net_sales': 10 }, changes: null, error: null, chart }) })))
+  render(<Dashboard />)
+  expect(await screen.findByRole('figure', { name: 'Bar chart of net sales by region' })).toBeTruthy()
 })

@@ -69,7 +69,7 @@ def entry_of(out: dict) -> dict:
     errors = out.get("errors") or []
     return {"run_id": out["run_id"], "status": "failed" if errors else "complete", "values": tile_values(out),
             "error": errors[0] if errors else None, "period": tile_period(out), "data_ends": out["data_ends"],
-            "at": now().isoformat(), "changes": None}
+            "at": now().isoformat(), "changes": None, "chart": out.get("chart")}
 
 
 def error_of(e: Exception) -> dict:
@@ -92,7 +92,8 @@ def run_tile(db: Session, tile: DashboardTile) -> dict:
         entry["changes"] = changes(prev["values"], entry["values"])
         if prev.get("period") != entry["period"]:  # the calendar moved on: before and now cover different periods
             entry["period_moved"] = {"from": prev.get("period"), "to": entry["period"]}
-    tile.history = [*tile.history, entry][-HISTORY_KEEP:]  # reassign: JSON columns do not track in-place edits
+    # only the newest entry keeps its chart, so a long history stays small; reassign: JSON columns miss in-place edits
+    tile.history = [*({k: v for k, v in h.items() if k != "chart"} for h in tile.history), entry][-HISTORY_KEEP:]
     db.commit()
     return entry
 
