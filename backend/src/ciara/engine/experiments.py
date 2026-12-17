@@ -46,7 +46,7 @@ def did(panel: pd.DataFrame, start: pd.Timestamp) -> dict:
     y ~ unit + month + treated×post with errors clustered by unit; with one start date this is the classic DiD.
     Design check before any causal word: >= 3 pre months, both groups seen before and after, and a pre-period
     treated×time slope that does not reject at 5%."""
-    panel = panel.assign(post=panel["month"] >= start)
+    panel = panel.dropna(subset=["y"]).assign(post=lambda p: p["month"] >= start)  # a unit-month with no outcome is not a zero
     pre_months = sorted(panel.loc[~panel["post"], "month"].unique())
     post_months = sorted(panel.loc[panel["post"], "month"].unique())
     units = panel.groupby("treated")["unit"].nunique().to_dict()

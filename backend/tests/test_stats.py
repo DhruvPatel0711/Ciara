@@ -77,3 +77,20 @@ def test_skew_is_measured_within_groups():
     # two tight symmetric groups far apart: pooled values look bimodal/skewed, residuals do not
     df = frame({"A": rng.normal(1000, 5, 300), "B": rng.normal(10, 5, 30)})
     assert run(df, "y", "g", {"y": NUM, "g": CAT})["method"] == "welch_t"
+
+
+def test_did_skips_unit_months_with_no_outcome():
+    # W1 (OWID covid): unit-months where every value is missing sum to NULL; OLS dropped them but the cluster groups did
+    # not, and the fit crashed with "weights and list don't have the same length" (HTTP 500).
+    import numpy as np
+    import pandas as pd
+
+    from ciara.engine.experiments import did
+    months = pd.date_range("2021-01-01", periods=8, freq="MS")
+    rows = [{"unit": u, "month": m, "treated": u in ("A", "B"), "y": float(10 + i + (5 if u in ("A", "B") and i >= 4 else 0) + k)}
+            for k, u in enumerate("ABCDEF") for i, m in enumerate(months)]
+    panel = pd.DataFrame(rows)
+    panel.loc[(panel["unit"] == "C") & (panel["month"] < months[2]), "y"] = np.nan  # no data reported yet
+    res = did(panel, months[4])
+    assert res["design"]["units"] == {"treated": 2, "control": 4}
+    assert abs(res["estimate"] - 5) < 1e-6
