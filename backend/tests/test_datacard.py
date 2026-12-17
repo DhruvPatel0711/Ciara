@@ -115,3 +115,17 @@ def test_json_with_a_nested_object_loads(tmp_path):
     card = profile_file(f, "json", tmp_path / "derived")
     assert card["row_count"] == 50
     assert "location" in [c["name"] for c in card["columns"]]
+
+
+def test_a_short_code_list_is_not_personal_by_its_name():
+    # W0 finding 6: bank `contact` (cellular/telephone) and NYC 311 `address_type` (ADDRESS/INTERSECTION/...) were masked
+    # as personal by their names alone. A category with a handful of values over many rows identifies no one.
+    codes = classify({"name": "contact", "physical_type": "VARCHAR", "n": 45211, "non_null": 45211, "distinct": 3,
+                      "avg_len": 8, "samples": ["cellular", "telephone", "unknown"] * 30})
+    assert codes["role"] != "sensitive"
+    people = classify({"name": "contact", "physical_type": "VARCHAR", "n": 5000, "non_null": 5000, "distinct": 4800,
+                       "avg_len": 12, "samples": ["Asha Rao", "R. Mehta"] * 30})
+    assert people["role"] == "sensitive"
+    small = classify({"name": "address", "physical_type": "VARCHAR", "n": 12, "non_null": 12, "distinct": 3,
+                      "avg_len": 20, "samples": ["12 MG Road", "4 Park Street", "9 Lake View"]})
+    assert small["role"] == "sensitive"  # too few rows to call it a code list: stay on the safe side

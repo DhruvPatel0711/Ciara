@@ -117,7 +117,8 @@ def classify(col: dict) -> dict:
             sem = "category"; evidence.append(f"{distinct} distinct values")
 
     roles = role_candidates(sem, name, non_null_rate, uniq, distinct, nn)
-    if name_has(name, "sensitive"):
+    codes = sem == "category" and distinct <= 20 and nn >= 100  # W0: contact = cellular/telephone names no one
+    if name_has(name, "sensitive") and not codes:
         roles.insert(0, {"role": "sensitive", "score": 0.7, "evidence": "name suggests personal data"})
     top = roles[0]
     needs_confirmation = top["score"] < 0.8 or (len(roles) > 1 and roles[1]["score"] >= top["score"] - 0.1) or bool(warnings)
