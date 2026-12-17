@@ -1,6 +1,7 @@
 """India-first personal-data detection (gap_research §10), without Presidio (user decision 2026-12-10:
 no spaCy model; regex + checksums). A column is tagged when >=30% of its sampled non-null values match one kind.
-Names and addresses have no value pattern, so they are caught by the column name only (semantics.TOKENS)."""
+Names have no value pattern, so they are caught by the column name only (semantics.TOKENS); street addresses and UK
+postcodes have one."""
 
 import re
 
@@ -51,6 +52,10 @@ KINDS = {
     "upi": (r"[\w.\-]{2,}@[a-z]{2,}", "personal"),
     "mobile": (r"(\+91[\-\s]?|0)?[6-9]\d{4}[\-\s]?\d{5}", "personal"),
     "ifsc": (r"[A-Z]{4}0[A-Z0-9]{6}", "internal"),  # bank branch code, not a person
+    # W0 (pp-2024.csv): a headerless file has no column name to give addresses away, so they need a value pattern
+    "postcode": (r"[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}", "personal"),  # UK postcode
+    "street_address": (r"(?i:(\d+[A-Z]?,? )?[\w'. -]+ (road|rd|street|st|lane|ln|drive|dr|avenue|ave|close|way|court|ct|place|pl|"
+                       r"crescent|gardens|terrace|boulevard|blvd|marg|nagar|salai)\.?)", "personal"),
 }
 _RX = {k: re.compile(p) for k, (p, _) in KINDS.items()}
 NAME_GATED = {"voter_id": re.compile(r"voter|epic", re.I), "passport": re.compile(r"passport", re.I)}  # patterns too generic alone
@@ -100,7 +105,7 @@ def mask(v):
     return "•" * len(s) if len(s) <= 4 else "•" * (len(s) - 2) + s[-2:]
 
 
-_IN_TEXT = re.compile("|".join(f"(?:{p})" for k, (p, _) in KINDS.items() if k not in NAME_GATED and k not in ("gstin", "ifsc")))
+_IN_TEXT = re.compile("|".join(f"(?:{p})" for k, (p, _) in KINDS.items() if k not in NAME_GATED and k not in ("gstin", "ifsc", "street_address")))  # street: too greedy inside prose
 _DIGITS = re.compile(r"\d{6,}")  # account numbers, card numbers and the like have no pattern of their own
 
 

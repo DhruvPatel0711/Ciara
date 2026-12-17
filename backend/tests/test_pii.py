@@ -81,3 +81,10 @@ def test_local_planner_cannot_query_personal_columns(ds, monkeypatch):
         {k: None for k in sc["required"]} | {"action": "sql", "sql": "SELECT phone FROM t"}, {"provider": "ollama", "model": "x"}))
     r = c.post("/api/analyses", json={"dataset_id": body["id"], "question": "phone numbers please"})
     assert r.status_code == 422 and r.json()["detail"]["code"] == "COLUMN_NOT_FOUND", r.text
+
+
+def test_postcodes_and_street_addresses_are_personal_by_value():
+    # W0: a headerless file names its columns column00..., so address columns are found by their values
+    assert scan_column(["NR9 5FP", "NR20 3UF", "SW1A 1AA", "M1 1AE"], "column03")["kind"] == "postcode"
+    assert scan_column(["DUSTY MILLER DRIVE", "CLIFTONVILLE DRIVE", "12 High Street", "4 Station Rd"], "column09")["kind"] == "street_address"
+    assert scan_column(["North", "South", "Online", "Store"], "region") is None

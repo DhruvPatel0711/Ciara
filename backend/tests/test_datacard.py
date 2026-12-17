@@ -87,3 +87,18 @@ def test_workbook_tables_headers_and_hidden_sheet():
     assert list(c) == ["Invoice / No.", "Invoice / Date", "Sales / Gross (₹)", "Sales / Discount (₹)", "Region"]
     assert c["Invoice / Date"]["role"] == "timestamp" and c["Sales / Gross (₹)"]["semantic_type"] == "currency"
     assert w["candidate_questions"] == ["net sales by Region last quarter"]
+
+
+def test_headerless_csv_keeps_cell_values_out_of_column_names(tmp_path):
+    # W0 finding 1 (pp-2024.csv): a file with no header row must not turn its first row (a postcode, a street) into
+    # column names, which the planner sends to a cloud model. DuckDB names the columns column0, column1, ...
+    rows = [f'"{{ID-{i}}}","{300000 + i}","2024-03-{i % 28 + 1:02d} 00:00","NR9 {i % 9}FP","D","Y","F","{i}","","DUSTY MILLER DRIVE","NORWICH"' for i in range(200)]
+    f = tmp_path / "raw" / "pp.csv"
+    f.parent.mkdir()
+    f.write_text("\n".join(rows) + "\n", encoding="utf-8")
+    card = profile_file(f, "csv", tmp_path / "derived")
+    names = [c["name"] for c in card["columns"]]
+    assert not any("NR9" in n or "DUSTY" in n or "ID-" in n for n in names), names
+    assert names[0] == "column00"
+    assert card["row_count"] == 200  # the first row is data, not lost to a header
+    assert card["reader"]["header"] is False

@@ -66,19 +66,30 @@ def sniff_delimiter(path: Path) -> str:
         return ","
 
 
+def has_header(path: Path, delim: str) -> bool:
+    """DuckDB's sniffer decides whether row 1 is a header (types of row 1 against the rest). A headerless file read with
+    header = true turns its first data row into column names, which reach the planner (W0: pp-2024.csv)."""
+    try:
+        with duckdb.connect() as con:
+            return bool(con.execute(f"SELECT HasHeader FROM sniff_csv({sql_str(path)}, delim = {sql_lit(delim)}, sample_size = 20480)").fetchone()[0])
+    except duckdb.Error:
+        return True  # the sniffer gave up (ragged rows): keep the old reading; read_csv reports the bad rows itself
+
+
 def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_dir: Path, check_rows: bool = True, name: str = "t") -> dict:
     """Create view `name` (and `name`_raw for CSV text) over the file and return how it was read."""
     if kind == "csv":
         read_path, enc = readable_csv(path, derived_dir)
         delim = sniff_delimiter(read_path)
-        opts = f"delim = {sql_lit(delim)}, header = true, sample_size = 20480"
+        header = has_header(read_path, delim)
+        opts = f"delim = {sql_lit(delim)}, header = {str(header).lower()}, sample_size = 20480"
         src = f"read_csv({sql_str(read_path)}, {opts}, {'store_rejects = true' if check_rows else 'ignore_errors = true'})"
         # check_rows (profiling): parse the file once into a table and keep DuckDB's reject log; queries read a view.
         con.execute(f"CREATE {'TABLE' if check_rows else 'VIEW'} {name} AS SELECT * FROM {src}")
         # Raw text view: lets us re-check values DuckDB auto-typed (e.g. dates it parsed with a guessed format).
-        con.execute(f"CREATE VIEW {name}_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, all_varchar = true, ignore_errors = true)")
+        con.execute(f"CREATE VIEW {name}_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = {str(header).lower()}, all_varchar = true, ignore_errors = true)")
         n_bad, bad = rejected_rows(con) if check_rows else (0, [])
-        return {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim,
+        return {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim, "header": header,
                 "rejected_rows": n_bad, "rejected_examples": bad}
     if kind == "parquet":
         con.read_parquet(str(path)).create_view(name)
@@ -184,9 +195,10 @@ def preview_file(path: Path, derived_dir: Path) -> dict:
     """First stage for a big CSV: types, 5 rows and an estimated row count from a few chunks of the file (no full scan)."""
     read_path, enc = readable_csv(path, derived_dir)  # shortcut: a non-UTF-8 file is transcoded in full first; stream it if big cp1252 files show up
     delim = sniff_delimiter(read_path)
+    header = has_header(read_path, delim)
     size = read_path.stat().st_size
     with read_path.open("rb") as f:
-        hdr = f.read(SNIFF_BYTES).find(b"\n") + 1  # bytes of the header line
+        hdr = f.read(SNIFF_BYTES).find(b"\n") + 1 if header else 0  # bytes of the header line
         nl = got = 0
         for i in range(8):  # line length drifts through a file (ids get longer), so sample it at spread-out offsets
             f.seek(hdr + (size - hdr) * i // 8)
@@ -194,7 +206,7 @@ def preview_file(path: Path, derived_dir: Path) -> dict:
             nl, got = nl + chunk.count(b"\n"), got + len(chunk)
     est = round((size - hdr) * nl / got) if nl else 0  # shortcut: quoted newlines inside cells overcount; the full card has the exact count
     with duckdb.connect() as con:
-        rel = con.sql(f"SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = true, sample_size = 20480, ignore_errors = true) LIMIT {SAMPLE_ROWS}")
+        rel = con.sql(f"SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = {str(header).lower()}, sample_size = 20480, ignore_errors = true) LIMIT {SAMPLE_ROWS}")
         names, types = rel.columns, [str(t) for t in rel.types]
         rows = [[None if v is None else str(v) for v in r] for r in rel.fetchall()]
     columns = []
@@ -204,7 +216,7 @@ def preview_file(path: Path, derived_dir: Path) -> dict:
         columns.append({"name": n, "physical_type": t, "data_class": dc, "pii": tag})
     return apply_to_card({
         "stage": "preview", "row_count": est, "row_count_estimated": True,
-        "reader": {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim},
+        "reader": {"kind": "csv", "read_path": str(read_path), "encoding": enc, "transcoded": read_path != path, "delimiter": delim, "header": header},
         "columns": columns, "warnings": [], "candidate_metrics": [], "candidate_questions": [],
         "preview": [dict(zip(names, r)) for r in rows[:PREVIEW_ROWS]],
     })
