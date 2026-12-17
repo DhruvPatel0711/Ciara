@@ -109,7 +109,7 @@ a { color: var(--color-text-accent); }
   .nav-pill { width: calc((100% - 2 * var(--spacing-1-5)) / 5); }
   .centre { padding-inline: var(--spacing-4); }
 }
-.file-list { margin-top: var(--spacing-4); }
+.file-list { margin: 0; }
 .file-list button { width: 100%; display: flex; justify-content: space-between; gap: var(--spacing-3); text-align: left; padding: var(--spacing-2) var(--spacing-3); }
 .file-list button[aria-current] { border-color: var(--color-accent); }
 .file-list small { color: var(--color-text-secondary); }
@@ -237,7 +237,12 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 
 /* V4 Files: intake side by side, then the list, then the open file's card */
 .intake { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: var(--spacing-4); align-items: start; }
-.files { max-width: 72rem; }
+.files { max-width: 90rem; }
+/* W6 Files: list pane and card pane side by side on wide screens (21st "File List Item" rows) */
+.files-panes { display: grid; gap: var(--spacing-6); align-items: start; }
+.files-main:empty { display: none; }
+@media (min-width: 64rem) { .files-panes:has(.files-main:not(:empty)) { grid-template-columns: 22rem minmax(0, 1fr); }
+  .files-panes:has(.files-main:not(:empty)) .intake { grid-template-columns: 1fr; } }
 .files .first-run { max-width: 40rem; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-3); }
 .card-head h2 { margin: 0; }

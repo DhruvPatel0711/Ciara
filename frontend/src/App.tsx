@@ -147,6 +147,8 @@ export default function App() {
               </div>
             ) : <>
               <h2>Files</h2>
+              <div className="files-panes">
+              <div className="files-side stack">
               <div className="intake">
                 {dropzone('Upload a file')}
                 <DbImport onImported={added} />
@@ -165,6 +167,8 @@ export default function App() {
                 </ul>
               )}
               {failed}
+              </div>
+              <div className="files-main stack">
               {active && !profile && !error && <p className="working"><Busy activity="upload" /></p>}
               {profile?.stage && active && (
                 <div className="card-stage stack">
@@ -207,6 +211,8 @@ export default function App() {
                   <DataCard profile={full} />
                 </div>
               )}
+              </div>
+              </div>
             </>}
           </section>
         )}
