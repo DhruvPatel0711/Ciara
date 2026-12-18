@@ -73,11 +73,51 @@ test('a suggestion chip fills the question box', () => {
   expect((screen.getByLabelText('Ask about this file') as HTMLInputElement).value).toBe('net sales by channel')
 })
 
-test('shows the error code when the engine asks for clarification', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, statusText: 'x', json: async () => ({ detail: { code: 'NEEDS_CLARIFICATION', message: 'Which period?' } }) }))
+test('a question back is a message with answers to press, not an error; a fault still is one', async () => {
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => Promise.resolve(JSON.parse(init!.body as string).question === 'net sales by region'
+    ? { ok: false, statusText: 'x', json: async () => ({ detail: { code: 'PERIOD_AMBIGUOUS', message: 'Which year?', options: ['net sales by region last calendar year', 'net sales by region last financial year'] } }) }
+    : url ? ok(plan) : ok(plan)))
+  vi.stubGlobal('fetch', fetchMock)
   render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
   pickAndAsk()
-  expect(within(await screen.findByRole('alert')).getByText('NEEDS_CLARIFICATION: Which period?')).toBeTruthy()
+  expect(await screen.findByText('Which year?')).toBeTruthy()
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText(/PERIOD_AMBIGUOUS/)).toBeNull()
+  const picks = within(screen.getByRole('group', { name: 'Try one of these' })).getAllByRole('button')
+  expect(picks).toHaveLength(2)
+  fireEvent.click(picks[1])
+  expect(await screen.findByText(plan.steps[0])).toBeTruthy()
+  expect(JSON.parse((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string).question).toBe('net sales by region last financial year')
+  cleanup()
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, statusText: 'Internal Server Error', json: async () => ({}) }))
+  render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
+  pickAndAsk()
+  expect(within(await screen.findByRole('alert')).getByText('Internal Server Error')).toBeTruthy()
+})
+
+test('a reply in words shows its links, opens a tool and asks a pressed question', async () => {
+  const note = { kind: 'note', run_id: 'n1', title: 'Your Excel file', lines: ['It holds the answer.'], links: [{ label: 'Download Excel', url: '/r.xlsx' }], options: ['rows by city'], go: 'tool:codebook', planner: null }
+  const fetchMock = routed(note)
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Ask datasetId="d1" suggestions={['send it to Excel']} tools={[['codebook', 'Text themes']]} tool={(t) => <span>form for {t}</span>} />)
+  await askAndRun()
+  expect((await screen.findByRole('link', { name: 'Download Excel' })).getAttribute('href')).toBe('/r.xlsx')
+  expect(screen.queryByRole('button', { name: 'Pin to dashboard' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Group into themes' }))
+  expect(screen.getByText('form for codebook')).toBeTruthy()
+  fireEvent.click(within(screen.getByRole('group', { name: 'Questions you can press' })).getByRole('button'))
+  await waitFor(() => expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/analyses/plan')).toHaveLength(2))
+})
+
+test('deleting a chat asks once more', () => {
+  const onDelete = vi.fn()
+  render(<Ask datasetId="d1" thread={[{ id: 'a', role: 'user', text: 'hello there' }]} onThread={() => {}} onDelete={onDelete} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }))
+  expect(onDelete).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Keep it' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Delete chat' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Delete for good' }))
+  expect(onDelete).toHaveBeenCalledOnce()
 })
 
 

@@ -2,7 +2,7 @@ import hashlib
 import json
 import re
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -15,22 +15,23 @@ from ..db import AnalysisRun, Artifact, Claim, ConsentLog, Dataset, LineageEvent
 import duckdb
 from sqlalchemy import select
 
-from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, compare_intent, metric_contract, sql_expr
+from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, compare_intent, find_metric, metric_contract, sql_expr
 from ..engine.calculate import calculate, calculate_claim
 from ..engine.joins import blocked_message, open_joined, related_columns
 from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
 from ..engine.report import (box_figure, build_figure, calculate_figure, chart_spec, check_box_matches_table, check_chart_matches_table,
-                             check_forecast_matches_table, forecast_figure)
+                             check_forecast_matches_table, forecast_figure, pie_figure)
 from ..engine.forecast import build_forecast, forecast_claim, forecast_result, forecast_series, is_forecast, monthly_series
 from ..engine.export import render_docx, render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
+from ..engine.periods import TIME_RE
 from ..engine.pii import is_personal, mask
 from ..engine.planner import more_calculations, plan_question, refuse_question, shared_result
 from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
-from ..engine.understand import PERIOD, default_calculation, in_words, read_question, tokens
+from ..engine.understand import PERIOD, PIE, default_calculation, in_words, read_question, ready_questions, tokens
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
 from .runs import current_run, emit, step
@@ -129,11 +130,24 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
 def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, question: str | None = None, planner: dict | None = None,
                    notes: list[str] | None = None) -> dict:
     """X4a: one checked calculation on any file. Answers in the aggregate shape, so the Board, exports and Chat read it as they are."""
-    related = related_for(db, ds)
+    related, said = related_for(db, ds), notes  # a re-run or a follow-up starts from what was asked, not from what the pie needed
     joined = next((c for c in (args.group_by, *(f.column for f in args.filters)) if c in related), "")  # one related column a question
     opener, columns, note = table_opener(db, ds, joined, related)
     step("computing", "Calculating over every row")
+    pie, wanted = args.chart == "pie" and bool(args.group_by), args
+    if pie:
+        args = args.model_copy(update={"top": min(args.top, 5), "rest": "other"})  # more than six parts cannot be told apart
     result = calculate(args, ds.profile_json, columns, opener, as_of)
+    if pie and not result["metadata"]["shares"]:
+        if result["metadata"]["kind"] == "count_distinct":
+            why = f"Some {result['metadata']['metric'].lower()} are in more than one group, so they are not parts of a whole. The pie shows rows instead."
+            args = CalculateArgs.model_validate({**args.model_dump(), "metric": None, "how": "count", "column": None})
+            result = calculate(args, ds.profile_json, columns, opener, as_of)
+        else:
+            why = f"{result['metadata']['metric']} does not add up to a whole, so this is drawn as bars, not a pie."
+        notes = [*(notes or []), why]
+    if pie and result["metadata"]["shares"]:
+        result["metadata"]["chart"] = "pie"
     meta, (key, mid, _) = result["metadata"], result["columns"]
     assumptions = [*(notes or []), f"{meta['metric']} = {meta['definition']} (working definition, not certified).", *([note] if note else []), *result.pop("notes")]
     if result["join"]:
@@ -152,12 +166,16 @@ def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, q
     run_id, question = str(uuid.uuid4()), question or f"{title}, {meta['scope']}"
     db.add(AnalysisRun(id=run_id, question=question, plan_json={
         "tool": "calculate", "planner": planner,
-        "replay": action_replay(ds, {"action": "calculate", "args": args.model_dump(), "question": question, "notes": notes}, as_of, planner)},
+        "replay": action_replay(ds, {"action": "calculate", "args": wanted.model_dump(), "question": question, "notes": said}, as_of, planner)},
         model_id=planner["envelope"]["model"] if planner else "rules", temperature=0, status="failed" if errors else "complete"))
     save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
     db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
                  validation_status="failed" if errors else "valid"))
-    chart = {"spec": drawn[0], "figure": drawn[1]} if drawn else None
+    chart = {"spec": drawn[0], "figure": drawn[1]} if drawn else None  # the app draws a pie from the shares; the report gets its own figure
+    shown = chart
+    if meta.get("chart") == "pie":
+        shown = {"spec": {**drawn[0], "mark": "pie", "alt_text": drawn[0]["alt_text"].replace("Bar chart", "Pie chart", 1)}, "figure": pie_figure(result, drawn[0]["title"])}
+        errors += check_chart_matches_table(shown["figure"], result)
     report_url = None
     if not errors:
         report_url = save_report(db, run_id, {
@@ -167,7 +185,7 @@ def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, q
                 {"key": key, "label": key.replace("_", " ").title(), "style": "text"},
                 {"key": mid, "label": meta["metric"] + (" (₹)" if meta["unit"] == "INR" else ""), "style": meta["format"]},
                 {"key": "row_count", "label": "Rows", "style": "int"}]}],
-            "charts": [chart] if chart else [],
+            "charts": [shown] if shown else [],
             "method": {"lines": [f"Definition: {meta['definition']}. Computed by DuckDB from the current snapshot of the file."], "sql": meta["sql"], "params": meta["params"]},
             "checks": checks, "assumptions": assumptions + ["Descriptive only: no cause is implied."]})
     db.commit()
@@ -478,6 +496,25 @@ def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
 
 CARD_OUTDATED = ("This file's data card was made by an older version of Ciara and no longer matches the file. "
                  "Upload the file again to use it.")
+def refused(db: Session, ds: Dataset, question: str, e: AnalysisError | StatsError, after: str | None = None) -> HTTPException:
+    """A question that got no answer is kept and counted like any other, and comes back with questions that would work."""
+    db.rollback()
+    db.add(AnalysisRun(id=str(uuid.uuid4()), question=question, status="refused", temperature=0, model_id="rules",
+                       plan_json={"dataset_id": ds.id, "problem": {"code": e.code, "message": e.message}, "after": after}))
+    db.commit()
+    return HTTPException(422, {"code": e.code, "message": e.message, "options": ways_on(question, e, ds.profile_json)})
+
+
+def ways_on(question: str, e: AnalysisError | StatsError, card: dict) -> list[str]:
+    if e.code == "PERIOD_AMBIGUOUS":
+        if m := re.search(r"\b(last|previous|this) year\b", question, re.I):
+            return [question[: m.start()] + f"{m.group(1).lower()} {kind} year" + question[m.end():] for kind in ("calendar", "financial")]
+        if m := re.search(r"\bq([1-4])\s+(20\d\d)\b", question, re.I):
+            n, y = m.group(1), int(m.group(2))
+            return [question[: m.start()] + x + question[m.end():] for x in (f"calendar Q{n} {y}", f"Q{n} FY{y}-{str(y + 1)[2:]}")]
+    return [] if e.code in ("QUESTION_REFUSED", "CARD_OUTDATED") else card.get("ready_questions") or ready_questions(card)
+
+
 PLANNER_FALLBACK = {"METRIC_UNDEFINED", "COLUMN_NOT_FOUND", "NEEDS_CLARIFICATION"}
 
 
@@ -492,7 +529,7 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
             return {"kind": "plan", **save_plan(db, ds, req.question, as_of, p)}  # AI-read question on personal data: user approves first
         return finish(db, ds, req.question, execute(db, ds, p["action"], as_of, p["planner"]), p, as_of)
     except (AnalysisError, StatsError) as e:
-        raise HTTPException(422, {"code": e.code, "message": e.message})
+        raise refused(db, ds, req.question, e, req.after)
 
 
 @router.post("/plan")
@@ -503,7 +540,7 @@ def plan_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     try:
         p = plan_or_broad(db, ds, req.question, as_of, req.after)
     except AnalysisError as e:
-        raise HTTPException(422, {"code": e.code, "message": e.message})
+        raise refused(db, ds, req.question, e, req.after)
     return save_plan(db, ds, req.question, as_of, p)
 
 
@@ -538,7 +575,7 @@ def approve_plan(plan_id: str, db: Session = Depends(get_session)):
         out = finish(db, ds, row.question, execute(db, ds, p["action"], as_of, p["planner"]), p, as_of)
     except (AnalysisError, StatsError) as e:
         emit(plan_id, "failed", f"{e.code}: {e.message}")
-        raise HTTPException(422, {"code": e.code, "message": e.message})
+        raise HTTPException(422, {"code": e.code, "message": e.message, "options": ways_on(row.question, e, ds.profile_json)})
     except Exception:
         emit(plan_id, "failed", "Internal error")
         raise
@@ -572,7 +609,7 @@ def edit_plan(plan_id: str, req: PlanEdit, db: Session = Depends(get_session)):
         try:
             new = plan_or_broad(db, ds, question, as_of, p.get("after"))
         except AnalysisError as e:
-            raise HTTPException(422, {"code": e.code, "message": e.message})
+            raise refused(db, ds, question, e, p.get("after"))
     else:
         raise HTTPException(422, {"code": "PLAN_EDIT_INVALID", "message": "Send a new question, or new SQL for a SQL plan."})
     row.status = "edited"
@@ -619,7 +656,7 @@ def missing_note(db: Session, ds: Dataset, words: list[str], by_ai: bool = False
     words = [w for w in dict.fromkeys(words) if not set(tokens(w)) <= known]
     if not words:
         return ""
-    has = {d.filename: None for d in db.scalars(select(Dataset)) if d.id != ds.id and d.filename != ds.filename
+    has = {d.filename: None for d in db.scalars(select(Dataset).order_by(Dataset.created_at.desc())) if d.id != ds.id and d.filename != ds.filename
            and any(set(tokens(w)) & {t for n in [d.filename, *(c["name"] for c in (d.profile_json or {}).get("columns", []))] for t in tokens(n)} for w in words)}
     found = f" Your file {' and '.join(list(has)[:2])} may have it." if has else ""
     if len(words) > 1 and not by_ai:  # often another language or a longer wish, not missing data
@@ -646,7 +683,7 @@ def broad_or_plan(db: Session, ds: Dataset, question: str, as_of: date, after: s
         groups = sorted((c for c in cols if few(c) and (c.get("role") == "dimension" or c.get("role") == "measure")),
                         key=lambda c: (c["distinct"] < 3, not CODE_NAME.search(c["name"]), c["distinct"]))  # a named code with 3+ values first
         if not (measures and groups and measures[0].get("semantic_type") == "currency"):  # customers, places, reviews: any file has rows to count by something
-            args = default_calculation(card)
+            args = default_calculation(card).model_copy(update={"chart": "pie" if PIE.search(question.lower()) else None})
             p = calculate_plan(db, ds, args, [], None, related, as_of)
             picked = in_words(args, card, {c["name"] for c in card["columns"]}, as_of)
         else:
@@ -677,7 +714,8 @@ def finish(db: Session, ds: Dataset, question: str, out: dict, p: dict, as_of: d
     row = db.get(AnalysisRun, out["run_id"])
     row.plan_json = {**row.plan_json, "asked": question, "after": p.get("after")}
     db.commit()
-    out["more"] = look_again(db, ds, question, out, p, as_of)
+    if "more" not in out:  # an overview already holds its own
+        out["more"], out["more_by"] = look_again(db, ds, question, out, p, as_of), "ai"
     return said_broad(out, p)
 
 
@@ -771,8 +809,17 @@ def calculate_plan(db: Session, ds: Dataset, args: CalculateArgs, notes: list[st
 def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str | None = None) -> dict:
     """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
     refuse_question(question, ds.profile_json)  # skill S1.4: before the rules, so nothing reads a refused question
+    from .replies import read_request, request_plan  # it runs calculations through this module
+
+    last = db.get(AnalysisRun, after) if after else None
+    if last and (last.plan_json or {}).get("dataset_id", ((last.plan_json or {}).get("replay") or {}).get("dataset_id")) != ds.id:
+        last = None
+    asked_for = None if compare_intent(question, ds.profile_json) else read_request(question, last)
+    if asked_for and asked_for["action"] != "full":
+        return request_plan(asked_for)
     related = related_for(db, ds)
     if is_forecast(question):  # A2: rules only, and a refusal here is final (never handed to the planner)
+        question = named_metric(question, ds.profile_json)
         spec = build_forecast(question, ds.profile_json, as_of)
         m = spec["metric"]
         return {"action": {"action": "forecast", "question": question}, "planner": None,
@@ -788,6 +835,13 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
         try:
             spec = build_change(question, ds.profile_json, as_of)
         except AnalysisError as e:
+            if e.message.startswith("Which period") and not TIME_RE.search(question.lower()) and (end := data_end(ds.profile_json)):
+                q = f"{question} last month"  # 'why did sales drop?': the last full month the file holds, said in the answer
+                as_of, said = min(as_of, end + timedelta(days=1)), "You did not say which month, so this is the last full month in the file."
+                spec = build_change(q, ds.profile_json, as_of)
+                m = spec["metric"]
+                return {"action": {"action": "change", "question": q, "as_of": as_of.isoformat(), "notes": [said]}, "planner": None, "assumptions": [said],
+                        "steps": [f"Compare {m['name']} in {spec['current'].label} with the month before and the same month last year."]}
             if e.code != "METRIC_UNDEFINED":  # 'which region is weak compared to others' names no metric: read on
                 raise
     if spec:
@@ -799,9 +853,15 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
                           "If the current period is not complete, compare every period on the same first days only.",
                           "Compute the percent changes in the engine; the sentence leads with the same period last year."]}
     card = plan_card_for(ds.profile_json, related)
+    pie = PIE.search(question.lower())
     tpl = shape_sql(question, ds.profile_json)  # skill S1.3: a common shape filled into a fixed SQL template
     if tpl and tpl["name"] in ("top_n", "median", "share"):  # these words change the aggregation: never a plain total from the rules below
         return template_plan(db, ds, tpl, related)
+    if pie:  # 'net sales by region as a pie': the rules below only draw bars
+        before = ran_before(db, ds, after, as_of)
+        read = read_question(question, card, as_of, before[0]["args"] if before else None, ds.filename)
+        if read["args"]:
+            return calculate_plan(db, ds, read["args"], read["notes"], None if read["follow"] else question, related, as_of)
     if hit := compare_intent(question, card):  # skill S1.2: compare wording, read by rules
         outcome, group = hit
         guard_group(db, ds, group, related)
@@ -824,6 +884,8 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
     read = read_question(question, card, as_of, before[0]["args"] if before else None, ds.filename)  # X4b: near names, defaults and follow-ups, by rules
     if read["args"]:
         return calculate_plan(db, ds, read["args"], read["notes"], None if read["follow"] else question, related, as_of)
+    if asked_for and not [w for w in read["unread"] if w not in BROAD_WORDS]:  # 'run full scale analysis', and nothing else named
+        return request_plan(asked_for)
     if not (rules_error.code != "NEEDS_CLARIFICATION" and read["unread"] and re.search(r"\b(by|per|each|how many)\b", question.lower())):  # 'churn by region' names its measure: refused, not swapped
         rules_error = Unread(read["unread"])
     # Policy (plan: Privacy): a file with personal or sensitive columns is planned by the local model only.
@@ -855,7 +917,7 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
         action = {"action": "compare", "outcome": plan["outcome"], "group": plan["group"]}
         steps = compare_steps(plan["outcome"], plan["group"])
     elif plan["action"] == "calculate":
-        p = calculate_plan(db, ds, CalculateArgs.model_validate(plan["calc"]), [], question, related, as_of, planner)
+        p = calculate_plan(db, ds, CalculateArgs.model_validate({**plan["calc"], "chart": "pie" if pie else None}), [], question, related, as_of, planner)
         action, assumptions, steps = p["action"], p["assumptions"], p["steps"]
     else:
         assumptions = []
@@ -869,6 +931,24 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
         p["broad"] = f"{note} Ciara answered the closest question this file can."
         p["assumptions"] = [p["broad"], *assumptions]
     return p
+
+
+def data_end(card: dict) -> date | None:
+    """Latest date in the file's date column, or None when there is none."""
+    col = next((c for c in card["columns"] if c["role"] == "timestamp"), None)
+    try:
+        return date.fromisoformat(str(col["max"])[:10]) if col and col.get("max") else None
+    except ValueError:
+        return None
+
+
+def named_metric(question: str, card: dict) -> str:
+    """'What will I sell next month?' names no metric; the file's money total is what is sold."""
+    metrics = card.get("candidate_metrics", [])
+    if find_metric(question.lower(), metrics) or not re.search(r"\b(sell|sold|earn|make)\b", question.lower()):
+        return question
+    total = next((m for m in metrics if m.get("kind") == "sum" and m.get("unit") == "INR"), None)
+    return f"{question} ({total['say'][0]})" if total else question
 
 
 def template_plan(db: Session, ds: Dataset, tpl: dict, related: dict) -> dict:
@@ -910,9 +990,14 @@ def run_action(db: Session, ds: Dataset, action: dict, as_of: date, planner: dic
     if action["action"] == "calculate":
         return calculate_core(db, ds, CalculateArgs.model_validate(action["args"]), as_of, action.get("question"), planner, action.get("notes"))
     if action["action"] == "change":
-        return change_core(db, ds, action["question"], as_of)
+        out = change_core(db, ds, action["question"], date.fromisoformat(action["as_of"]) if action.get("as_of") else as_of)
+        return {**out, "assumptions": [*(action.get("notes") or []), *out["assumptions"]]}
     if action["action"] == "forecast":
         return forecast_core(db, ds, action["question"], as_of)
+    if action["action"] != "sql":
+        from .replies import reply
+
+        return reply(db, ds, action, as_of)
     return sql_core(db, ds, action["sql"], action["purpose"], planner, action.get("template"))
 
 

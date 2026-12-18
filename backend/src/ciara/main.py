@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from .api import advanced, analyses, dashboards, datasets, extra, newdata, relationships, retention, runs, sources, transforms, watch, work
+from .api import advanced, analyses, chats, dashboards, datasets, extra, newdata, relationships, retention, runs, sources, transforms, watch, work
 from .config import ROOT, settings
 from .db import engine, init_db
 from .engine.export import stop_kaleido
@@ -42,6 +42,7 @@ app.include_router(newdata.router)
 app.include_router(watch.router)
 app.include_router(sources.router)
 app.include_router(work.router)
+app.include_router(chats.router)
 
 
 @app.get("/api/docs", include_in_schema=False)

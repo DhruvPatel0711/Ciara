@@ -1,4 +1,4 @@
-import type { Analysis, CohortRun, CompareRun, DecompositionRun, Guard, Planner, ReportRun, Run, SqlRun, Stop } from './api'
+import type { Analysis, CohortRun, CompareRun, DecompositionRun, Guard, NoteRun, Planner, ReportRun, Run, SqlRun, Stop } from './api'
 import { useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
@@ -10,7 +10,7 @@ import { Busy } from './Busy'
 import { Chart } from './Chart'
 import { Count, Reveal } from './motion'
 import { Scroll } from './Scroll'
-import { BatteryColumns, ChatSheet, IconCapsules, OverlapBlocks, RouteMap, StepFunnel, type Cell } from './viz'
+import { BatteryColumns, ChatSheet, IconCapsules, OverlapBlocks, RouteMap, SegmentRing, StepFunnel, money, type Cell } from './viz'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
@@ -100,14 +100,18 @@ function AggregateView({ run }: { run: Analysis }) {
   const whole = meta.rows_in_scope == null || rows.reduce((n, r) => n + Number(r.row_count ?? 0), 0) === meta.rows_in_scope  // a top 5 does not add up to the total
   const total = meta.additive === false || !whole ? [] : rows.flatMap((r, i) => (!forecast || r.kind === 'forecast' ? [i] : []))
   const values = rows.map((r) => Number(r[metricId])), few = !change && !forecast && rows.length >= 2 && rows.length <= 6 && values.every((x) => x > 0)
+  const pie = meta.chart === 'pie' && meta.shares ? meta.shares : null  // the engine says when the groups are parts of a whole
   const led = run.spans?.find((s) => s.token === 'top_value')?.value, title = run.chart?.spec.title ?? meta.metric
   return (
     <>
       <ChatSheet title={title} sentence={run.sentence} spans={run.spans} rows={cells} lead={{ column: 1, row: values.indexOf(typeof led === 'number' ? led : Math.max(...values)), total }}
         columns={[group, style === 'inr' ? `${meta.metric} (₹)` : meta.metric, ...(change ? ['Current vs this period'] : []), ...(forecast ? ['95% range'] : []), 'Rows']} />
       <Warnings items={run.warnings ?? []} />
-      {few && <IconCapsules label={title} format={style} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}
-      {run.chart && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
+      {run.about && <div><h3 className="sub">About this file</h3><ul className="plain">{run.about.map((x) => <li key={x}>{x}</li>)}</ul></div>}
+      {pie && <div className="viz"><SegmentRing label={`${title}, share of the total`} start="Percent" rest={{ name: meta.metric, text: money(meta.total ?? 0, style) }}
+        parts={rows.map((r) => ({ name: String(r[group]), text: money(Number(r[metricId]), style), share: pie[String(r[group])] ?? 0 }))} /></div>}
+      {few && !pie && <IconCapsules label={title} format={style} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}
+      {run.chart && !pie && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
       <Checks items={Object.entries(run.checks)} />
       {run.assumptions.length > 0 && <ul className="muted">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
       <Exports url={run.report_url} errors={run.errors} />
@@ -351,24 +355,42 @@ function Pin({ runId, pinned, onPinned }: { runId: string; pinned?: boolean; onP
   )
 }
 
+/** Questions to press; one press asks it. */
+export function Options({ label, items, onPick, off }: { label: string; items: string[]; onPick?: (q: string) => void; off?: boolean }) {
+  return <div className="row options" role="group" aria-label={label}>{items.map((q) => <Button key={q} size="sm" label={q} isDisabled={off || !onPick} onClick={() => onPick?.(q)} />)}</div>
+}
+
+const OPEN: Record<string, string> = { board: 'Open the Board', links: 'Open Links', files: 'See the data card' }
+function NoteView({ run, onAsk, onTool }: { run: NoteRun; onAsk?: (q: string) => void; onTool?: (tool: string) => void }) {
+  const tool = run.go?.startsWith('tool:') ? run.go.slice(5) : null
+  return <>
+    <h3 className="sub">{run.title}</h3>
+    <ul className="plain">{run.lines.map((x) => <li key={x}>{x}</li>)}</ul>
+    {run.links.length > 0 && <p className="exports">{run.links.map((l) => <a key={l.url} className="report" href={l.url} download>{l.label}</a>)}</p>}
+    {tool && onTool ? <Button label="Group into themes" variant="primary" onClick={() => onTool(tool)} /> : run.go && OPEN[run.go] && <p><a className="report" href={`#/${run.go}`}>{OPEN[run.go]}</a></p>}
+    {run.options.length > 0 && <Options label="Questions you can press" items={run.options} onPick={onAsk} />}
+  </>
+}
+
 /** `pinned` and `onPinned` let a chat thread remember the pin when the message is drawn again. */
-export function Result({ run, pinned, onPinned }: { run: Run; pinned?: boolean; onPinned?: () => void }) {
+export function Result({ run, pinned, onPinned, onAsk, onTool }: { run: Run; pinned?: boolean; onPinned?: () => void; onAsk?: (q: string) => void; onTool?: (tool: string) => void }) {
+  if (run.kind === 'note') return <div className="result stack"><NoteView run={run} onAsk={onAsk} onTool={onTool} /></div>
   const blocked = 'errors' in run && run.errors.length > 0
   return (
     <div className="result stack">
       <PlannerBadge planner={run.planner ?? null} />
+      {!blocked && <Pin key={run.run_id} runId={run.run_id} pinned={pinned} onPinned={onPinned} />}
       {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} />
         : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} />
         : run.kind === 'report' ? <ReportView run={run} /> : <AggregateView run={run} />}
       {run.kind === 'aggregate' && run.more?.map((m) => (
         <section key={m.run_id} className="stack" aria-label={`Also checked: ${m.result.metadata.metric}`}>
-          <h3 className="sub">The AI also checked</h3>
-          <AggregateView run={m} />
+          <h3 className="sub">{run.more_by === 'rules' ? 'Also in this file' : 'The AI also checked'}</h3>
           <Pin runId={m.run_id} />
+          <AggregateView run={m} />
         </section>
       ))}
       <Route key={`route ${run.run_id}`} runId={run.run_id} />
-      {!blocked && run.kind !== 'report' && <Pin key={run.run_id} runId={run.run_id} pinned={pinned} onPinned={onPinned} />}
     </div>
   )
 }

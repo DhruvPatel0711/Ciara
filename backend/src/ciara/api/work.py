@@ -66,15 +66,15 @@ def asked(db: Session) -> list[dict]:
         p = r.plan_json or {}
         if p.get("tile") or p.get("extra_of") or r.id in refreshes:
             continue
-        state = {"complete": "checked", "failed": "failed", "waiting_for_user": "waiting"}.get(r.status)
+        state = {"complete": "checked", "failed": "failed", "waiting_for_user": "waiting", "refused": "failed"}.get(r.status)
         if r.status == "approved" and not p.get("run_id") and r.id in problems:
             state = "failed"
         if not state:
             continue
         ds = files.get(dataset_of(p) or "")
-        out.append({"id": r.id, "started": r.started_at, "question": r.question.replace("_", " "), "ask": words_of(p) if ds else None,
+        out.append({"id": r.id, "started": r.started_at, "question": r.question.replace("_", " "), "ask": (r.question if r.status == "refused" else words_of(p)) if ds else None,
                     "state": state, "dataset_id": ds.id if ds else None, "filename": ds.filename if ds else None,
-                    "rows": ds.row_count if ds else None, "problem": problems.get(r.id)})
+                    "rows": ds.row_count if ds else None, "problem": problems.get(r.id) or (p.get("problem") or {}).get("message")})
     return out
 
 

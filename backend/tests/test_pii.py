@@ -70,7 +70,7 @@ def test_cloud_planner_is_blocked_for_personal_data(ds, monkeypatch):
         seen["allow_cloud"] = allow_cloud
         return {k: None for k in schema["required"]} | {"action": "sql", "sql": "SELECT count(*) AS n FROM t"}, {"provider": "groq", "model": "x"}
     monkeypatch.setattr(analyses, "plan_json", cloud)
-    r = c.post("/api/analyses", json={"dataset_id": body["id"], "question": "how many distinct buyers came back?"})
+    r = c.post("/api/analyses", json={"dataset_id": body["id"], "question": "how loyal are distinct buyers?"})
     assert seen["allow_cloud"] is False
     assert r.json()["detail"]["code"] == "PII_CLOUD_BLOCKED"
 

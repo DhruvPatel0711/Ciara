@@ -8,32 +8,32 @@ import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
 import { MIN_WORK_MS, pause } from './motion'
-import { api, type Plan, type Run } from './api'
-import { PlannerBadge, Result } from './Results'
+import { api, Refusal, type Plan, type Run } from './api'
+import { Options, PlannerBadge, Result } from './Results'
 import { RunProgress } from './RunProgress'
 import { PromptBox, Suggestions } from './PromptBox'
 
 const MAX = 300  // the question box limit; TextInput has no maxLength prop
 const short = (s: string) => s.slice(0, MAX)
 
-/** One chat message. A thread lives in App's memory for the session only; it is never saved. */
+/** One chat message. App keeps each file's thread on this computer, until the user deletes it. */
 export type Msg =
-  | { id: number; role: 'user'; text: string }
-  | { id: number; role: 'plan'; plan: Plan; state: 'open' | 'ran' | 'cancelled' }
-  | { id: number; role: 'run'; run: Run; pinned?: boolean }
-  | { id: number; role: 'error'; text: string }
+  | { id: string; role: 'user'; text: string }
+  | { id: string; role: 'plan'; plan: Plan; state: 'open' | 'ran' | 'cancelled' }
+  | { id: string; role: 'run'; run: Run; pinned?: boolean }
+  | { id: string; role: 'error'; text: string; options?: string[] }  // options: the server said no and offers questions that work
 type Update = (f: (m: Msg[]) => Msg[]) => void
 let nextId = 1
 type New<T> = T extends unknown ? Omit<T, 'id'> : never
-const msg = (m: New<Msg>) => ({ ...m, id: nextId++ }) as Msg
+const msg = (m: New<Msg>) => ({ ...m, id: `${Date.now().toString(36)}-${nextId++}` }) as Msg
 
 // Chat (21st "Message Thread", "AI Suggestions" and "Assistant Composer" structure, ported to Astryx and CSS):
 // question, plan with Run, run progress and the result are messages; the composer sits under the thread.
 // V6: the analysis tools are composer actions; `tool` draws one tool's form inline in the thread, and its run returns
 // through `done` as a message.
 type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
-export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [string, string][]; tool?: ToolForm; draft?: string; onDraft?: () => void }) {
+export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete }:
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [string, string][]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
@@ -44,6 +44,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   const [editing, setEditing] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   const [form, setForm] = useState<string | null>(null)
+  const [leaving, setLeaving] = useState(false)  // Delete chat asks once more
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
   const [peek, setPeek] = useState<string | null>(null), ready = suggestions.slice(0, 3)
   const open = msgs.findLast((m) => m.role === 'plan' && m.state === 'open') as Extract<Msg, { role: 'plan' }> | undefined
@@ -55,7 +56,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
     update((cur) => [...cur, ...ms.map(msg)])
     requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' }))
   }
-  const setPlan = (id: number, change: Partial<Extract<Msg, { role: 'plan' }>>) =>
+  const setPlan = (id: string, change: Partial<Extract<Msg, { role: 'plan' }>>) =>
     update((cur) => cur.map((m) => (m.id === id && m.role === 'plan' ? { ...m, ...change } : m)))
 
   async function step<T>(kind: 'planning' | 'running', fn: () => Promise<T>): Promise<T | undefined> {
@@ -64,14 +65,19 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       const [out] = await Promise.all([fn(), pause(MIN_WORK_MS)])  // W3: the working state is seen, not flashed
       return out
     } catch (err) {
-      add({ role: 'error', text: (err as Error).message })
+      add(err instanceof Refusal ? { role: 'error', text: err.said, options: err.options ?? [] } : { role: 'error', text: (err as Error).message })
     } finally {
       setBusy(null)
     }
   }
 
-  async function ask() {
-    const q = question.trim()
+  function openTool(k: string) {
+    setForm(k)
+    requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' }))
+  }
+
+  async function ask(text = question) {
+    const q = text.trim()
     if (busy !== null || q.length < 3) return
     if (open) setPlan(open.id, { state: 'cancelled' })  // a new question replaces an unanswered plan
     setEditing(null)
@@ -166,11 +172,15 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
               {m.role === 'plan' && planView(m)}
               {m.role === 'run' && (
                 <div className="bubble ciara">
-                  <Result run={m.run} pinned={m.pinned}
+                  <Result run={m.run} pinned={m.pinned} onAsk={busy === null ? ask : undefined} onTool={openTool}
                     onPinned={() => update((cur) => cur.map((x) => (x.id === m.id ? { ...x, pinned: true } : x)))} />
                 </div>
               )}
-              {m.role === 'error' && <div role="alert" className="bubble ciara"><Banner status="error" title="That did not work" description={m.text} collapsible={false} /></div>}
+              {m.role === 'error' && m.options && (
+                <div role="status" className="bubble ciara stack"><p>{m.text}</p>
+                  {m.options.length > 0 && <Options label="Try one of these" items={m.options} onPick={ask} off={busy !== null} />}</div>
+              )}
+              {m.role === 'error' && !m.options && <div role="alert" className="bubble ciara"><Banner status="error" title="That did not work" description={m.text} collapsible={false} /></div>}
             </li>
           ))}
         </ol>
@@ -186,15 +196,21 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       <div ref={end} />
 
       <form onSubmit={(e) => { e.preventDefault(); ask() }} className="composer stack">
-        <PromptBox value={question} onChange={(v) => setQuestion(short(v))} onSend={ask} busy={busy !== null} suggestions={ready} peek={peek} max={MAX} box={box} />
+        <PromptBox value={question} onChange={(v) => setQuestion(short(v))} onSend={() => ask()} busy={busy !== null} suggestions={ready} peek={peek} max={MAX} box={box} />
         <div className="composer-foot">
           {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
           {tool && tools.length > 0 && (
             <DropdownMenu button={{ label: 'Run a tool', size: 'sm', variant: 'secondary' }} hasChevron
               items={tools.map(([k, label]) => ({ id: k, label,
-                onClick: () => { setForm(k); requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' })) } }))} />
+                onClick: () => openTool(k) }))} />
           )}
           <Switch label="Ask me first" description="Always show the plan before anything runs" size="sm" value={askFirst} onChange={toggleAskFirst} />
+          {onDelete && msgs.length > 0 && (leaving
+            ? <span className="row" role="group" aria-label="Delete this chat for good?">
+                <Button size="sm" variant="destructive" label="Delete for good" isDisabled={busy !== null} onClick={() => { setLeaving(false); onDelete() }} />
+                <Button size="sm" label="Keep it" onClick={() => setLeaving(false)} />
+              </span>
+            : <Button size="sm" variant="ghost" label="Delete chat" onClick={() => setLeaving(true)} />)}
         </div>
       </form>
     </section>

@@ -9,7 +9,7 @@ from pathlib import Path
 import duckdb
 
 from .pii import apply_to_card, scan_column
-from .semantics import CARD_VERSION, candidate_metrics, candidate_questions, classify, fixes_for, is_numeric_type, name_has
+from .semantics import CARD_VERSION, candidate_metrics, candidate_questions, classify, with_questions, fixes_for, is_numeric_type, name_has
 from .workbook import discover
 
 PREVIEW_ROWS = 5
@@ -186,7 +186,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout
     if dupes:  # gold 18: flagged only; rows are removed after the user picks the rule
         warnings.append({"code": "DUPLICATE_ROWS", "message": f"{dupes:,} row(s) are exact copies of an earlier row; they may be double-counted."})
     metrics = candidate_metrics(columns)
-    return with_fixes(apply_to_card({
+    return with_fixes(with_questions(apply_to_card({
         "card_version": CARD_VERSION,
         "row_count": int(rows),
         "reader": reader,
@@ -195,7 +195,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout
         "candidate_metrics": metrics,
         "candidate_questions": candidate_questions(columns, metrics),
         "preview": preview,  # personal columns are masked by apply_to_card
-    }))
+    })))
 
 
 def preview_file(path: Path, derived_dir: Path) -> dict:

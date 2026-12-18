@@ -130,5 +130,5 @@ def test_broad_question_without_sales_compares_a_measure_across_a_category(monke
     with TestClient(app) as c:
         i = c.post("/api/datasets", files={"file": ("trips.csv", ("payment_type,fare_amount,passengers\n" + rows).encode(), "text/csv")}).json()["id"]
         monkeypatch.setattr(analyses, "plan_json", fake({"action": "clarify", "clarifying_question": "Which metric?"}))
-        r = ask(c, i, "all analysis").json()
+        r = ask(c, i, "something interesting").json()
     assert r["assumptions"][0] == "Your question was broad (Which metric?), so Ciara answered: fare amount across payment type. Ask for something narrower to change it."

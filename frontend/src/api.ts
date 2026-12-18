@@ -45,6 +45,7 @@ export type Profile = {
   warnings: Warning[]
   candidate_metrics: CandidateMetric[]
   candidate_questions: string[]
+  ready_questions?: string[]  // questions to press, for any file
   masked_columns?: string[]  // personal columns: values shown with only the last 2 characters
   table_id?: string
   reader: { kind: string; read_path: string }
@@ -124,16 +125,20 @@ export type ReportRun = {
 export type Code = { name: string; keywords: string[] }
 export type CodebookDraft = { profile: { answered: number; missing: number; distinct: number }; sample_size: number; draft: { codes: Code[] }; dropped_keywords: string[]; envelope: { provider: string; model: string } }
 export type DidArgs = { outcome: string; unit: string; treated: string[]; start: string }
-export type Run = Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun | ReportRun
-export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string } | { action: 'calculate'; args: Record<string, unknown>; question: string | null }
+/** A reply in words: what was found or done, with links, a screen or tool to open, or questions to press. */
+export type NoteRun = { kind: 'note'; run_id: string; title: string; lines: string[]; links: { label: string; url: string }[]; options: string[]; go: string | null; planner?: null }
+export type Run = NoteRun | Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun | ReportRun
+export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string } | { action: 'calculate'; args: Record<string, unknown>; question: string | null } | { action: 'full' | 'dashboard' | 'pin' | 'export' | 'explain' | 'quality' | 'repeat' | 'match' | 'themes' | 'help' | 'note' }
 export type Plan = { plan_id: string; action: PlanAction; steps: string[]; assumptions: string[]; planner: Planner }
 export type Analysis = {
   kind: 'aggregate'
   planner: Planner
   run_id: string
   assumptions: string[]
-  more?: Analysis[]  // up to two calculations the AI asked for after seeing the totals
-  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; format?: string; unit?: string | null; rows_in_scope?: number; shares?: Record<string, number> | null } }
+  more?: Analysis[]  // further calculations: the AI's after seeing the totals, or the rest of a full analysis
+  more_by?: 'ai' | 'rules'
+  about?: string[]  // a full analysis: size, gaps and what looks unusual, in the engine's words
+  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; chart?: 'pie'; total?: number; format?: string; unit?: string | null; rows_in_scope?: number; shares?: Record<string, number> | null } }
   warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
   chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } } | null  // a single number has none
   sentence: string
@@ -210,10 +215,21 @@ export type Watch = { path: string; kind: 'file' | 'folder' | 'postgres'; mode: 
   message: string | null; interval_s: number; checked_at: string | null; changed_at: string | null }
 export type Health = { status: string; db: string; llm_provider: string }
 
+/** The server's answer was no, with a reason and, for a question, others that would work. Anything else that throws is a fault. */
+export class Refusal extends Error {
+  said: string
+  options?: string[]
+  constructor(d: { code: string; message: string; options?: string[] }) {
+    super(`${d.code}: ${d.message}`)
+    this.said = d.message
+    this.options = d.options
+  }
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(path, init)
   const body = await r.json()
-  if (!r.ok) throw new Error(body?.detail?.code ? `${body.detail.code}: ${body.detail.message}` : r.statusText)
+  if (!r.ok) throw body?.detail?.code ? new Refusal(body.detail) : new Error(r.statusText)
   return body as T
 }
 
@@ -230,6 +246,9 @@ export const api = {
   edit: (planId: string, change: { question: string } | { sql: string }) => call<Plan>(`/api/analyses/plans/${planId}/edit`, json(change)),
   approve: (planId: string) => call<Run>(`/api/analyses/plans/${planId}/approve`, { method: 'POST' }),
   cancel: (planId: string) => call<{ status: string }>(`/api/analyses/plans/${planId}/cancel`, { method: 'POST' }),
+  chat: <M>(id: string) => call<{ messages: M[] }>(`/api/chats/${id}`),
+  saveChat: (id: string, messages: unknown[]) => call<{ saved: number }>(`/api/chats/${id}`, { ...json({ messages }), method: 'PUT' }),
+  deleteChat: (id: string) => call<{ deleted: string }>(`/api/chats/${id}`, { method: 'DELETE' }),
   overview: (id: string) => call<Overview>(`/api/datasets/${id}/overview`),
   quality: (id: string) => call<Quality>(`/api/datasets/${id}/quality`),
   work: () => call<Work>('/api/work'),

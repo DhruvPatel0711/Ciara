@@ -23,7 +23,7 @@ def usable_metrics(card: dict) -> list[dict]:
                 out.append(metric_contract(mid, card))
             except AnalysisError:
                 pass
-    return out
+    return out or [{"id": "rows", "name": "Rows", "kind": "count", "additive": True, "format": "num", "formula_ast": {"agg": "count"}}]  # any file has rows
 
 
 def day_column(card: dict) -> str | None:

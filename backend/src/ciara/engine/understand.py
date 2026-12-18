@@ -26,7 +26,8 @@ GRAINS = [(re.compile(r"\b(?:which|what|best|busiest|quietest|worst) (?:week ?)?
 ADVERB = {"daily": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year"}
 DOWN = re.compile(r"\b(worst|lowest|least|fewest|bottom|smallest|quietest)\b")
 UP = re.compile(r"\b(best|highest|most|top|biggest|largest|busiest|max|maximum)\b")
-CHART = re.compile(r"\b(?:pie|donut|doughnut|bar|line)? ?(?:chart|graph|plot|pie|donut|doughnut)s?\b")
+CHART = re.compile(r"\b(?:pie|donut|doughnut|bar|line)? ?(?:chart|graph|plot|pie|donut|doughnut)s?\b|\bbars\b")
+PIE = re.compile(r"\b(pie|donut|doughnut)s?\b")
 FOLLOW = re.compile(r"^\s*(?:now|and|also|for|what about|how about|same|instead|only|just|make|as|by|in|but|then|show (?:it|that|this)|split)\b")
 COUNTS = re.compile(r"\b(how many|number of|count of|count)\b")
 SOLD = re.compile(r"\b(sold|sell|selling|earn|earned)\b")
@@ -164,6 +165,48 @@ def default_calculation(card: dict) -> CalculateArgs:
     return CalculateArgs(**measure, **split)
 
 
+def title_of(args: CalculateArgs, card: dict) -> str:
+    split = args.group_by or args.grain
+    return measure_of(args, card)["name"] + (f" by {label_of(split)}" if split else "")
+
+
+def first_look(card: dict) -> list[CalculateArgs]:
+    """What a first look at any file works out: the main figure by its best group, along time, by a second group, by weekday, and the
+    average of a number. At most five, each different."""
+    main = default_calculation(card)
+    measure = {k: v for k, v in main.model_dump().items() if k in ("metric", "how", "column") and v}
+    groups = [c for c in card["columns"] if groupable(c) and not is_personal(c) and not is_code(c["name"]) and not PEOPLE.search(words_of(c["name"]))
+              and c["role"] == "dimension" and 2 <= (c.get("distinct") or 0) <= 50 and c.get("null_pct", 0) < 50 and c["name"] != main.group_by]
+    number = next((c for c in card["columns"] if c["role"] == "measure" and numeric_col(c) and not is_id(c) and not is_code(c["name"]) and (c.get("distinct") or 0) > 2
+                   and not re.fullmatch(r"column\d+", c["name"]) and c["name"] not in str(measure)), None)
+    out = [main]
+    try:
+        time_column_of(CalculateArgs(how="count", grain="month"), card)
+        out += [CalculateArgs(**measure, grain="month"), CalculateArgs(**measure, grain="weekday")]
+    except AnalysisError:
+        pass
+    out += [CalculateArgs(**measure, group_by=c["name"]) for c in groups[:1]]
+    if number:
+        out.append(CalculateArgs(how="avg", column=number["name"], **({"group_by": main.group_by} if main.group_by else {})))
+    return [a for i, a in enumerate(out) if a not in out[:i]][:5]
+
+
+def ready_questions(card: dict) -> list[str]:
+    """Up to three questions to press, in words. Only ones the rules read back as the calculation they came from."""
+    out = []
+    for args in first_look(card):
+        metric = next((m for m in card.get("candidate_metrics", []) if m["id"] == args.metric), None)
+        what = metric["say"][0] if metric else "rows" if args.how == "count" else f"average {label_of(args.column).lower()}"
+        split = args.group_by or args.grain
+        q = what + (f" by {label_of(split).lower()}" if split else "")
+        try:
+            if read_question(q, card, date.today())["args"] == args:
+                out.append(q)
+        except AnalysisError:
+            continue
+    return out[:3]
+
+
 def time_filters(q: str, card: dict) -> tuple[str, list[dict], list[str]]:
     """A year ('only 2026') or a month ('in March') as a date range, with what was assumed. Returns the question without it."""
     m = re.search(r"\b(" + "|".join(MONTHS) + r")(?: (20\d\d|19\d\d))?\b", q)
@@ -229,10 +272,8 @@ def read_question(question: str, card: dict, as_of: date, last: CalculateArgs | 
     q, notes = fix_spelling(q, card)
     follow_word = bool(last and FOLLOW.match(q))
     chart = bool(CHART.search(q))
-    if re.search(r"\b(pie|donut|doughnut)\b", q):
-        notes.append("Pie charts are not drawn in Chat yet, so this is shown as bars.")
+    out: dict = {"chart": "pie" if PIE.search(q) else None} if chart else {}  # 'make it bars' undoes 'as a pie'
     q = CHART.sub(" ", q)
-    out: dict = {}
     has_time = any(c["role"] == "timestamp" for c in cols)
 
     if has_time:

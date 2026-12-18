@@ -83,7 +83,7 @@ export function Dropdown<K extends string>({ label, options, value, onPick }: { 
 
 /* ---- Parts of a whole ---- */
 export type Part = { name: string; text: string; share: number; color?: string; note?: ReactNode }
-const PARTS = ['var(--m1)', 'var(--m2)', 'var(--m3)', 'color-mix(in oklab, var(--m1) 50%, var(--color-text-secondary))', 'color-mix(in oklab, var(--m2) 45%, var(--color-text-secondary))', 'var(--color-border-control)']
+const PARTS = ['var(--m1)', 'var(--m2)', 'var(--m3)', 'color-mix(in oklab, var(--m1) 50%, var(--color-text-secondary))', 'color-mix(in oklab, var(--m2) 45%, var(--color-text-secondary))', 'var(--color-border-control)', 'color-mix(in oklab, var(--m3) 45%, var(--color-text-secondary))']
 /** 8. Parts of a whole, as amounts or shares (the engine's). Its centre and its rows always show the same part; `rest` is the
  *  centre when none is picked. */
 export function SegmentRing({ label, parts, rest, start = 'Amounts' }: { label: string; parts: Part[]; rest: { name: string; text: string; share?: number }; start?: 'Amounts' | 'Percent' }) {

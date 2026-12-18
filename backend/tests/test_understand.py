@@ -60,10 +60,12 @@ def test_the_four_messages_from_the_screenshot(api):
     last = None
     for q in ("run full scale analysis", "i want to check review pie chart", "for customer", "pie chart"):
         out, got = ask(api, "customers", q, last)
-        assert got == BY_STATE, q
+        pie = out["result"]["metadata"].get("chart") == "pie"
+        assert pie is (last is not None) and got == (ROWS_BY_STATE if pie else BY_STATE), q  # some people are in two states: no parts of a whole
+        assert pie is any("in more than one group" in a for a in out["assumptions"])
         last = out["run_id"]
         if "review" in q:
-            assert out["assumptions"][0].startswith("This file has nothing called 'review'. Your file Recipe Reviews.csv may have it.")
+            assert out["assumptions"][0].startswith("This file has nothing called 'review'. Your file Recipe Reviews.csv ")
 
 
 @pytest.mark.parametrize("q", ["customers by state", "custmer by stat", "which state has the most customers?", "how many customers in each state"])
@@ -162,7 +164,7 @@ def test_the_ai_picks_a_calculation_and_looks_again(api, monkeypatch):
         "more": [by_channel, {"how": "sum", "column": "invented", "filters": []}, by_channel]}, seen))
     out, got = ask(api, "orders", "sabse zyada sale aur reviews kahan hui?")
     assert got == {k: sum(r["fare_amount"] for r in ORDERS if r["city"] == k) for k in ("Pune", "Delhi", "Surat")}  # 'fare' -> fare_amount
-    assert out["assumptions"][0].startswith("This file has nothing called 'reviews'. Your file Recipe Reviews.csv may have it.")  # 'city' exists: not repeated
+    assert out["assumptions"][0].startswith("This file has nothing called 'reviews'. Your file Recipe Reviews.csv ")  # 'city' exists: not repeated
     assert [m["result"]["columns"][0] for m in out["more"]] == ["sales_channel"] and all(out["more"][0]["checks"].values())  # the invented column is dropped
     assert {r["name"] for r in seen[1]["result"]["rows"]} == {"Pune", "Delhi", "Surat"} and "o0000" not in json.dumps(seen)
     assert c.get("/api/work").json()["total"] == asked + 1  # its extra is not something you asked

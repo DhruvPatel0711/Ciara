@@ -9,12 +9,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ..db import AnalysisRun, Dashboard, DashboardTile, get_session, now
+from ..db import AnalysisRun, Dashboard, DashboardTile, Dataset, get_session, now
 from ..engine.analysis import AnalysisError
 from ..engine.dashboard import changes, tile_period, tile_values
 from ..engine.stats import StatsError
-from . import extra
-from .analyses import compare_core, dataset_or_404, execute
+from . import advanced, extra
+from .analyses import compare_core, data_end, dataset_or_404, execute
 from .runs import current_run, emit
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
@@ -36,21 +36,12 @@ def default_dashboard(db: Session) -> Dashboard:
     return d
 
 
-def data_ends(card: dict) -> date | None:
-    """Latest date in the file's date column (the one metrics filter on), or None when there is none."""
-    col = next((c for c in card["columns"] if c["role"] == "timestamp"), None)
-    try:
-        return date.fromisoformat(str(col["max"])[:10]) if col and col.get("max") else None
-    except ValueError:
-        return None
-
-
 def rerun(db: Session, spec: dict) -> dict:
     """Re-run a tile. "Last month" / "last quarter" count from the day after the data's latest date (user decision
     2026-12-11): the same data always gives the same period, and the period moves only when newer rows arrive."""
     ds = dataset_or_404(db, spec["dataset_id"])
     kind = spec["kind"]
-    ends = data_ends(ds.profile_json)
+    ends = data_end(ds.profile_json)
     if kind == "action":
         as_of = ends + timedelta(days=1) if ends else date.today()
         out = execute(db, ds, spec["action"], as_of, spec.get("planner"))
@@ -60,6 +51,12 @@ def rerun(db: Session, spec: dict) -> dict:
         out = extra.cohort(extra.CohortRequest(**spec["args"]), db)
     elif kind == "price_volume":
         out = extra.decompose(extra.DecomposeRequest(**spec["args"]), db)
+    elif kind == "bayes_ab":
+        out = advanced.bayes(advanced.BayesRequest(**spec["args"]), db)
+    elif kind == "did":
+        out = advanced.diff_in_diff(advanced.DidRequest(**spec["args"]), db)
+    elif kind == "codebook":  # the approved themes, counted again; no model drafts anything here
+        out = advanced.apply_codebook(advanced.ApplyRequest(**spec["args"]), db)
     else:
         raise ValueError(f"unknown tile kind {kind}")
     run = db.get(AnalysisRun, out["run_id"])
@@ -70,10 +67,11 @@ def rerun(db: Session, spec: dict) -> dict:
 
 def entry_of(out: dict) -> dict:
     errors = out.get("errors") or []
+    meta = out["result"].get("metadata") or {}
     return {"run_id": out["run_id"], "status": "failed" if errors else "complete", "values": tile_values(out),
             "error": errors[0] if errors else None, "period": tile_period(out), "data_ends": out["data_ends"],
             "at": now().isoformat(), "changes": None, "chart": out.get("chart"),
-            "shares": (out["result"].get("metadata") or {}).get("shares")}
+            "shares": meta.get("shares"), "aside": [x for x in ((meta.get("other") or {}).get("label"), meta.get("empty")) if x]}  # never the lead
 
 
 def error_of(e: Exception) -> dict:
@@ -97,7 +95,7 @@ def run_tile(db: Session, tile: DashboardTile) -> dict:
         if prev.get("period") != entry["period"]:  # the calendar moved on: before and now cover different periods
             entry["period_moved"] = {"from": prev.get("period"), "to": entry["period"]}
     # only the newest entry keeps its chart and shares, so a long history stays small; reassign: JSON columns miss in-place edits
-    tile.history = [*({k: v for k, v in h.items() if k not in ("chart", "shares")} for h in tile.history), entry][-HISTORY_KEEP:]
+    tile.history = [*({k: v for k, v in h.items() if k not in ("chart", "shares", "aside")} for h in tile.history), entry][-HISTORY_KEEP:]
     db.commit()
     return entry
 
@@ -124,15 +122,22 @@ def refresh_tiles(db: Session, d: Dashboard, tiles: list[DashboardTile], run_id:
     return run_id
 
 
-def view(t: DashboardTile) -> dict:
+def view(t: DashboardTile, ds: Dataset | None) -> dict:
     last = t.history[-1] if t.history else None
-    return {"id": t.id, "title": t.title, "kind": t.kind, "dataset_id": t.dataset_id, "created_at": t.created_at,
+    return {"id": t.id, "title": t.title, "kind": t.kind, "dataset_id": t.dataset_id, "filename": ds.filename if ds else None,
+            "ask": words_to_ask(t.spec_json), "created_at": t.created_at,
             "runs": len(t.history), "last": last}
+
+
+def words_to_ask(spec: dict) -> str | None:
+    """The tile as a question for Chat. A tool's tile has settings instead of words."""
+    action = spec.get("action") or {}
+    return action.get("question") or action.get("purpose")
 
 
 def dashboard_view(db: Session, d: Dashboard) -> dict:
     tiles = db.scalars(select(DashboardTile).where(DashboardTile.dashboard_id == d.id).order_by(DashboardTile.created_at))
-    return {"id": d.id, "name": d.name, "last_refresh_run_id": d.last_refresh_run_id, "tiles": [view(t) for t in tiles]}
+    return {"id": d.id, "name": d.name, "last_refresh_run_id": d.last_refresh_run_id, "tiles": [view(t, db.get(Dataset, t.dataset_id)) for t in tiles]}
 
 
 @router.get("")
@@ -149,19 +154,23 @@ def pin(req: PinRequest, db: Session = Depends(get_session)):
     spec = (run.plan_json or {}).get("replay")
     if not spec:
         raise HTTPException(409, {"code": "RUN_NOT_PINNABLE", "message": "This run was made before dashboards existed; run it again, then pin it."})
-    d = default_dashboard(db)
     try:
-        out = rerun(db, spec)
+        return view(pin_spec(db, spec, req.title or run.question.replace("_", " ")), db.get(Dataset, spec["dataset_id"]))
     except Exception as e:
         db.rollback()
         raise HTTPException(422, error_of(e))
+
+
+def pin_spec(db: Session, spec: dict, title: str) -> DashboardTile:
+    """Run a spec once and keep it as a tile; one that cannot run is refused."""
+    d, out = default_dashboard(db), rerun(db, spec)
     if out.get("errors"):
-        raise HTTPException(422, out["errors"][0])
+        raise AnalysisError(out["errors"][0]["code"], out["errors"][0]["message"])
     tile = DashboardTile(id=str(uuid.uuid4()), dashboard_id=d.id, dataset_id=spec["dataset_id"], kind=out["kind"], spec_json=spec,
-                         title=req.title or run.question.replace("_", " "), history=[entry_of(out)])
+                         title=title, history=[entry_of(out)])
     db.add(tile)
     db.commit()
-    return view(tile)
+    return tile
 
 
 @router.delete("/tiles/{tile_id}")

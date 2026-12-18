@@ -139,7 +139,7 @@ class Relationship(Base):
 
 class ConversationState(Base):
     __tablename__ = "conversation_state"
-    analysis_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    analysis_id: Mapped[str] = mapped_column(String(36), primary_key=True)  # the file's id: one saved chat per file
     state: Mapped[dict] = mapped_column(JSON)
     updated_at: Mapped[datetime] = mapped_column(default=now, onupdate=now)
 

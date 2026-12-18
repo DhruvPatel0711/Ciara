@@ -94,6 +94,7 @@ class CalculateArgs(Strict):
     filters: list[CalcFilter] = Field([], max_length=8)
     sort: Literal["desc", "asc"] = "desc"
     top: int = Field(12, ge=1, le=100)
+    chart: Literal["pie"] | None = None  # asked for by name; drawn only when the groups are parts of a whole
     rest: Literal["other", "drop"] = "other"  # groups past `top`: worked out together as one row, or left out and said so
 
     @model_validator(mode="after")

@@ -53,8 +53,9 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [version, setVersion] = useState(0)  // bumped when new data replaces the dataset's rows
   const [error, setError] = useState<string | null>(null)
-  // one chat thread per file, in memory for this session only (saving threads would be a data-handling change)
+  // one chat per file, kept on this computer (user decision 2026-12-18) until the user deletes it
   const [threads, setThreads] = useState<Record<string, Msg[]>>({})
+  const loaded = useRef(new Set<string>()), saved = useRef<Record<string, Msg[]>>({}), saving = useRef(Promise.resolve<unknown>(null))
   const [sheet, setSheet] = useState(false)
   const [draft, setDraft] = useState('')  // a question sent back from the Board
   const [stamp, setStamp] = useState(0)  // bumped when the Board's tiles refresh, so the figures around them do too
@@ -121,6 +122,25 @@ export default function App() {
       description="CSV, TSV, Excel, Parquet or JSON, or a zip of them" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
   )
   const failed = error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>
+  const chatId = active?.id
+  useEffect(() => {
+    if (!chatId || loaded.current.has(chatId)) return
+    api.chat<Msg>(chatId).then(({ messages }) => {
+      loaded.current.add(chatId)
+      if (messages?.length) setThreads((t) => ({ ...t, [chatId]: saved.current[chatId] = [...messages, ...(t[chatId] ?? [])] }))
+    }).catch(() => {})  // the chat still works; it is only not kept
+  }, [chatId])
+  useEffect(() => {
+    for (const [id, msgs] of Object.entries(threads)) {
+      if (!loaded.current.has(id) || saved.current[id] === msgs) continue
+      saved.current[id] = msgs
+      saving.current = saving.current.then(() => api.saveChat(id, msgs.slice(-60))).catch(() => {})  // one after another, so an older copy never wins
+    }
+  }, [threads])
+  const deleteChat = (id: string) => {
+    setThreads((t) => ({ ...t, [id]: saved.current[id] = [] }))
+    saving.current = saving.current.then(() => api.deleteChat(id)).catch((e) => setError((e as Error).message))
+  }
   const full = profile && !profile.stage && active ? profile : null
   const boardFile = active ?? datasets[0]  // the open file, or the newest one
   const here = screen === 'board' ? boardFile : screen === 'chat' || screen === 'files' ? active : null  // Links and Settings are not about one file
@@ -256,7 +276,7 @@ export default function App() {
                       <h2>{active.filename} · <Count>{rowsText(full.row_count)}</Count> rows</h2>
                       {!wide && <Button label="Data card" onClick={() => setSheet(true)} />}
                     </div>
-                    <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.candidate_questions} filename={active.filename}
+                    <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.ready_questions ?? full.candidate_questions} onDelete={() => deleteChat(active.id)} filename={active.filename}
                       thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}
                       tools={TOOLS.map(([k, label]) => [k, label])}
                       tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />

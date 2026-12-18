@@ -272,7 +272,7 @@ def candidate_metrics(cols: list[dict]) -> list[dict]:
     return out
 
 
-CARD_VERSION = 2  # raise it when a rule above changes, so saved cards are read again
+CARD_VERSION = 3  # raise it when a rule above changes, so saved cards are read again
 
 
 def upgrade_card(card: dict) -> dict | None:
@@ -293,7 +293,14 @@ def upgrade_card(card: dict) -> dict | None:
             c = {**c, **{k: new[k] for k in ("semantic_type", "role", "role_confidence", "role_candidates", "additive", "unit", "evidence")}}
         cols.append(c)
     metrics = candidate_metrics(cols)
-    return {**card, "card_version": CARD_VERSION, "columns": cols, "candidate_metrics": metrics, "candidate_questions": candidate_questions(cols, metrics)}
+    return with_questions({**card, "card_version": CARD_VERSION, "columns": cols, "candidate_metrics": metrics, "candidate_questions": candidate_questions(cols, metrics)})
+
+
+def with_questions(card: dict) -> dict:
+    """The questions Chat offers to press, for any file."""
+    from .understand import ready_questions  # it reads this module
+
+    return {**card, "ready_questions": card["candidate_questions"] or ready_questions(card)}
 
 
 def candidate_questions(cols: list[dict], metrics: list[dict]) -> list[str]:

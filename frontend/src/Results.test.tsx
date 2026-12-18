@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Run } from './api'
 import { Result } from './Results'
@@ -131,4 +131,16 @@ test('a blocked report shows each code with its message and what to do; money ou
   expect(screen.queryByRole('button', { name: 'Pin to dashboard' })).toBeNull()
   expect(screen.getByText('₹1,400')).toBeTruthy()  // group median in rupees
   expect(screen.getByText('₹1,200')).toBeTruthy()  // the gap
+})
+
+test('a pie is drawn from the engine shares, with Pin at the top; a full analysis says what it found about the file', () => {
+  const run = { kind: 'aggregate', run_id: 'p1', planner: null, assumptions: [], errors: [], checks: {}, report_url: null, sentence: 'Sales by city.', about: ['3,000 rows and 13 columns.'],
+    result: { columns: ['city', 'sales', 'row_count'], rows: [{ city: 'Pune', sales: 75, row_count: 3 }, { city: 'Other', sales: 25, row_count: 1 }],
+      metadata: { metric: 'Sales', metric_id: 'sales', format: 'num', chart: 'pie', total: 100, shares: { Pune: 0.75, Other: 0.25 } } },
+    chart: { spec: { title: 'Sales by city', alt_text: 'Bar chart of sales' }, figure: { data: [], layout: {} } } }
+  const { container } = render(<Result run={run as never} />)
+  expect(within(screen.getByRole('group', { name: 'Sales by city, share of the total' })).getAllByRole('button').map((b) => b.textContent)).toEqual(['Pune 75%', 'Other 25%'])
+  expect(screen.queryByRole('figure', { name: 'Bar chart of sales' })).toBeNull()
+  expect(screen.getByText('3,000 rows and 13 columns.')).toBeTruthy()
+  expect(container.querySelector('.result')!.firstElementChild!.textContent).toBe('Pin to dashboard')
 })

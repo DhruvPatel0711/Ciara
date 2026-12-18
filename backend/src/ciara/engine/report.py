@@ -71,11 +71,19 @@ def calculate_figure(result: dict) -> tuple[dict, dict] | None:
     return spec, figure
 
 
+def pie_figure(result: dict, title: str) -> dict:
+    """The same rows as parts of a whole, for a file someone asked to see as a pie. Order and colours follow the table."""
+    (key, mid, _), style = result["columns"], result["metadata"]["format"]
+    rows = [r for r in result["rows"] if r[mid] is not None]
+    return styled(go.Figure(go.Pie(labels=[r[key] for r in rows], values=[r[mid] for r in rows], sort=False, hole=0.55, text=[fmt(r[mid], style) for r in rows],
+                                   textinfo="label+percent", marker=dict(colors=[f"hsl({(110 + i * 47) % 360}, 45%, {42 + i % 2 * 12}%)" for i in range(len(rows))]))), title)
+
+
 def check_chart_matches_table(figure: dict, result: dict) -> list[dict]:
     group, metric_id = result["columns"][0], result["metadata"]["metric_id"]
     trace = figure["data"][0]
     table = {r[group]: r[metric_id] for r in result["rows"] if r[metric_id] is not None}
-    chart = dict(zip(trace["x"], trace["y"]))
+    chart = dict(zip(trace["labels"], trace["values"]) if trace.get("type") == "pie" else zip(trace["x"], trace["y"]))
     if chart != table:
         return [{"code": "CHART_TABLE_MISMATCH", "message": "Chart values differ from the result table"}]
     return []

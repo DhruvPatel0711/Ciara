@@ -194,7 +194,9 @@ def calculate(args: CalculateArgs, card: dict, columns: set[str], open_view, as_
         mid += "_"
     if key == "row_count":
         key = "group"
-    shares = m["additive"] and total > 0 and all((v or 0) >= 0 for _, v, _ in rows) and args.grain is None and args.group_by is not None
+    # different people add up to the total only when nobody is in two groups: checked, not assumed
+    adds_up = m["additive"] or (m["kind"] == "count_distinct" and group_sum == total and args.rest != "drop")
+    shares = adds_up and total > 0 and all((v or 0) >= 0 for _, v, _ in rows) and args.grain is None and args.group_by is not None
     return {
         "kind": "result_table", "join": join if isinstance(join, dict) and "unmatched" in join else None,
         "columns": [key, mid, "row_count"],

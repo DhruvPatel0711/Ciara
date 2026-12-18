@@ -33,6 +33,9 @@ def tile_values(out: dict) -> dict[str, float | None]:
         return cells(res["pooled"], "month", ["retention", "at_risk", "active"])
     if kind == "decomposition":
         return {k: num(v) for k, v in res["totals"].items()}
+    if kind == "report":  # the tools that answer in tables: every number in them, named by its row
+        return {f"{r.get(t['columns'][0]['key'])} · {c['label'] or c['key']}": num(r.get(c["key"])) for t in out["report"]["tables"] for r in t["rows"]
+                for c in t["columns"][1:] if num(r.get(c["key"])) is not None}
     raise ValueError(f"no tile values for run kind {kind}")
 
 
