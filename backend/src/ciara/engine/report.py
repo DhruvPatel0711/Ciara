@@ -54,6 +54,23 @@ def build_figure(spec: dict, result: dict) -> tuple[dict, dict]:
                         xaxis=dict(title=spec["encoding"]["x"]["label"]))
 
 
+def calculate_figure(result: dict) -> tuple[dict, dict] | None:
+    """A line along time, bars for groups (in the engine's order, 'Other' last), nothing for a single number."""
+    (key, mid, _), meta = result["columns"], result["metadata"]
+    if len(result["rows"]) < 2:
+        return None
+    spec = chart_spec(result)
+    spec["sort"], spec["title"] = "natural", f"{meta['metric']} by {key.replace('_', ' ')}, {meta['scope']}"
+    spec, figure = build_figure(spec, result)
+    if meta["grain"] and meta["grain"] != "weekday":
+        spec["mark"], spec["alt_text"] = "line", spec["alt_text"].replace("Bar chart", "Line chart", 1)
+        rows = [r for r in result["rows"] if r[mid] is not None]
+        fig = go.Figure(go.Scatter(x=[r[key] for r in rows], y=[r[mid] for r in rows], name=meta["metric"], mode="lines+markers", line_color=SIERRA["data"]))
+        figure = styled(fig, spec["title"], yaxis=dict(title=spec["encoding"]["y"]["label"], rangemode="tozero"))
+    figure["layout"]["xaxis"]["type"] = "category"  # codes and years are names here, not positions on a scale
+    return spec, figure
+
+
 def check_chart_matches_table(figure: dict, result: dict) -> list[dict]:
     group, metric_id = result["columns"][0], result["metadata"]["metric_id"]
     trace = figure["data"][0]

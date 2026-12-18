@@ -29,7 +29,7 @@ def open_joined(con, fact_card: dict, dim_card: dict, rel: dict, column: str, de
     """View t = fact rows plus one column from the related file; unmatched keys get '(not matched)'."""
     for name, card in (("f", fact_card), ("d", dim_card)):
         r = card["reader"]
-        open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False, name=name)
+        open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False, name=name, whole_rows=bool(r.get("rejected_rows")))
     on = f"{norm('f', rel['left_column'])} = {norm('d', rel['right_column'])}"
     con.execute(f"CREATE VIEW t AS SELECT f.*, coalesce(d.{qi(column)}::VARCHAR, '(not matched)') AS {qi(column)} "
                 f"FROM f LEFT JOIN d ON {on}")

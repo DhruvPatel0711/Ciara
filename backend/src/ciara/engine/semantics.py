@@ -38,6 +38,11 @@ def ends_in_id(name: str) -> bool:
 
 
 
+def is_code(name: str) -> bool:
+    """Digits that name a place or a thing (zip, pin code, phone prefix): counted or grouped by, never added up or averaged."""
+    return re.search(r"\b(zip|zipcode|pin|pincode|postal|postcode|prefix|code)\b", words_of(name)) is not None
+
+
 def is_numeric_type(ptype: str) -> bool:
     """A DuckDB type that holds one number. Nested types (a GeoJSON STRUCT(... DOUBLE[]), lists, maps) are not, though
     their name contains a number type (W0: NYC 311 JSON)."""

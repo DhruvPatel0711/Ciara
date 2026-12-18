@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import AnalysisRun, Artifact, Dataset, DashboardTile, RunEvent, Transform, get_session, now
 from ..engine.overview import overview, quality
-from .analyses import dataset_or_404, related_for, table_opener
+from .analyses import CARD_OUTDATED, dataset_or_404, related_for, table_opener
 
 router = APIRouter(tags=["work"])
 
@@ -27,8 +27,7 @@ def on_table(db: Session, ds: Dataset, fn):
         try:
             return fn(con, ds.profile_json)
         except duckdb.BinderException:  # the saved card names columns the file does not have; the message would quote them, so it is not passed on
-            raise HTTPException(409, {"code": "CARD_OUTDATED", "message": "This file's data card was made by an older version of Ciara and no longer "
-                                      "matches the file. Upload the file again to use it."})
+            raise HTTPException(409, {"code": "CARD_OUTDATED", "message": CARD_OUTDATED})
 
 
 @router.get("/api/datasets/{dataset_id}/overview")

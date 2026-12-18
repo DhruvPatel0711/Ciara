@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 ToolName = Literal[
     "aggregate_metric", "profile_table", "preview_rows", "search_column_values", "clarify",
@@ -64,6 +64,47 @@ class AggregateMetricArgs(Strict):
     group_by: list[str] = Field(max_length=2)
     period: Period | None = None
     sort: Literal["value_desc", "value_asc", "natural"] = "value_desc"
+
+
+class CalcFilter(Strict):
+    """One condition on one column; conditions on different columns are joined with AND."""
+
+    column: str
+    op: Literal["is", "is_not", "gt", "ge", "lt", "le", "empty", "not_empty"]
+    values: list[str | int | float] = Field([], max_length=50)
+
+    @model_validator(mode="after")
+    def value_count(self):
+        n = len(self.values)
+        if (self.op in ("empty", "not_empty") and n) or (self.op in ("is", "is_not") and not n) or (self.op in ("gt", "ge", "lt", "le") and n != 1):
+            raise ValueError(f"'{self.op}' does not take {n} value(s)")
+        return self
+
+
+class CalculateArgs(Strict):
+    """Any file: one measure, over all rows, by one column, or along time. The engine builds the SQL."""
+
+    metric: str | None = None  # a metric of the data card, or use how + column
+    how: Literal["count", "count_distinct", "sum", "avg", "median", "min", "max"] | None = None
+    column: str | None = None
+    group_by: str | None = None
+    grain: Literal["day", "week", "month", "quarter", "year", "weekday"] | None = None
+    time_column: str | None = None  # the file's first date column when left out
+    period: str | None = Field(None, max_length=60)  # words ("last quarter"), read again on every run so a pinned tile moves on
+    filters: list[CalcFilter] = Field([], max_length=8)
+    sort: Literal["desc", "asc"] = "desc"
+    top: int = Field(12, ge=1, le=100)
+    rest: Literal["other", "drop"] = "other"  # groups past `top`: worked out together as one row, or left out and said so
+
+    @model_validator(mode="after")
+    def one_measure(self):
+        if (self.metric is None) == (self.how is None):
+            raise ValueError("give either metric or how")
+        if (self.column is not None) != (self.how not in (None, "count")):
+            raise ValueError("column goes with every how except count")
+        if self.group_by and self.grain:
+            raise ValueError("group by a column or by time, not both")
+        return self
 
 
 class RunStatsArgs(Strict):

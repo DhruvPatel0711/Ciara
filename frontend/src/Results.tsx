@@ -85,26 +85,29 @@ function Method({ title = 'How this was calculated', open, children }: { title?:
 function AggregateView({ run }: { run: Analysis }) {
   const meta = run.result.metadata, metricId = meta.metric_id
   const group = run.result.columns[0]
+  const style = meta.format ?? 'inr'  // a count or an average score is not money
   const change = meta.pct_change  // period change: % of the current period against each earlier one
   const forecast = meta.model != null  // A2: history rows, then forecast rows with a 95% range
   const rows = run.result.rows
   const cells = rows.map((r): Cell[] => [
     { text: `${r[group] ?? '—'}${r.kind === 'forecast' ? ' (forecast)' : ''}` },
-    { text: r[metricId] === null ? '—' : inr.format(Number(r[metricId])), value: r[metricId], n: true },
+    { text: cell(r[metricId], style), value: r[metricId], n: true },
     ...(change ? [{ text: r.key === 'current' || change[String(r.key)] == null ? '—' : pct.format(change[String(r.key)]!), value: change[String(r.key)], n: true }] : []),
-    ...(forecast ? [{ text: r.lo == null ? '—' : `${inr.format(Number(r.lo))} to ${inr.format(Number(r.hi))}`, n: true }] : []),
+    ...(forecast ? [{ text: r.lo == null ? '—' : `${cell(r.lo, style)} to ${cell(r.hi, style)}`, n: true }] : []),
     { text: r.row_count == null ? '—' : Number(r.row_count).toLocaleString('en-IN'), n: true },
   ])
   // a forecast's total is its forecast months only; an overall average or distinct count is no sum of rows, so it points at none
-  const total = meta.additive === false ? [] : rows.flatMap((r, i) => (!forecast || r.kind === 'forecast' ? [i] : []))
+  const whole = meta.rows_in_scope == null || rows.reduce((n, r) => n + Number(r.row_count ?? 0), 0) === meta.rows_in_scope  // a top 5 does not add up to the total
+  const total = meta.additive === false || !whole ? [] : rows.flatMap((r, i) => (!forecast || r.kind === 'forecast' ? [i] : []))
   const values = rows.map((r) => Number(r[metricId])), few = !change && !forecast && rows.length >= 2 && rows.length <= 6 && values.every((x) => x > 0)
+  const led = run.spans?.find((s) => s.token === 'top_value')?.value, title = run.chart?.spec.title ?? meta.metric
   return (
     <>
-      <ChatSheet title={run.chart.spec.title} sentence={run.sentence} spans={run.spans} rows={cells} lead={{ column: 1, row: values.indexOf(Math.max(...values)), total }}
-        columns={[group, `${meta.metric} (₹)`, ...(change ? ['Current vs this period'] : []), ...(forecast ? ['95% range'] : []), 'Rows']} />
+      <ChatSheet title={title} sentence={run.sentence} spans={run.spans} rows={cells} lead={{ column: 1, row: values.indexOf(typeof led === 'number' ? led : Math.max(...values)), total }}
+        columns={[group, style === 'inr' ? `${meta.metric} (₹)` : meta.metric, ...(change ? ['Current vs this period'] : []), ...(forecast ? ['95% range'] : []), 'Rows']} />
       <Warnings items={run.warnings ?? []} />
-      {few && <IconCapsules label={run.chart.spec.title} format={meta.format ?? 'inr'} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}
-      <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />
+      {few && <IconCapsules label={title} format={style} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}
+      {run.chart && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
       <Checks items={Object.entries(run.checks)} />
       {run.assumptions.length > 0 && <ul className="muted">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
       <Exports url={run.report_url} errors={run.errors} />
@@ -286,7 +289,7 @@ function DecompositionView({ run }: { run: DecompositionRun }) {
 function cell(v: string | number | null | undefined, style: string) {
   if (v === null || v === undefined) return '—'
   if (typeof v !== 'number') return v
-  return style === 'inr' ? inr.format(v) : style === 'pct' ? pct.format(v) : num.format(v)
+  return style === 'inr' ? inr.format(v) : style === 'pct' ? pct.format(v) : style === 'pct100' ? pct.format(v / 100) : num.format(v)
 }
 
 /** A3 tools: every number is in an engine table; the sentence holds none. */

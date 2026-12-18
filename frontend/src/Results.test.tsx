@@ -57,6 +57,19 @@ test('a total points only at the rows it adds up: forecast months, and none for 
   expect(screen.queryByRole('button', { name: /2,500/ })).toBeNull()
 })
 
+test('a count is not money, a single number has no chart, and a top 2 does not claim to be the total', () => {
+  const run = (rows: object[], rows_in_scope: number, spans: object[], sentence: string) => ({
+    kind: 'aggregate', planner: null, run_id: 'n1', assumptions: [], chart: null, checks: {}, errors: [], report_url: null, sentence, spans,
+    result: { columns: ['state', 'rows', 'row_count'], rows, metadata: { metric: 'Rows', metric_id: 'rows', format: 'num', unit: null, additive: true, rows_in_scope } } }) as unknown as Run
+  const total = { token: 'total', start: 6, end: 8, value: 90, shown: '90' }
+  const { unmount } = render(<Result run={run([{ state: 'SP', rows: 50, row_count: 50 }, { state: 'RJ', rows: 20, row_count: 20 }], 90, [total], 'Rows: 90.')} />)
+  expect(document.body.textContent).not.toContain('₹')
+  expect(screen.queryByRole('button', { name: /^90, show/ })).toBeNull()
+  unmount()
+  render(<Result run={run([{ state: 'All rows', rows: 90, row_count: 90 }], 90, [total], 'Rows: 90.')} />)
+  expect(screen.getByRole('button', { name: '90, show its cell' })).toBeTruthy()
+})
+
 test('compare shows the sample-ratio check and the within-segment table', () => {
   const run = {
     kind: 'compare', run_id: 'c1', method: 'welch_t', rejected: [], planner: null, chart: null, warnings: [{ code: 'SIMPSON_REVERSAL', message: 'Opposite sign inside every segment.' }],

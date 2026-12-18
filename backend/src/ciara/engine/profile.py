@@ -76,8 +76,10 @@ def has_header(path: Path, delim: str) -> bool:
         return True  # the sniffer gave up (ragged rows): keep the old reading; read_csv reports the bad rows itself
 
 
-def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_dir: Path, check_rows: bool = True, name: str = "t") -> dict:
-    """Create view `name` (and `name`_raw for CSV text) over the file and return how it was read."""
+def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_dir: Path, check_rows: bool = True, name: str = "t", whole_rows: bool = False) -> dict:
+    """Create view `name` (and `name`_raw for CSV text) over the file and return how it was read.
+    `whole_rows`: the card left out unreadable rows. DuckDB drops such a row only when a query reads the column that breaks,
+    so a bare count(*) would include it; reading every column of each row keeps all answers on the rows the card counted."""
     if kind == "csv":
         read_path, enc = readable_csv(path, derived_dir)
         delim = sniff_delimiter(read_path)
@@ -85,7 +87,11 @@ def open_table(con: duckdb.DuckDBPyConnection, path: Path, kind: str, derived_di
         opts = f"delim = {sql_lit(delim)}, header = {str(header).lower()}, sample_size = 20480"
         src = f"read_csv({sql_str(read_path)}, {opts}, {'store_rejects = true' if check_rows else 'ignore_errors = true'})"
         # check_rows (profiling): parse the file once into a table and keep DuckDB's reject log; queries read a view.
-        con.execute(f"CREATE {'TABLE' if check_rows else 'VIEW'} {name} AS SELECT * FROM {src}")
+        where = ""
+        if whole_rows:
+            names = [r[0] for r in con.execute(f"DESCRIBE SELECT * FROM {src}").fetchall()]
+            where = f" WHERE hash({', '.join(qi(n) for n in names)}) IS NOT NULL"
+        con.execute(f"CREATE {'TABLE' if check_rows else 'VIEW'} {name} AS SELECT * FROM {src}{where}")
         # Raw text view: lets us re-check values DuckDB auto-typed (e.g. dates it parsed with a guessed format).
         con.execute(f"CREATE VIEW {name}_raw AS SELECT * FROM read_csv({sql_str(read_path)}, delim = {sql_lit(delim)}, header = {str(header).lower()}, all_varchar = true, ignore_errors = true)")
         n_bad, bad = rejected_rows(con) if check_rows else (0, [])

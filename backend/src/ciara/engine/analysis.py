@@ -275,6 +275,10 @@ def sql_expr(node: dict, columns: set[str]) -> str:
         if node.get("where_not_null"):  # a weighted mean's denominator counts only rows that have a value
             inner = f"CASE WHEN {sql_expr({'col': node['where_not_null']}, columns)} IS NOT NULL THEN {inner} END"
         return f"sum({inner})"
+    if node.get("agg") == "count":
+        return "count(*)"
+    if node.get("agg") in ("avg", "median", "min", "max"):
+        return f"{node['agg']}({sql_expr(node['expr'], columns)})"
     if node.get("agg") == "count_distinct":
         return f"count(DISTINCT {sql_expr(node['expr'], columns)})"
     if node.get("agg") == "div":

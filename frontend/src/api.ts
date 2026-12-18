@@ -132,9 +132,9 @@ export type Analysis = {
   planner: Planner
   run_id: string
   assumptions: string[]
-  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; format?: string; shares?: Record<string, number> | null } }
+  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; format?: string; unit?: string | null; rows_in_scope?: number; shares?: Record<string, number> | null } }
   warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
-  chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } }
+  chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } } | null  // a single number has none
   sentence: string
   spans?: Span[]
   checks: Record<string, boolean>

@@ -70,7 +70,7 @@ def execute_readonly_sql(sql: str, card: dict, derived: Path, row_limit: int = 1
     con = sandbox([path])
     timer = threading.Timer(timeout_s, con.interrupt)
     try:
-        open_table(con, path, reader["kind"], derived, check_rows=False)
+        open_table(con, path, reader["kind"], derived, check_rows=False, whole_rows=bool(reader.get("rejected_rows")))
         timer.start()
         cur = con.execute(f"SELECT * FROM ({clean}) AS q LIMIT {row_limit + 1}")
         names = [d[0] for d in cur.description]

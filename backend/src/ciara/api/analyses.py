@@ -16,10 +16,11 @@ import duckdb
 from sqlalchemy import select
 
 from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, compare_intent, metric_contract, sql_expr
+from ..engine.calculate import calculate, calculate_claim
 from ..engine.joins import blocked_message, open_joined, related_columns
 from ..engine.profile import open_table
 from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
-from ..engine.report import (box_figure, build_figure, chart_spec, check_box_matches_table, check_chart_matches_table,
+from ..engine.report import (box_figure, build_figure, calculate_figure, chart_spec, check_box_matches_table, check_chart_matches_table,
                              check_forecast_matches_table, forecast_figure)
 from ..engine.forecast import build_forecast, forecast_claim, forecast_result, forecast_series, is_forecast, monthly_series
 from ..engine.export import render_docx, render_html, render_pdf, render_xlsx
@@ -32,7 +33,7 @@ from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_rever
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
 from .runs import current_run, emit, step
-from ..tools.schemas import AggregateMetricArgs
+from ..tools.schemas import AggregateMetricArgs, CalculateArgs
 from ..engine.semantics import is_numeric_type
 
 router = APIRouter(prefix="/api/analyses", tags=["analyses"])
@@ -121,6 +122,70 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
         "chart": {"spec": spec, "figure": figure}, "sentence": sentence, "claim": claim, "spans": spans,
         "checks": checks, "errors": errors, "report_url": report_url,
     }
+
+
+def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, question: str | None = None, planner: dict | None = None) -> dict:
+    """X4a: one checked calculation on any file. Answers in the aggregate shape, so the Board, exports and Chat read it as they are."""
+    related = related_for(db, ds)
+    joined = next((c for c in (args.group_by, *(f.column for f in args.filters)) if c in related), "")  # one related column a question
+    opener, columns, note = table_opener(db, ds, joined, related)
+    step("computing", "Calculating over every row")
+    result = calculate(args, ds.profile_json, columns, opener, as_of)
+    meta, (key, mid, _) = result["metadata"], result["columns"]
+    assumptions = [f"{meta['metric']} = {meta['definition']} (working definition, not certified).", *([note] if note else []), *result.pop("notes")]
+    if result["join"]:
+        assumptions.append(f"{result['join']['unmatched']:,} row(s) had no match in the related file and are shown as '(not matched)'.")
+    claim, derived = calculate_claim(result)
+    evidence = {**result, "derived": derived}
+    drawn = calculate_figure(result)
+    step("validating", "Checking the chart and every number in the sentence")
+    sentence, spans = render_claim(claim, evidence)
+    errors = (check_chart_matches_table(drawn[1], result) if drawn else []) + validate_claim(sentence, spans, claim, evidence)
+    checks = {"every row is counted in exactly one group": True,  # calculate() raises otherwise
+              **({"group totals reconcile to independent total": True} if meta["additive"] else {}),
+              **({"chart values equal table values": not any(e["code"] == "CHART_TABLE_MISMATCH" for e in errors)} if drawn else {}),
+              "every number in the sentence is bound to the result": not any(e["code"].startswith("CLAIM") for e in errors)}
+    title = meta["metric"] + ("" if key == "scope" else f" by {key.replace('_', ' ')}")
+    run_id, question = str(uuid.uuid4()), question or f"{title}, {meta['scope']}"
+    db.add(AnalysisRun(id=run_id, question=question, plan_json={
+        "tool": "calculate", "planner": planner,
+        "replay": action_replay(ds, {"action": "calculate", "args": args.model_dump(), "question": question}, as_of, planner)},
+        model_id=planner["envelope"]["model"] if planner else "rules", temperature=0, status="failed" if errors else "complete"))
+    save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
+    db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
+                 validation_status="failed" if errors else "valid"))
+    chart = {"spec": drawn[0], "figure": drawn[1]} if drawn else None
+    report_url = None
+    if not errors:
+        report_url = save_report(db, run_id, {
+            "title": title, "question": question, "run_id": run_id, "sentence": sentence, "dataset": dataset_view(ds),
+            "scope": f"{meta['scope']} · rows in scope: {meta['rows_in_scope']:,} of {ds.row_count:,}",
+            "tables": [{"caption": title, "rows": result["rows"], "columns": [
+                {"key": key, "label": key.replace("_", " ").title(), "style": "text"},
+                {"key": mid, "label": meta["metric"] + (" (₹)" if meta["unit"] == "INR" else ""), "style": meta["format"]},
+                {"key": "row_count", "label": "Rows", "style": "int"}]}],
+            "charts": [chart] if chart else [],
+            "method": {"lines": [f"Definition: {meta['definition']}. Computed by DuckDB from the current snapshot of the file."], "sql": meta["sql"], "params": meta["params"]},
+            "checks": checks, "assumptions": assumptions + ["Descriptive only: no cause is implied."]})
+    db.commit()
+    return {"kind": "aggregate", "run_id": run_id, "assumptions": assumptions, "planner": planner,
+            "result": {"columns": result["columns"], "rows": result["rows"], "metadata": meta}, "chart": chart, "sentence": sentence,
+            "claim": claim, "spans": spans, "checks": checks, "errors": errors, "report_url": report_url}
+
+
+class CalculateRequest(BaseModel):
+    dataset_id: str
+    args: CalculateArgs
+    as_of: date | None = None
+
+
+@router.post("/calculate")
+def calculate_route(req: CalculateRequest, db: Session = Depends(get_session)):
+    """Count, add up, average, rank, split or follow time, on any file."""
+    try:
+        return execute(db, dataset_or_404(db, req.dataset_id), {"action": "calculate", "args": req.args.model_dump()}, req.as_of or date.today(), None)
+    except AnalysisError as e:
+        raise HTTPException(422, {"code": e.code, "message": e.message})
 
 
 def change_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
@@ -408,6 +473,8 @@ def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
     return ds
 
 
+CARD_OUTDATED = ("This file's data card was made by an older version of Ciara and no longer matches the file. "
+                 "Upload the file again to use it.")
 PLANNER_FALLBACK = {"METRIC_UNDEFINED", "COLUMN_NOT_FOUND", "NEEDS_CLARIFICATION"}
 
 
@@ -672,10 +739,19 @@ def aggregate_steps(metric: dict, args: dict) -> list[str]:
 
 
 def execute(db: Session, ds: Dataset, action: dict, as_of: date, planner: dict | None) -> dict:
+    try:
+        return run_action(db, ds, action, as_of, planner)
+    except duckdb.BinderException:  # the saved card names columns the file does not have; the message would quote them
+        raise AnalysisError("CARD_OUTDATED", CARD_OUTDATED)
+
+
+def run_action(db: Session, ds: Dataset, action: dict, as_of: date, planner: dict | None) -> dict:
     if action["action"] == "aggregate":
         return aggregate_core(db, ds, action["question"], as_of, planner)
     if action["action"] == "compare":
         return compare_core(db, ds, action["outcome"], action["group"], planner)
+    if action["action"] == "calculate":
+        return calculate_core(db, ds, CalculateArgs.model_validate(action["args"]), as_of, action.get("question"), planner)
     if action["action"] == "change":
         return change_core(db, ds, action["question"], as_of)
     if action["action"] == "forecast":
@@ -726,7 +802,7 @@ def table_opener(db: Session, ds: Dataset, column: str, related: dict):
     guard_group(db, ds, column, related)
     if column not in related:
         r = card["reader"]
-        return (lambda con: open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False)), columns, None
+        return (lambda con: open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False, whole_rows=bool(r.get("rejected_rows")))), columns, None
     link = related[column]
     rel = link["rel"]
     if not link["safe"]:

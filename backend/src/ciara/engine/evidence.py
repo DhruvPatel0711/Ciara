@@ -136,10 +136,11 @@ def validate_claim(text: str, spans: list[dict], claim: dict, evidence: dict) ->
             lo, hi = resolve(a["lo"], evidence), resolve(a["hi"], evidence)
             if (lo > 0 or hi < 0) != (a["op"] == "excludes_zero"):
                 errors.append({"code": "CLAIM_UNSUPPORTED_COMPARATIVE", "message": f"confidence range does not support '{a['op']}'"})
-        elif a["op"] == "max":
+        elif a["op"] in ("max", "min"):
             rows = resolve(a["over"], evidence)
             group_key = evidence["columns"][0]
-            best = max((r for r in rows if r[a["value_key"]] is not None), key=lambda r: r[a["value_key"]])[group_key]
+            pick = max if a["op"] == "max" else min
+            best = pick((r for r in rows if r[a["value_key"]] is not None), key=lambda r: r[a["value_key"]])[group_key]
             if best != resolve(a["group_pointer"], evidence):
                 errors.append({"code": "CLAIM_UNSUPPORTED_COMPARATIVE", "message": "'led' is not supported by the table"})
     return errors
