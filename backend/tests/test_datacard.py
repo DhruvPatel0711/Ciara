@@ -142,3 +142,25 @@ def test_camel_case_id_columns_are_keys():
                       "min": 1, "max": 60, "integer": True, "nonneg": True, "samples": []})
     assert look["semantic_type"] == trips["semantic_type"] == "identifier"
     assert items["semantic_type"] != "identifier"  # 'num' at the start is a count, not a key
+
+
+def test_codes_are_never_amounts_and_people_are_counted_once(tmp_path):
+    """Olist: a new customer_id on every order, customer_unique_id for the person, and a zip prefix read as an amount."""
+    from ciara.engine.semantics import upgrade_card
+
+    rows = "".join(f"c{i:04d},u{i % 300:04d},{10000 + i % 90},{['SP', 'RJ'][i % 2]},{i % 7}\n" for i in range(400))
+    f = tmp_path / "raw" / "people.csv"
+    f.parent.mkdir()
+    f.write_text("customer_id,customer_unique_id,customer_zip_code_prefix,state,qty\n" + rows, encoding="utf-8")
+    card = profile_file(f, "csv", tmp_path / "derived")
+    cols = {c["name"]: c for c in card["columns"]}
+    assert (cols["customer_zip_code_prefix"]["semantic_type"], cols["customer_zip_code_prefix"]["role"]) == ("category", "dimension")
+    people = next(m for m in card["candidate_metrics"] if m["id"] == "customers")
+    assert people["columns"] == ["customer_unique_id"] and "customer_id" in people["note"]
+    assert upgrade_card(card) is None  # already current
+    zip_old = {**cols["customer_zip_code_prefix"], "semantic_type": "quantity", "role": "measure", "additive": "additive"}
+    old = {**{k: v for k, v in card.items() if k != "card_version"}, "candidate_metrics": [],
+           "columns": [zip_old if c["name"] == "customer_zip_code_prefix" else c for c in card["columns"]]}
+    new = upgrade_card(old)  # a card saved before this rule, read again without the file
+    assert new["candidate_metrics"] == card["candidate_metrics"] and {c["name"]: c["role"] for c in new["columns"]} == {n: c["role"] for n, c in cols.items()}
+    assert upgrade_card({"stage": "preview", "columns": []}) is None

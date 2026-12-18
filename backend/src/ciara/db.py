@@ -242,6 +242,19 @@ def init_db() -> None:
     if "datasets" in names and "alembic_version" not in names:
         command.stamp(cfg, "796caf836b62")  # a DB made by the old create_all already has the initial schema
     command.upgrade(cfg, "head")
+    upgrade_cards()
+
+
+def upgrade_cards() -> None:
+    """Data cards saved before the column rules changed are read again once. The file and its figures stay as they are."""
+    from .engine.semantics import upgrade_card
+
+    with SessionLocal() as db:
+        for row, fields in [*((d, ("profile_json", "raw_profile_json")) for d in db.query(Dataset)), *((t, ("card_json",)) for t in db.query(Transform))]:
+            for f in fields:
+                if new := upgrade_card(getattr(row, f) or {"stage": "none"}):
+                    setattr(row, f, new)
+        db.commit()
 
 
 def get_session():

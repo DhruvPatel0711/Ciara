@@ -128,7 +128,7 @@ def calculate(args: CalculateArgs, card: dict, columns: set[str], open_view, as_
     cards = {c["name"]: c for c in card["columns"]}
     m = measure_of(args, card)
     value = sql_expr(m["formula_ast"], set(cards))
-    notes, conds, params, words = [], [], [], []
+    notes, conds, params, words = [m["note"]] if m.get("note") else [], [], [], []
     tcol = time_column_of(args, card) if args.grain or args.period else None
     if tcol and not args.time_column and sum(c["role"] == "timestamp" for c in card["columns"]) > 1:
         notes.append(f"This file has more than one date column; '{tcol}' is used.")

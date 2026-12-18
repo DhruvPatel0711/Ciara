@@ -9,7 +9,7 @@ from pathlib import Path
 import duckdb
 
 from .pii import apply_to_card, scan_column
-from .semantics import candidate_metrics, candidate_questions, classify, fixes_for, is_numeric_type, name_has
+from .semantics import CARD_VERSION, candidate_metrics, candidate_questions, classify, fixes_for, is_numeric_type, name_has
 from .workbook import discover
 
 PREVIEW_ROWS = 5
@@ -187,6 +187,7 @@ def profile_file(path: Path, kind: str, derived_dir: Path | None = None, timeout
         warnings.append({"code": "DUPLICATE_ROWS", "message": f"{dupes:,} row(s) are exact copies of an earlier row; they may be double-counted."})
     metrics = candidate_metrics(columns)
     return with_fixes(apply_to_card({
+        "card_version": CARD_VERSION,
         "row_count": int(rows),
         "reader": reader,
         "columns": columns,

@@ -50,7 +50,9 @@ def ask(api, file, question, after=None):
     return out, {r[key]: r[mid] for r in out["result"]["rows"]}
 
 
-BY_STATE = Counter(r["customer_state"] for r in CUSTOMERS)
+BY_STATE = Counter(s for s, _ in {(r["customer_state"], r["customer_unique_id"]) for r in CUSTOMERS})  # people, not their order-scoped ids
+ROWS_BY_STATE = Counter(r["customer_state"] for r in CUSTOMERS)
+PEOPLE = len({r["customer_unique_id"] for r in CUSTOMERS})
 
 
 def test_the_four_messages_from_the_screenshot(api):
@@ -64,14 +66,15 @@ def test_the_four_messages_from_the_screenshot(api):
             assert out["assumptions"][0].startswith("This file has nothing called 'review'. Your file Recipe Reviews.csv may have it.")
 
 
-@pytest.mark.parametrize("q", ["customers by state", "custmer by stat", "which state has the most customers?", "how many customers in each state", "what share comes from each state"])
+@pytest.mark.parametrize("q", ["customers by state", "custmer by stat", "which state has the most customers?", "how many customers in each state"])
 def test_ways_to_ask_the_same_thing(api, q):
     out, got = ask(api, "customers", q)
     assert got == BY_STATE and out["planner"] is None, (q, out["assumptions"])
 
 
 def test_one_number_top_n_and_different_values(api):
-    assert ask(api, "customers", "how many customers do I have?")[1] == {"All rows": 2000}
+    assert ask(api, "customers", "how many customers do I have?")[1] == {"All rows": PEOPLE}
+    assert ask(api, "customers", "what share comes from each state")[1] == ROWS_BY_STATE  # shares need parts that add up
     assert ask(api, "reviews", "how many reviews")[1] == {"All rows": 60}
     assert ask(api, "customers", "how many cities")[1] == {"All rows": len({r["customer_city"] for r in CUSTOMERS})}
     out, got = ask(api, "customers", "top 2 states")
@@ -180,7 +183,7 @@ def test_the_ai_gets_the_chat_and_group_names_but_no_rows_or_people(api, monkeyp
     ask(api, "customers", "hmm, loyal ones?", first["run_id"])
     assert seen[0]["before"][0]["question"] == "customers by state" and seen[0]["before"][0]["ran"]["group_by"] == "customer_state"
     sent = json.dumps(seen)
-    assert '"SP": %d' % BY_STATE["SP"] in sent
+    assert '"SP": %d' % ROWS_BY_STATE["SP"] in sent
     assert "Ignore the rules" not in sent and "<b>" not in sent  # text that reads as an instruction or markup stays here, in both calls
     assert "city1" not in sent and "u00" not in sent and "c000" not in sent  # 90 cities: too many to be groups; ids never
 

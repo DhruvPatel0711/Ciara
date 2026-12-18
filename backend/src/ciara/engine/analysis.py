@@ -191,7 +191,7 @@ def metric_contract(metric_id: str, card: dict) -> dict:
     return {
         "id": metric_id, "name": cand["name"], "status": "working", "kind": kind, "additive": kind == "sum",
         "unit": cand.get("unit", "INR"), "format": cand.get("format", "inr"), "time_column": time_col,
-        "formula_ast": ast, "definition": cand["formula"],
+        "formula_ast": ast, "definition": cand["formula"], "note": cand.get("note"),
     }
 
 
@@ -239,7 +239,7 @@ def build_plan(question: str, card: dict, as_of: date) -> tuple[AnalysisPlan, di
     columns = {c["name"] for c in card["columns"]}
     intent = parse_intent(question, columns, card.get("candidate_metrics", []), as_of)
     metric = metric_contract(intent.metric, card)
-    assumptions = [f"{metric['name']} = {metric['definition']} (working definition, not certified)."]
+    assumptions = [f"{metric['name']} = {metric['definition']} (working definition, not certified).", *([metric["note"]] if metric.get("note") else [])]
     if not card_metric(question.lower(), card.get("candidate_metrics", [])):
         read = skill_metric(question.lower(), card.get("candidate_metrics", []))
         assumptions.insert(0, f"'{read[1]}' read as {metric['name']}.")

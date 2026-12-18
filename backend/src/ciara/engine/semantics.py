@@ -89,6 +89,8 @@ def classify(col: dict) -> dict:
             sem = "identifier"; evidence.append("whole numbers, (nearly) unique, id-like name")
         elif ends_in_id(name) and col["integer"] and distinct > 1:  # a foreign key repeats (PULocationID); 'num_items' does not end in an id word
             sem = "identifier"; evidence.append("whole numbers named ...id: a key that repeats")
+        elif is_code(name) and col["integer"] and distinct > 1 and not any(name_has(name, k) for k in ("currency", "count", "percentage")):
+            sem = "category"; evidence.append("digits that name a place or a thing: grouped by or counted, never added up")
         elif name_has(name, "currency"):
             sem = "currency"; unit = "INR" if re.search(r"inr|₹|rs", name.lower()) else None
             evidence.append("money-like name")
@@ -224,22 +226,30 @@ def candidate_metrics(cols: list[dict]) -> list[dict]:
     money_metric = out[0] if out else None
     order_id = next((i for i in ids if re.search(r"invoice|order", i.lower())), next((i for i in ids if not CUSTOMER_RE.search(i)), None))
     if order_id:
-        out.append({"id": "order_count", "name": "Orders", "kind": "count_distinct", "format": "num", "unit": None,
-                    "formula": f"count(distinct {order_id})", "say": ["orders", "invoices", "order count", "number of orders"],
+        is_order = bool(re.search(r"\b(invoice|order|bill|txn|transaction|receipt|sale|sales)\b", words_of(order_id)))
+        what = re.sub(r"\b(unique|id|code|key|no|num|number|ref)\b", " ", words_of(order_id)).split()  # ride_id counts rides, not orders
+        name = "Orders" if is_order or not what else f"{' '.join(what)}s".capitalize()
+        out.append({"id": "order_count", "name": name, "kind": "count_distinct", "format": "num", "unit": None,
+                    "formula": f"count(distinct {order_id})", "say": ["orders", "invoices", "order count", "number of orders"] if name == "Orders" else [name.lower()],
                     "formula_ast": {"agg": "count_distinct", "expr": col(order_id)},
-                    "columns": [order_id], "confidence": 0.75, "rationale": f"'{order_id}' identifies orders"})
-        if money_metric:
+                    "columns": [order_id], "confidence": 0.75, "rationale": f"'{order_id}' identifies {name.lower()}"})
+        if money_metric and name == "Orders":
             out.append({"id": "aov", "name": "Average order value", "kind": "ratio", "format": "inr", "unit": "INR",
                         "formula": f"{money_metric['name']} / Orders", "say": ["average order value", "aov"],
                         "formula_ast": {"agg": "div", "args": [money_metric["formula_ast"], {"agg": "count_distinct", "expr": col(order_id)}]},
                         "columns": [*money_metric["columns"], order_id], "confidence": 0.6,
                         "rationale": "only after you accept both parts"})
-    customer = next((i for i in ids if CUSTOMER_RE.search(i) and i != order_id), None)
+    people = [i for i in ids if CUSTOMER_RE.search(i) and i != order_id]
+    # one person can have a new customer id on every order (Olist): the id that says 'unique', or else the one that repeats, is the person
+    repeats = {c["name"] for c in cols if c["role"] == "foreign_key"}
+    customer = min(people, key=lambda i: (not re.search(r"\b(unique|person)\b", words_of(i)), i not in repeats, people.index(i)), default=None)
     if customer:  # distinct counts never add up across groups (gold 24)
         out.append({"id": "customers", "name": "Customers", "kind": "count_distinct", "format": "num", "unit": None,
                     "formula": f"count(distinct {customer})", "say": ["customers", "distinct customers", "unique customers", "buyers"],
                     "formula_ast": {"agg": "count_distinct", "expr": col(customer)},
-                    "columns": [customer], "confidence": 0.75, "rationale": f"'{customer}' identifies customers"})
+                    "columns": [customer], "confidence": 0.75, "rationale": f"'{customer}' identifies customers",
+                    **({"note": f"People are counted by {customer}: one person can have more than one {next(p for p in people if p != customer)}."}
+                       if len(people) > 1 else {})})
     weight = next((c["name"] for c in cols if c["semantic_type"] == "weight"), None)
     counts = [c["name"] for c in sorted(cols, key=lambda c: c["semantic_type"] != "count")  # a count-named base first, then any quantity
               if c["semantic_type"] in ("count", "quantity") and c["role"] == "measure" and c.get("additive") == "additive"]
@@ -260,6 +270,30 @@ def candidate_metrics(cols: list[dict]) -> list[dict]:
                     "columns": [c["name"], w], "confidence": 0.7,
                     "rationale": f"'{w}' is a weight column" if w == weight else f"a rate is weighted by its base ('{w}'), never a plain mean"})
     return out
+
+
+CARD_VERSION = 2  # raise it when a rule above changes, so saved cards are read again
+
+
+def upgrade_card(card: dict) -> dict | None:
+    """A card saved before the rules changed, read again from its own figures (no file access). None when nothing is due."""
+    if card.get("stage") or card.get("card_version", 1) >= CARD_VERSION:
+        return None
+    cols = []
+    for c in card["columns"]:
+        if is_numeric_type(c["physical_type"]) and c["semantic_type"] in ("quantity", "count") and (is_code(c["name"]) or ends_in_id(c["name"])):
+            n = card["row_count"]
+            try:
+                lo, hi = float(c["min"]), float(c["max"])
+            except (TypeError, ValueError):  # masked, or an empty column
+                cols.append(c)
+                continue
+            new = classify({"name": c["name"], "physical_type": c["physical_type"], "n": n, "non_null": round(n * (1 - c.get("null_pct", 0) / 100)),
+                            "distinct": c["distinct"], "samples": [], "min": lo, "max": hi, "integer": lo.is_integer() and hi.is_integer(), "nonneg": lo >= 0})
+            c = {**c, **{k: new[k] for k in ("semantic_type", "role", "role_confidence", "role_candidates", "additive", "unit", "evidence")}}
+        cols.append(c)
+    metrics = candidate_metrics(cols)
+    return {**card, "card_version": CARD_VERSION, "columns": cols, "candidate_metrics": metrics, "candidate_questions": candidate_questions(cols, metrics)}
 
 
 def candidate_questions(cols: list[dict], metrics: list[dict]) -> list[str]:
