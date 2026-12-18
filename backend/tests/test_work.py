@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 import pytest
 from fastapi.testclient import TestClient
 
+from ciara.db import Dataset, SessionLocal
 from ciara.main import app
 
 ROWS = [(f"I{i}", f"2026-0{1 + i % 6}-1{i % 9}", f"C{i % 23:05d}", ["North", "South"][i % 2], 100 + i * 7, i % 5) for i in range(60)]
@@ -39,6 +40,18 @@ def test_overview_adds_up_to_the_file(client, ds):
     assert len(o["days"]) == len({r[1] for r in ROWS})  # only days that have rows
     region = next(g for g in o["groups"] if g["column"] == "region")
     assert sum(r["value"] for r in region["rows"]) == pytest.approx(NET) and sum(r["rows"] for r in region["rows"]) == 60
+
+
+def test_a_card_that_no_longer_fits_its_file_says_so(client):
+    """Cards made before headerless files were read correctly use the first row's values as column names."""
+    d = client.post("/api/datasets", files={"file": ("old_card.csv", CSV, "text/csv")}).json()["id"]
+    with SessionLocal() as s:
+        row = s.get(Dataset, d)
+        row.profile_json = {**row.profile_json, "columns": [{**c, "name": "12 High Street"} if c["name"] == "region" else c for c in row.profile_json["columns"]]}
+        s.commit()
+    for view in ("overview", "quality"):
+        r = client.get(f"/api/datasets/{d}/{view}")
+        assert r.status_code == 409 and r.json()["detail"]["code"] == "CARD_OUTDATED" and "High Street" not in r.text
 
 
 def test_monthly_dates_are_months_not_days(client):

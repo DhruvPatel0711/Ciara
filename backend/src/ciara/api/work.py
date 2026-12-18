@@ -24,7 +24,11 @@ def on_table(db: Session, ds: Dataset, fn):
     opener, _, _ = table_opener(db, ds, "", {})
     with duckdb.connect() as con:
         opener(con)
-        return fn(con, ds.profile_json)
+        try:
+            return fn(con, ds.profile_json)
+        except duckdb.BinderException:  # the saved card names columns the file does not have; the message would quote them, so it is not passed on
+            raise HTTPException(409, {"code": "CARD_OUTDATED", "message": "This file's data card was made by an older version of Ciara and no longer "
+                                      "matches the file. Upload the file again to use it."})
 
 
 @router.get("/api/datasets/{dataset_id}/overview")

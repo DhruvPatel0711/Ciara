@@ -4,6 +4,7 @@ import type { Overview as OverviewData, Quality, Work } from './api'
 import { Count, countAt } from './motion'
 import { Overview } from './Overview'
 import { BatteryColumns, ChatSheet, RangeMeter, RouteMap, StepFunnel, TickGauge } from './viz'
+import { RowQuality } from './RowQuality'
 import { YourWork } from './YourWork'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers() })
@@ -110,4 +111,10 @@ test('your questions: ask one again, switch the period, read the running count',
   expect(screen.getByText(/Last 7 days/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Set it up' }))
   expect(onWatch).toHaveBeenCalledTimes(1)  // the button sits on a card that is pressable too
+})
+
+test('a file whose saved card no longer fits it says so on Files', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: false, statusText: 'x', json: async () => ({ detail: { code: 'CARD_OUTDATED', message: 'Upload the file again to use it.' } }) })))
+  render(<RowQuality datasetId="d" />)
+  expect((await screen.findByRole('alert')).textContent).toBe('Upload the file again to use it.')
 })
