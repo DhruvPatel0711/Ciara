@@ -415,10 +415,10 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     ds = dataset_or_404(db, req.dataset_id)
     as_of = req.as_of or date.today()
     try:
-        p = plan_core(db, ds, req.question, as_of)
+        p = plan_or_broad(db, ds, req.question, as_of)
         if p["planner"] and ds.profile_json.get("data_class") in ("personal", "sensitive"):
             return {"kind": "plan", **save_plan(db, ds, req.question, as_of, p)}  # AI-read question on personal data: user approves first
-        return execute(db, ds, p["action"], as_of, p["planner"])
+        return said_broad(execute(db, ds, p["action"], as_of, p["planner"]), p)
     except (AnalysisError, StatsError) as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
 
@@ -429,7 +429,7 @@ def plan_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     ds = dataset_or_404(db, req.dataset_id)
     as_of = req.as_of or date.today()
     try:
-        p = plan_core(db, ds, req.question, as_of)
+        p = plan_or_broad(db, ds, req.question, as_of)
     except AnalysisError as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
     return save_plan(db, ds, req.question, as_of, p)
@@ -462,7 +462,7 @@ def approve_plan(plan_id: str, db: Session = Depends(get_session)):
     emit(plan_id, "running", "Calculating in the engine")
     token = current_run.set(plan_id)
     try:
-        out = execute(db, dataset_or_404(db, p["dataset_id"]), p["action"], date.fromisoformat(p["as_of"]), p["planner"])
+        out = said_broad(execute(db, dataset_or_404(db, p["dataset_id"]), p["action"], date.fromisoformat(p["as_of"]), p["planner"]), p)
     except (AnalysisError, StatsError) as e:
         emit(plan_id, "failed", f"{e.code}: {e.message}")
         raise HTTPException(422, {"code": e.code, "message": e.message})
@@ -497,7 +497,7 @@ def edit_plan(plan_id: str, req: PlanEdit, db: Session = Depends(get_session)):
     elif req.question is not None and req.sql is None:
         question = req.question
         try:
-            new = plan_core(db, ds, question, as_of)
+            new = plan_or_broad(db, ds, question, as_of)
         except AnalysisError as e:
             raise HTTPException(422, {"code": e.code, "message": e.message})
     else:
@@ -519,6 +519,46 @@ def cancel_plan(plan_id: str, db: Session = Depends(get_session)):
 def plan_card_for(card: dict, related: dict) -> dict:
     return {**card, "columns": card["columns"] + [{"name": n, "physical_type": "VARCHAR", "role": "dimension",
                                                    "semantic_type": "category"} for n in related]}
+
+
+CODE_NAME = re.compile(r"(type|id|code|class|category|kind|status|segment|channel|region)$", re.I)
+
+
+def plan_or_broad(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
+    """A question too broad to read ("all analysis") still gets an answer: a default the file supports, said up front.
+    Only NEEDS_CLARIFICATION falls back; a metric the file cannot give (METRIC_UNDEFINED) stays an honest refusal."""
+    try:
+        return plan_core(db, ds, question, as_of)
+    except AnalysisError as e:
+        if e.code != "NEEDS_CLARIFICATION":
+            raise
+        asked = e
+    card, related = ds.profile_json, related_for(db, ds)
+    if qs := card.get("candidate_questions"):
+        p, picked = plan_core(db, ds, qs[0], as_of), qs[0]
+    else:
+        cols = card["columns"]
+        few = lambda c: 2 <= (c.get("distinct") or 0) <= 12  # noqa: E731  (a code or category: a group, never an outcome)
+        measures = sorted((c for c in cols if c.get("role") == "measure" and not few(c)), key=lambda c: c.get("semantic_type") != "currency")
+        groups = sorted((c for c in cols if few(c) and (c.get("role") == "dimension" or c.get("role") == "measure")),
+                        key=lambda c: (c["distinct"] < 3, not CODE_NAME.search(c["name"]), c["distinct"]))  # a named code with 3+ values first
+        if not (measures and groups):
+            raise asked
+        outcome, group = measures[0]["name"], groups[0]["name"]
+        guard_group(db, ds, group, related)
+        p = {"action": {"action": "compare", "outcome": outcome, "group": group}, "planner": None,
+             "assumptions": ["This shows an association, not a cause."], "steps": compare_steps(outcome, group)}
+        picked = f"{outcome.replace('_', ' ')} across {group.replace('_', ' ')}"
+    p["broad"] = f"Your question was broad ({asked.message}), so Ciara answered: {picked}. Ask for something narrower to change it."
+    p["assumptions"] = [p["broad"], *p["assumptions"]]
+    return p
+
+
+def said_broad(out: dict, p: dict) -> dict:
+    """The answer to a broad question carries the note saying what was picked, so it is never read as the question asked."""
+    if p.get("broad"):
+        out["assumptions"] = [p["broad"], *out.get("assumptions", [])]
+    return out
 
 
 def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:

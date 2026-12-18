@@ -68,8 +68,11 @@ def test_planner_invented_column_and_clarify(ds, monkeypatch):
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "compare", "outcome": "loyalty_score", "group": "region"}))
     assert ask(c, i, "is loyalty different by region?").json()["detail"]["code"] == "PLAN_SCHEMA_INVALID"
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "clarify", "clarifying_question": "Which year do you mean?"}))
-    r = ask(c, i, "how were sales in that period?").json()
-    assert r["detail"] == {"code": "NEEDS_CLARIFICATION", "message": "Which year do you mean?"}
+    r = ask(c, i, "how were sales in that period?").json()  # broad: answered with the file's first suggested question, said up front
+    assert r["kind"] == "aggregate" and r["result"]["rows"]
+    assert r["assumptions"][0].startswith("Your question was broad (Which year do you mean?), so Ciara answered: net sales by ")
+    monkeypatch.setattr(analyses, "plan_json", fake({"action": "clarify", "clarifying_question": "Profit of what?"}))
+    assert ask(c, i, "profit by region").json()["detail"]["code"] == "METRIC_UNDEFINED"  # a metric the file lacks: still refused
 
 
 def test_planner_down_keeps_rules_message(ds):
@@ -118,3 +121,12 @@ def test_refusals_catch_injection_personal_lists_and_undefined_words():
     for q in ["show net sales by region", "how many customers have an email", "deleted orders by region", "list product names by region",
               "net sales by region"]:
         refuse_question(q, card)
+
+
+def test_broad_question_without_sales_compares_a_measure_across_a_category(monkeypatch):
+    rows = "\n".join(f"{['card', 'cash', 'upi'][k % 3]},{10 + k * 0.37:.2f},{k % 4 + 1}" for k in range(60))
+    with TestClient(app) as c:
+        i = c.post("/api/datasets", files={"file": ("trips.csv", ("payment_type,fare_amount,passengers\n" + rows).encode(), "text/csv")}).json()["id"]
+        monkeypatch.setattr(analyses, "plan_json", fake({"action": "clarify", "clarifying_question": "Which metric?"}))
+        r = ask(c, i, "all analysis").json()
+    assert r["assumptions"][0] == "Your question was broad (Which metric?), so Ciara answered: fare amount across payment type. Ask for something narrower to change it."
