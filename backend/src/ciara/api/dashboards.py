@@ -62,6 +62,9 @@ def rerun(db: Session, spec: dict) -> dict:
         out = extra.decompose(extra.DecomposeRequest(**spec["args"]), db)
     else:
         raise ValueError(f"unknown tile kind {kind}")
+    run = db.get(AnalysisRun, out["run_id"])
+    run.plan_json = {**run.plan_json, "tile": True}  # a re-run by the Board, not a question someone asked
+    db.commit()
     return {**out, "data_ends": ends.isoformat() if ends else None}
 
 
@@ -69,7 +72,8 @@ def entry_of(out: dict) -> dict:
     errors = out.get("errors") or []
     return {"run_id": out["run_id"], "status": "failed" if errors else "complete", "values": tile_values(out),
             "error": errors[0] if errors else None, "period": tile_period(out), "data_ends": out["data_ends"],
-            "at": now().isoformat(), "changes": None, "chart": out.get("chart")}
+            "at": now().isoformat(), "changes": None, "chart": out.get("chart"),
+            "shares": (out["result"].get("metadata") or {}).get("shares")}
 
 
 def error_of(e: Exception) -> dict:
@@ -92,8 +96,8 @@ def run_tile(db: Session, tile: DashboardTile) -> dict:
         entry["changes"] = changes(prev["values"], entry["values"])
         if prev.get("period") != entry["period"]:  # the calendar moved on: before and now cover different periods
             entry["period_moved"] = {"from": prev.get("period"), "to": entry["period"]}
-    # only the newest entry keeps its chart, so a long history stays small; reassign: JSON columns miss in-place edits
-    tile.history = [*({k: v for k, v in h.items() if k != "chart"} for h in tile.history), entry][-HISTORY_KEEP:]
+    # only the newest entry keeps its chart and shares, so a long history stays small; reassign: JSON columns miss in-place edits
+    tile.history = [*({k: v for k, v in h.items() if k not in ("chart", "shares")} for h in tile.history), entry][-HISTORY_KEEP:]
     db.commit()
     return entry
 

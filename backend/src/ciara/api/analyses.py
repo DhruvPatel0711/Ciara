@@ -331,6 +331,8 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
     res["sampled"] = bool(sample)
     for r in res.get("describe", []):
         r[req.group] = r.pop("g")
+    meds = {str(r[req.group]): r["median"] for r in res.get("describe", [])}
+    res["gaps"] = {a: {b: meds[b] - meds[a] for b in meds} for a in meds}  # gaps[a][b]: how far median b is above median a
     claim, derived = stats_claim(res, req.outcome, req.group, unit)
     evidence = {"stats": res, "derived": derived}
     step("validating", "Checking the chart and every number in the sentence")

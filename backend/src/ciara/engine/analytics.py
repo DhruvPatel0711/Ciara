@@ -38,8 +38,12 @@ def cohort_retention(con: duckdb.DuckDBPyConnection, customer: str, date_col: st
             break
         active = sum(n for co, kk, n in cells if kk == k and observable[co] >= k)
         pooled.append({"month": k, "at_risk": at_risk, "active": active, "retention": active / at_risk})
+    days = [n for (n,) in con.execute(f"SELECT count(DISTINCT {d}::DATE) FROM t WHERE {c} IS NOT NULL AND {d} IS NOT NULL GROUP BY {c}").fetchall()]
+    bought = [n for n in (sum(x >= k for x in days) for k in range(1, 5)) if n]
+    repeat = [{"times": k + 1, "customers": n, "left": n - bought[k + 1] if k + 1 < len(bought) else None,
+               "share_of": [n / b for b in bought]} for k, n in enumerate(bought)]  # share_of[j]: against the customers of step j
     width = max((len(r) - 2 for r in rows), default=0)
-    return {"columns": ["cohort", "customers", *[f"month_{k}" for k in range(width)]], "rows": rows, "pooled": pooled,
+    return {"columns": ["cohort", "customers", *[f"month_{k}" for k in range(width)]], "rows": rows, "pooled": pooled, "repeat": repeat,
             "last_month": last.strftime("%Y-%m"), "total_customers": sum(sizes.values())}
 
 

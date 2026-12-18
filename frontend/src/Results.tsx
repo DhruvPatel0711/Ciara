@@ -1,4 +1,4 @@
-import type { Analysis, CohortRun, CompareRun, DecompositionRun, Guard, Planner, ReportRun, Run, SqlRun } from './api'
+import type { Analysis, CohortRun, CompareRun, DecompositionRun, Guard, Planner, ReportRun, Run, SqlRun, Stop } from './api'
 import { useState } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
@@ -8,7 +8,8 @@ import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, 
 import { api } from './api'
 import { Busy } from './Busy'
 import { Chart } from './Chart'
-import { Reveal } from './motion'
+import { Count, Reveal } from './motion'
+import { BatteryColumns, ChatSheet, IconCapsules, OverlapBlocks, RouteMap, StepFunnel, type Cell } from './viz'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
 const num = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
@@ -81,29 +82,25 @@ function Method({ title = 'How this was calculated', open, children }: { title?:
 }
 
 function AggregateView({ run }: { run: Analysis }) {
-  const metricId = run.result.metadata.metric_id
+  const meta = run.result.metadata, metricId = meta.metric_id
   const group = run.result.columns[0]
-  const change = run.result.metadata.pct_change  // period change: % of the current period against each earlier one
-  const forecast = run.result.metadata.model != null  // A2: history rows, then forecast rows with a 95% range
+  const change = meta.pct_change  // period change: % of the current period against each earlier one
+  const forecast = meta.model != null  // A2: history rows, then forecast rows with a 95% range
+  const rows = run.result.rows
+  const cells = rows.map((r): Cell[] => [
+    { text: `${r[group] ?? '—'}${r.kind === 'forecast' ? ' (forecast)' : ''}` },
+    { text: r[metricId] === null ? '—' : inr.format(Number(r[metricId])), value: r[metricId], n: true },
+    ...(change ? [{ text: r.key === 'current' || change[String(r.key)] == null ? '—' : pct.format(change[String(r.key)]!), value: change[String(r.key)], n: true }] : []),
+    ...(forecast ? [{ text: r.lo == null ? '—' : `${inr.format(Number(r.lo))} to ${inr.format(Number(r.hi))}`, n: true }] : []),
+    { text: r.row_count == null ? '—' : Number(r.row_count).toLocaleString('en-IN'), n: true },
+  ])
+  const values = rows.map((r) => Number(r[metricId])), few = !change && !forecast && rows.length >= 2 && rows.length <= 6 && values.every((x) => x > 0)
   return (
     <>
-      <p className="answer"><Reveal text={run.sentence} /></p>
+      <ChatSheet title={run.chart.spec.title} sentence={run.sentence} spans={run.spans} rows={cells} lead={{ column: 1, row: values.indexOf(Math.max(...values)) }}
+        columns={[group, `${meta.metric} (₹)`, ...(change ? ['Current vs this period'] : []), ...(forecast ? ['95% range'] : []), 'Rows']} />
       <Warnings items={run.warnings ?? []} />
-      <Table>
-        <caption>{run.chart.spec.title}</caption>
-        <TableHeader><Tr><Th>{group}</Th><Th className="n">{run.result.metadata.metric} (₹)</Th>{change && <Th className="n">Current vs this period</Th>}
-          {forecast && <Th className="n">95% range</Th>}<Th className="n">Rows</Th></Tr></TableHeader>
-        <TableBody>
-          {run.result.rows.map((r) => (
-            <Tr key={String(r[group])}>
-              <Td>{r[group]}{r.kind === 'forecast' ? ' (forecast)' : ''}</Td><Td className="n">{r[metricId] === null ? '—' : inr.format(Number(r[metricId]))}</Td>
-              {change && <Td className="n">{r.key === 'current' || change[String(r.key)] == null ? '—' : pct.format(change[String(r.key)]!)}</Td>}
-              {forecast && <Td className="n">{r.lo == null ? '—' : `${inr.format(Number(r.lo))} to ${inr.format(Number(r.hi))}`}</Td>}
-              <Td className="n">{r.row_count == null ? '—' : Number(r.row_count).toLocaleString('en-IN')}</Td>
-            </Tr>
-          ))}
-        </TableBody>
-      </Table>
+      {few && <IconCapsules label={run.chart.spec.title} format={meta.format ?? 'inr'} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}
       <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />
       <Checks items={Object.entries(run.checks)} />
       {run.assumptions.length > 0 && <ul className="muted">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
@@ -117,9 +114,12 @@ function CompareView({ run }: { run: CompareRun }) {
   const e = r.effect
   const money = run.unit === 'INR' ? inr : num  // ₹ only when the outcome is money
   const groupKey = r.describe?.[0] ? Object.keys(r.describe[0]).find((k) => !['n', 'mean', 'sd', 'median', 'q1', 'q3'].includes(k)) : undefined
+  const groups = groupKey && r.gaps && r.describe!.length >= 2 && r.describe!.length <= 8 ? r.describe!.map((d) => ({ name: String(d[groupKey]), value: Number(d.median) })) : null
+  const medians = groups?.every((g) => g.value > 0) ? groups : null  // a level cannot show a zero or negative median
   return (
     <>
       <p className="answer"><Reveal text={run.sentence} /></p>
+      {medians && <div><h3 className="sub">Median by {groupKey}</h3><BatteryColumns label={`Median by ${groupKey}`} rows={medians} gaps={r.gaps!} format={run.unit === 'INR' ? 'inr' : 'num'} /></div>}
       {run.chart && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
       <Method title="How this was tested" open>
         <p>
@@ -129,10 +129,10 @@ function CompareView({ run }: { run: CompareRun }) {
         <Table>
           <caption>Test result</caption>
           <TableBody>
-            <Tr><Th scope="row">Rows used</Th><Td className="n">{r.n.toLocaleString('en-IN')}{r.n_dropped_missing_or_suppressed ? ` (${r.n_dropped_missing_or_suppressed.toLocaleString('en-IN')} left out)` : ''}{r.sampled ? ' · sampled' : ''}</Td></Tr>
-            <Tr><Th scope="row">Gap ({e.kind.replace(/_/g, ' ')})</Th><Td className="n">{e.value === null ? '—' : money.format(e.value)}{e.ci_low !== undefined && ` (95% range ${money.format(e.ci_low)} to ${money.format(e.ci_high!)})`}</Td></Tr>
-            {e.standardized && <Tr><Th scope="row">{SIZE[e.standardized.name] ?? e.standardized.name.replace(/_/g, ' ')}</Th><Td className="n">{e.standardized.value === null ? '—' : e.standardized.value.toFixed(2)}</Td></Tr>}
-            <Tr><Th scope="row">{P_WORDS} ({r.test.name} p-value)</Th><Td className="n">{p(r.test.p)}</Td></Tr>
+            <Tr><Th scope="row">Rows used</Th><Td className="n"><Count>{r.n.toLocaleString('en-IN')}{r.n_dropped_missing_or_suppressed ? ` (${r.n_dropped_missing_or_suppressed.toLocaleString('en-IN')} left out)` : ''}{r.sampled ? ' · sampled' : ''}</Count></Td></Tr>
+            <Tr><Th scope="row">Gap ({e.kind.replace(/_/g, ' ')})</Th><Td className="n"><Count>{e.value === null ? '—' : money.format(e.value)}{e.ci_low !== undefined && ` (95% range ${money.format(e.ci_low)} to ${money.format(e.ci_high!)})`}</Count></Td></Tr>
+            {e.standardized && <Tr><Th scope="row">{SIZE[e.standardized.name] ?? e.standardized.name.replace(/_/g, ' ')}</Th><Td className="n"><Count>{e.standardized.value === null ? '—' : e.standardized.value.toFixed(2)}</Count></Td></Tr>}
+            <Tr><Th scope="row">{P_WORDS} ({r.test.name} p-value)</Th><Td className="n"><Count>{p(r.test.p)}</Count></Td></Tr>
           </TableBody>
         </Table>
         {r.describe && groupKey && (
@@ -142,8 +142,8 @@ function CompareView({ run }: { run: CompareRun }) {
             <TableBody>
               {r.describe.map((d) => (
                 <Tr key={String(d[groupKey])}>
-                  <Td>{d[groupKey]}</Td><Td className="n">{Number(d.n).toLocaleString('en-IN')}</Td><Td className="n">{money.format(Number(d.median))}</Td>
-                  <Td className="n">{money.format(Number(d.mean))}</Td><Td className="n">{money.format(Number(d.q1))}–{money.format(Number(d.q3))}</Td>
+                  <Td>{d[groupKey]}</Td><Td className="n"><Count>{Number(d.n).toLocaleString('en-IN')}</Count></Td><Td className="n"><Count>{money.format(Number(d.median))}</Count></Td>
+                  <Td className="n"><Count>{money.format(Number(d.mean))}</Count></Td><Td className="n"><Count>{money.format(Number(d.q1))}–{money.format(Number(d.q3))}</Count></Td>
                 </Tr>
               ))}
             </TableBody>
@@ -159,8 +159,8 @@ function CompareView({ run }: { run: CompareRun }) {
             <TableBody>
               {r.segments.map((x) => (
                 <Tr key={x.segment}>
-                  <Td>{x.segment}</Td><Td className="n">{money.format(x.mean_a)}</Td><Td className="n">{money.format(x.mean_b)}</Td>
-                  <Td className="n">{money.format(x.difference)}</Td><Td className="n">{x.n.toLocaleString('en-IN')}</Td>
+                  <Td>{x.segment}</Td><Td className="n"><Count>{money.format(x.mean_a)}</Count></Td><Td className="n"><Count>{money.format(x.mean_b)}</Count></Td>
+                  <Td className="n"><Count>{money.format(x.difference)}</Count></Td><Td className="n"><Count>{x.n.toLocaleString('en-IN')}</Count></Td>
                 </Tr>
               ))}
             </TableBody>
@@ -169,7 +169,7 @@ function CompareView({ run }: { run: CompareRun }) {
         {r.posthoc && r.posthoc.length > 0 && (
           <Table>
             <caption>Pairwise comparisons (p-values, Holm-adjusted)</caption>
-            <TableBody>{r.posthoc.map((x) => <Tr key={x.a + x.b}><Td>{x.a} vs {x.b}</Td><Td className="n">{p(x.p)} → adjusted {p(x.p_adjusted)}</Td></Tr>)}</TableBody>
+            <TableBody>{r.posthoc.map((x) => <Tr key={x.a + x.b}><Td>{x.a} vs {x.b}</Td><Td className="n"><Count>{p(x.p)} → adjusted {p(x.p_adjusted)}</Count></Td></Tr>)}</TableBody>
           </Table>
         )}
       </Method>
@@ -179,6 +179,7 @@ function CompareView({ run }: { run: CompareRun }) {
   )
 }
 
+const COUNTED = 40  // rows of a long table that count up; the rest are below the fold and show at once
 function SqlView({ run }: { run: SqlRun }) {
   const r = run.result
   return (
@@ -190,7 +191,7 @@ function SqlView({ run }: { run: SqlRun }) {
           <TableHeader><Tr>{r.columns.map((c) => <Th key={c}>{c}</Th>)}</Tr></TableHeader>
           <TableBody>
             {r.rows.map((row, i) => (
-              <Tr key={i}>{r.columns.map((c) => <Td key={c} className={typeof row[c] === 'number' ? 'n' : undefined}>{typeof row[c] === 'number' ? num.format(row[c] as number) : (row[c] ?? '—')}</Td>)}</Tr>
+              <Tr key={i}>{r.columns.map((c) => <Td key={c} className={typeof row[c] === 'number' ? 'n' : undefined}>{typeof row[c] !== 'number' ? (row[c] ?? '—') : i < COUNTED ? <Count>{num.format(row[c] as number)}</Count> : num.format(row[c] as number)}</Td>)}</Tr>
             ))}
           </TableBody>
         </Table>
@@ -203,11 +204,13 @@ function SqlView({ run }: { run: SqlRun }) {
 
 function CohortView({ run }: { run: CohortRun }) {
   const r = run.result
-  const months = r.columns.filter((c) => c.startsWith('month_'))
+  const months = r.columns.filter((c) => c.startsWith('month_')), later = r.pooled.filter((x) => x.month > 0).slice(0, 4)
   return (
     <>
       <p className="answer">Share of each monthly cohort still buying in each later month.</p>
-      <p className="muted">{r.total_customers.toLocaleString('en-IN')} customers · data to {r.last_month}</p>
+      <p className="muted"><Count>{r.total_customers.toLocaleString('en-IN')}</Count> customers · data to {r.last_month}</p>
+      {later.length > 1 && <div><h3 className="sub">Who came back, by month</h3><OverlapBlocks rows={later} /></div>}
+      {r.repeat && r.repeat.length > 1 && <div><h3 className="sub">Where customers stop buying</h3><StepFunnel steps={r.repeat} /></div>}
       <Wide label="Retention by cohort">
         <Table>
           <caption>Retention by cohort (share of the cohort active)</caption>
@@ -215,7 +218,7 @@ function CohortView({ run }: { run: CohortRun }) {
           <TableBody>
             {r.rows.map((row) => (
               <Tr key={row.cohort}>
-                <Td>{row.cohort}</Td><Td className="n">{Number(row.customers).toLocaleString('en-IN')}</Td>
+                <Td>{row.cohort}</Td><Td className="n"><Count>{Number(row.customers).toLocaleString('en-IN')}</Count></Td>
                 {months.map((m) => <Td key={m} className="n">{row[m] === undefined ? '' : pct.format(Number(row[m]))}</Td>)}
               </Tr>
             ))}
@@ -227,7 +230,7 @@ function CohortView({ run }: { run: CohortRun }) {
         <TableHeader><Tr><Th>Month</Th><Th className="n">At risk</Th><Th className="n">Active</Th><Th className="n">Retention</Th></Tr></TableHeader>
         <TableBody>
           {r.pooled.map((x) => (
-            <Tr key={x.month}><Td>{x.month}</Td><Td className="n">{x.at_risk.toLocaleString('en-IN')}</Td><Td className="n">{x.active.toLocaleString('en-IN')}</Td><Td className="n">{pct.format(x.retention)}</Td></Tr>
+            <Tr key={x.month}><Td>{x.month}</Td><Td className="n"><Count>{x.at_risk.toLocaleString('en-IN')}</Count></Td><Td className="n"><Count>{x.active.toLocaleString('en-IN')}</Count></Td><Td className="n"><Count>{pct.format(x.retention)}</Count></Td></Tr>
           ))}
         </TableBody>
       </Table>
@@ -250,10 +253,10 @@ function DecompositionView({ run }: { run: DecompositionRun }) {
       <Table>
         <caption>Bridge from base to current</caption>
         <TableBody>
-          <Tr><Th scope="row">Base period</Th><Td className="n">{inr.format(t.base)}</Td></Tr>
-          {EFFECTS.map((k) => <Tr key={k}><Th scope="row">{cap(k)}</Th><Td className="n">{signed(t[k])}</Td></Tr>)}
-          <Tr><Th scope="row">Current period</Th><Td className="n">{inr.format(t.current)}</Td></Tr>
-          <Tr><Th scope="row">Total change</Th><Td className="n">{signed(t.change)}</Td></Tr>
+          <Tr><Th scope="row">Base period</Th><Td className="n"><Count>{inr.format(t.base)}</Count></Td></Tr>
+          {EFFECTS.map((k) => <Tr key={k}><Th scope="row">{cap(k)}</Th><Td className="n"><Count>{signed(t[k])}</Count></Td></Tr>)}
+          <Tr><Th scope="row">Current period</Th><Td className="n"><Count>{inr.format(t.current)}</Count></Td></Tr>
+          <Tr><Th scope="row">Total change</Th><Td className="n"><Count>{signed(t.change)}</Count></Td></Tr>
         </TableBody>
       </Table>
       <Wide label="By item">
@@ -263,8 +266,8 @@ function DecompositionView({ run }: { run: DecompositionRun }) {
           <TableBody>
             {r.rows.map((x) => (
               <Tr key={x.item}>
-                <Td>{x.item}</Td><Td className="n">{inr.format(x.revenue_base)}</Td><Td className="n">{inr.format(x.revenue_current)}</Td>
-                {EFFECTS.map((k) => <Td key={k} className="n">{signed(x[k])}</Td>)}<Td className="n">{signed(x.change)}</Td>
+                <Td>{x.item}</Td><Td className="n"><Count>{inr.format(x.revenue_base)}</Count></Td><Td className="n"><Count>{inr.format(x.revenue_current)}</Count></Td>
+                {EFFECTS.map((k) => <Td key={k} className="n">{signed(x[k])}</Td>)}<Td className="n"><Count>{signed(x.change)}</Count></Td>
               </Tr>
             ))}
           </TableBody>
@@ -296,7 +299,7 @@ function ReportView({ run }: { run: ReportRun }) {
           <Table>
             <caption>{t.caption}</caption>
             <TableHeader><Tr>{t.columns.map((c) => <Th key={c.key} className={c.style === 'text' ? undefined : 'n'}>{c.label}</Th>)}</Tr></TableHeader>
-            <TableBody>{t.rows.map((row, i) => <Tr key={i}>{t.columns.map((c) => <Td key={c.key} className={c.style === 'text' ? undefined : 'n'}>{cell(row[c.key], c.style)}</Td>)}</Tr>)}</TableBody>
+            <TableBody>{t.rows.map((row, i) => <Tr key={i}>{t.columns.map((c) => <Td key={c.key} className={c.style === 'text' ? undefined : 'n'}>{c.style === 'text' || i >= COUNTED ? cell(row[c.key], c.style) : <Count>{cell(row[c.key], c.style)}</Count>}</Td>)}</Tr>)}</TableBody>
           </Table>
         </Wide>
       ))}
@@ -305,6 +308,15 @@ function ReportView({ run }: { run: ReportRun }) {
       <Exports url={run.report_url} errors={[]} />
     </>
   )
+}
+
+/** Where the answer came from: asked for only when opened. */
+function Route({ runId }: { runId: string }) {
+  const [stops, setStops] = useState<Stop[] | null>(null), [error, setError] = useState<string | null>(null)
+  const load = (open: boolean) => { if (open && !stops) { setError(null); api.route(runId).then((x) => setStops(x.stops)).catch((e) => setError((e as Error).message)) } }
+  return <Collapsible className="stats-detail" trigger="Where this answer came from" defaultIsOpen={false} onOpenChange={load}>
+    {stops ? <RouteMap stops={stops} /> : error ? <p className="muted">{error}</p> : <p className="working"><Busy activity="check" /></p>}
+  </Collapsible>
 }
 
 /** Pin a finished run to the dashboard; the server re-runs it once and refuses it if it cannot replay. */
@@ -342,6 +354,7 @@ export function Result({ run, pinned, onPinned }: { run: Run; pinned?: boolean; 
       {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} />
         : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} />
         : run.kind === 'report' ? <ReportView run={run} /> : <AggregateView run={run} />}
+      <Route key={`route ${run.run_id}`} runId={run.run_id} />
       {!blocked && run.kind !== 'report' && <Pin key={run.run_id} runId={run.run_id} pinned={pinned} onPinned={onPinned} />}
     </div>
   )

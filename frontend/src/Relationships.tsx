@@ -5,6 +5,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Busy } from './Busy'
 import { Figure } from './Figure'
 import { api, type JoinPreview, type Relationship } from './api'
+import { Count } from './motion'
 
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`
 const inr = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 })
@@ -109,15 +110,15 @@ export function Relationships() {
             </div>
             <small className="muted">
               {pct(r.evidence.left_in_right)} of {r.left_filename} keys found in {r.right_filename} ·{' '}
-              {r.evidence.overlap.toLocaleString('en-IN')} shared values
+              <Count>{r.evidence.overlap.toLocaleString('en-IN')}</Count> shared values
               {r.evidence.unmatched_left_examples.length > 0 && <> · not found: {r.evidence.unmatched_left_examples.join(', ')}</>}
             </small>
             {!r.approved && <div><Button size="sm" label="Check join" isDisabled={busy} onClick={() => check(r.id)} /></div>}
             {open === r.id && preview && (
               <div className="preview">
                 <p>
-                  Rows {preview.rows_before.toLocaleString('en-IN')} → {preview.rows_after.toLocaleString('en-IN')} ·
-                  rows with no match {preview.unmatched_left_rows.toLocaleString('en-IN')}
+                  Rows <Count>{preview.rows_before.toLocaleString('en-IN')}</Count> → <Count>{preview.rows_after.toLocaleString('en-IN')}</Count> ·
+                  rows with no match <Count>{preview.unmatched_left_rows.toLocaleString('en-IN')}</Count>
                 </p>
                 {preview.totals.length > 0 && (
                   <Table density="compact">
@@ -126,7 +127,7 @@ export function Relationships() {
                     <TableBody>
                       {preview.totals.map((t) => (
                         <Tr key={t.measure} className={t.after !== t.before ? 'bad' : undefined}>
-                          <Td>{t.measure}</Td><Td className="n">{inr.format(t.before)}</Td><Td className="n">{inr.format(t.after)}</Td>
+                          <Td>{t.measure}</Td><Td className="n"><Count>{inr.format(t.before)}</Count></Td><Td className="n"><Count>{inr.format(t.after)}</Count></Td>
                         </Tr>
                       ))}
                     </TableBody>

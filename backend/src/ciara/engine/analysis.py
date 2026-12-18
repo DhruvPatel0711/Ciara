@@ -315,6 +315,8 @@ def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str],
             raise AnalysisError("RECONCILIATION_FAILED", f"Group total {group_sum} ≠ independent total {total}.")
     else:
         reconciled = None  # distinct counts and ratios do not add up: the overall value is computed over all rows at once
+    values = [r[args.metric] or 0 for r in result_rows]
+    has_shares = metric["additive"] and float(total) > 0 and min(values) >= 0  # parts of a whole need a whole and no negative part
     return {
         "kind": "result_table",
         "join": join if isinstance(join, dict) and "unmatched" in join else None,
@@ -325,6 +327,7 @@ def aggregate_metric(args: AggregateMetricArgs, metric: dict, columns: set[str],
             "unit": metric["unit"], "format": metric["format"], "kind": metric["kind"], "additive": metric["additive"],
             "sum_of_groups": group_sum, "period": args.period.model_dump() if args.period else None,
             "rows_in_scope": int(total_rows), "total": float(total), "reconciled": reconciled, "sql": sql,
+            "shares": {str(r[args.group_by[0]]): v / float(total) for r, v in zip(result_rows, values)} if has_shares else None,
             "params": params,
         },
     }

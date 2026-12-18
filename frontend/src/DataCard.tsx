@@ -4,6 +4,7 @@ import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, 
 import type { Profile } from './api'
 import { Chart, type Layout, type Trace } from './Chart'
 import { cellText, typeText } from './format'
+import { Count } from './motion'
 
 /** The read-only part of a full data card: suggested metrics, missing values and the column profile.
  *  Files shows it under cleaning and new data; Chat shows it in a side sheet. */
@@ -43,8 +44,8 @@ export function DataCard({ profile }: { profile: Profile }) {
                   {c.role.replace('_', ' ')}
                   {c.needs_confirmation && <> <Badge variant="warning" label="check this" /></>}
                 </Td>
-                <Td>{typeText(c.physical_type)}</Td><Td className="n">{c.null_pct.toFixed(1)}</Td>
-                <Td className="n">{c.distinct.toLocaleString('en-IN')}</Td><Td className="n">{cellText(c.min, c.unit)}</Td><Td className="n">{cellText(c.q50, c.unit)}</Td><Td className="n">{cellText(c.max, c.unit)}</Td>
+                <Td>{typeText(c.physical_type)}</Td><Td className="n"><Count>{c.null_pct.toFixed(1)}</Count></Td>
+                <Td className="n"><Count>{c.distinct.toLocaleString('en-IN')}</Count></Td><Td className="n"><Count>{cellText(c.min, c.unit)}</Count></Td><Td className="n"><Count>{cellText(c.q50, c.unit)}</Count></Td><Td className="n"><Count>{cellText(c.max, c.unit)}</Count></Td>
               </Tr>
             ))}
           </TableBody>

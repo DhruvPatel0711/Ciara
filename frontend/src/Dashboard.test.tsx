@@ -79,3 +79,17 @@ test('a bar tile leads with the highest row and ranks the rest from the engine c
   await screen.findByRole('list', { name: 'net sales by region, ranked' })
   expect(avg.querySelector('.share')).toBeNull()  // an average has no share of a whole
 })
+
+test('a tile whose run carries the engine shares names each part of the total', async () => {
+  const last = { run_id: 'r', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null, changes: null, shares: { North: 0.956, South: 0.044 },
+    chart: { spec: { title: 't', alt_text: 'Bar chart', encoding: { y: { column: 'net_sales' } } }, figure: { data: [{ type: 'bar', x: ['South', 'North'], y: [7, 150.5], text: ['₹7', '₹151'] }], layout: {} } } }
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board(last) })))
+  render(<Dashboard />)
+  const rows = () => within(screen.getByRole('group', { name: 'net sales by region, share of the total' })).getAllByRole('button').map((b) => b.textContent)
+  await screen.findByRole('group', { name: 'net sales by region, share of the total' })
+  expect(rows()).toEqual(['North 95.6%', 'South 4.4%'])
+  fireEvent.click(screen.getByRole('button', { name: 'Amounts' }))
+  expect(rows()).toEqual(['North ₹151', 'South ₹7'])
+  fireEvent.click(screen.getByRole('button', { name: /^South/ }))
+  expect(document.querySelector('.ring-plot p')!.textContent).toBe('₹7South')  // the centre follows the part you pick
+})

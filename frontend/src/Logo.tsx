@@ -1,16 +1,10 @@
-import type { Palette } from './palettes'
-
-// Ciara's mark: four rising bars, one per golden-rule swatch of a palette. The accent swatch is too light for a
-// light page and the dark swatch too dark for a dark page, so each bar carries a text-colour outline (see Logo.test).
-const BARS = [['dark', 8], ['main', 12], ['light', 16], ['accent', 20]] as const
-
-export function LogoMark({ swatches, size = 24 }: { swatches: Palette['swatches']; size?: number }) {
+// Ciara's mark: a C made from the donut, its gap closed by one part in the data colour. It draws with the theme's own
+// colours, so it follows the palette and the mode by itself. public/favicon.svg is the same drawing.
+export function LogoMark({ size = 28 }: { size?: number }) {
   return (
-    <svg className="logo-mark" viewBox="0 0 24 24" width={size} height={size} aria-hidden="true">
-      {BARS.map(([k, h], i) => (
-        <rect key={k} x={1.5 + i * 5.5} y={22.5 - h} width={4} height={h} rx={1.25} fill={swatches[k]}
-          stroke="currentColor" strokeWidth={1} vectorEffect="non-scaling-stroke" />
-      ))}
+    <svg className="logo-mark" viewBox="0 0 34 34" width={size} height={size} fill="none" strokeWidth="5.5" strokeLinecap="round" aria-hidden="true">
+      <path d="M25.5 8.5A12 12 0 1 0 25.5 25.5" stroke="var(--color-accent)" />
+      <path d="M29 15.2A12 12 0 0 1 29 18.8" stroke="var(--color-success)" />
     </svg>
   )
 }

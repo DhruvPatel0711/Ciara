@@ -217,7 +217,7 @@ components:
 Ciara is a local analyst for one person: a messy CSV goes in, and checked numbers, charts and an evidence-linked
 report come out. The look is a soft grey canvas with white, borderless, large-cornered cards; the figure leads, and
 numbers in tables are set in a mono face so columns line up. The name points to a mountain range, so the palette has three colours,
-each with one job. The layout is a left sidebar (screens), a centre (work) and, in Chat, a right pane (data card).
+each with one job. The layout is a centre (work) with a floating nav and, in Chat, a right pane (data card).
 
 Light mode comes first. Dark mode uses the same roles with the `-dark` values. The choice is saved in
 localStorage (`ciara-theme`); with no saved choice the OS preference decides. Astryx sets `data-theme` on `<html>`,
@@ -268,9 +268,10 @@ grouping and ₹.
 ## Layout
 
 A 4 px grid: spacing tokens 4, 8, 12, 16, 20, 24, 32 (`--spacing-1` to `--spacing-8`). Panes pad 16 px, the centre
-pane 24 px. The nav is a floating bar at the bottom of every screen. The chat composer stays above it from 64rem, unless
+pane 24 px. The top has no strip: the mark (a C made from the donut) and the word Ciara start a path that
+names the screen and the open file. The nav is a floating bar at the bottom of every screen. The chat composer stays above it from 64rem, unless
 the window is under 48rem tall. Files shows the list as a grid of large type icons. The analysis tools ask one plain
-question at a time, with the likely answer already picked; rare settings sit under More options. A Board tile leads with its highest row, then a share strip (only for metrics that add up),
+question at a time, with the likely answer already picked; rare settings sit under More options. A Board tile leads with its highest row, then, for a metric that adds up, a ring of its parts (a share strip above 6 groups),
 then the chart beside the ranked rows. Meters and strips are drawn from engine values; the UI never states a number it
 worked out itself.
 
@@ -283,8 +284,10 @@ for things that float over content: popovers, dialogs, the chart tooltip and the
 
 Radius 4 px for small controls, 10 px for buttons and rows, 18 px for cards, full for chips, strips and tags. Lines are 1 px; the selected state and
 the planner note may use a 2 px Indigo edge. Motion: 200 ms or less, ease-out, colour and opacity only; all of it
-stops under `prefers-reduced-motion`. Exceptions (U7): Count Up and the Decrypted Text wordmark are one-time entrances
-of 600 ms, and the Star Border on the Ask button is an ambient colour loop that stops while the button is disabled.
+stops under `prefers-reduced-motion`. Exceptions (U7, widened in X3): every number counts up when it
+appears and runs on from its old value when it changes, in 600 ms (160 ms when the pointer drives it), and ends on the exact
+text; a screen reader hears only the final value. Dates, times, codes and axis labels stay still. The Decrypted Text wordmark is
+a one-time entrance of 600 ms, and the Star Border on the Ask button is an ambient colour loop that stops while the button is disabled.
 Exception (V2): the nav's active pill slides by `transform`, 200 ms ease-out.
 Exception (V5): the chat's data card opens in the Astryx Drawer, which slides in from the end edge by its own
 `transform`; the global reduced-motion rule stops it, so it lands open.
@@ -296,6 +299,12 @@ presentational only; the engine's numbers and timing are unchanged.
 
 ## Components
 
+- **The X3 set** (`src/viz.tsx`, `Overview.tsx`, `YourWork.tsx`, `PromptBox.tsx`, `BlobSwitch.tsx`, styles in `viz.css` under `.viz`):
+  21 components from the user's references. `docs/ui/x3-placement.md` says where each one lives and which engine field feeds it.
+  Shared rules: one item lit by hover or focus, one kept by a click, arrow keys inside, Escape lets go, a kept item gets an
+  outline and weight. They may move by `transform` and `scale`, 200 ms or less. They draw widths from engine values and never
+  state a number they worked out. Don't put an Astryx control inside `.viz`.
+- **Theme spread**: switching the theme may take 700 ms, spreading from the switch; reduced motion swaps it at once.
 - **Button**: secondary by default (surface fill, `line-control` edge). The one main action on a screen is primary
   (Indigo fill). Disabled shows `--color-text-disabled` and says what it waits for in nearby text.
 - **Focus**: a 2 px Indigo outline, offset 2 px, on every focusable element (`:focus-visible`).

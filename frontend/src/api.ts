@@ -65,6 +65,7 @@ export type CompareRun = {
     describe?: Record<string, string | number>[]
     posthoc?: { a: string; b: string; p: number; p_adjusted: number }[]
     srm?: { p: number; observed: Record<string, number>; expected: Record<string, number> } | null
+    gaps?: Record<string, Record<string, number>>  // gaps[a][b]: how far the median of b is above a
     segments?: { segment: string; a: string; b: string; mean_a: number; mean_b: number; difference: number; n: number }[]
   }
   sentence: string
@@ -90,6 +91,7 @@ export type CohortRun = {
   result: {
     columns: string[]; rows: Record<string, string | number>[]; method: string; last_month: string; total_customers: number
     pooled: { month: number; at_risk: number; active: number; retention: number }[]
+    repeat?: Repeat[]  // customers who bought on at least 1, 2, 3, 4 days
   }
 }
 export type Bridge = { volume: number; price: number; new: number; lost: number }
@@ -130,14 +132,41 @@ export type Analysis = {
   planner: Planner
   run_id: string
   assumptions: string[]
-  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string } }
+  result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; format?: string; shares?: Record<string, number> | null } }
   warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
   chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } }
   sentence: string
+  spans?: Span[]
   checks: Record<string, boolean>
   errors: { code: string; message: string }[]
   report_url: string | null
 }
+/** One bound value in an answer's sentence: where it stands in the text and the raw value the engine put there. */
+export type Span = { token: string; start: number; end: number; value: string | number | null; shown: string }
+export type Overview = {
+  metrics: { id: string; name: string; format: string }[]
+  days: { day: string; values: Record<string, number> }[]
+  months: { month: string; values: Record<string, number> }[]
+  averages: Record<string, number>
+  weekdays: { name: string; value: number }[]
+  groups: { column: string; rows: { name: string; rows: number; value: number }[] }[]
+}
+export type Quality = {
+  rows: number; filled_share: number | null
+  zones: { name: string; lo: number; hi: number; rows: number; more: number; examples: { row: number; missing: string[] }[] }[]
+  columns: { name: string; filled: number; share: number }[]
+}
+export type WorkItem = { id: string; at: string; question: string; ask: string | null; state: 'checked' | 'waiting' | 'failed'; dataset_id: string | null
+  filename: string | null; rows: number | null; problem: string | null; sentence: string | null; report_url: string | null }
+export type Work = {
+  total: number
+  states: { name: string; count: number; share: number }[]
+  files: Record<'Monthly' | 'Weekly', { count: number; delta: number; days: number; items: string[]; more: number }>
+  tally: { name: string; count: number; ticks: number[]; items: string[]; more: number }[]
+  recent: WorkItem[]
+}
+export type Stop = { kind: 'file' | 'clean' | 'side' | 'join' | 'answer' | 'report'; name: string; did: string; at: string | null; rows: number | null; from: number[] }
+export type Repeat = { times: number; customers: number; left: number | null; share_of: number[] }
 export type Relationship = {
   id: string
   left_dataset_id: string
@@ -163,7 +192,7 @@ export type RunEvent = { seq: number; state: RunState; message: string | null; p
 export type Retention = { days: number; runs: number; derived_files: number; bytes: number }
 export type TileChange = { key: string; old: number | null; new: number | null; delta: number | null; changed: boolean }
 export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null
-  period?: string | null; data_ends?: string | null; period_moved?: { from: string | null; to: string | null }
+  period?: string | null; data_ends?: string | null; shares?: Record<string, number> | null; period_moved?: { from: string | null; to: string | null }
   chart?: { spec: { title: string; alt_text: string; encoding?: { y?: { column?: string } } }; figure: { data: Trace[]; layout: Layout } } | null }
 export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; runs: number; last: TileRun | null }
 export type Dashboard = { id: string; name: string; last_refresh_run_id: string | null; tiles: Tile[] }
@@ -200,6 +229,10 @@ export const api = {
   edit: (planId: string, change: { question: string } | { sql: string }) => call<Plan>(`/api/analyses/plans/${planId}/edit`, json(change)),
   approve: (planId: string) => call<Run>(`/api/analyses/plans/${planId}/approve`, { method: 'POST' }),
   cancel: (planId: string) => call<{ status: string }>(`/api/analyses/plans/${planId}/cancel`, { method: 'POST' }),
+  overview: (id: string) => call<Overview>(`/api/datasets/${id}/overview`),
+  quality: (id: string) => call<Quality>(`/api/datasets/${id}/quality`),
+  work: () => call<Work>('/api/work'),
+  route: (runId: string) => call<{ stops: Stop[] }>(`/api/analyses/${runId}/route`),
   previewTransform: (id: string, fix: Fix) => call<TransformPreview>(`/api/datasets/${id}/transforms/preview`, json(fix)),
   applyTransform: (id: string, fix: Fix, overrides: string[]) =>
     call<{ transform: TransformStep; profile: Profile }>(`/api/datasets/${id}/transforms`, json({ ...fix, overrides })),

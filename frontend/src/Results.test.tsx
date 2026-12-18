@@ -70,7 +70,7 @@ test('cohort shows the retention grid, pooled rates, method, checks and exports'
   } as unknown as Run
   render(<Result run={run} />)
   expect(screen.getByText('Retention by cohort (share of the cohort active)')).toBeTruthy()
-  expect(screen.getAllByText('25%')).toHaveLength(2)
+  expect(screen.getAllByText('25%', { selector: 'td' })).toHaveLength(2)
   expect(screen.getByText(/pooled rate divides by customers at risk/)).toBeTruthy()
   expect(screen.getByText('Download PDF').getAttribute('href')).toBe('/api/analyses/k1/report.pdf')
 })

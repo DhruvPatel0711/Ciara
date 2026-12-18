@@ -1,15 +1,14 @@
-import { Switch } from '@astryxdesign/core/Switch'
 import { StatusDot } from '@astryxdesign/core/StatusDot'
 import type { Health } from './api'
 import { LogoMark } from './Logo'
-import { setMode, setPalette, useMode, usePalette } from './mode'
+import { setPalette, usePalette } from './mode'
+import { BlobSwitch } from './BlobSwitch'
 import { PALETTES } from './palettes'
 import { Storage } from './Storage'
 
 // Settings (21st "Settings Panel" structure): grouped rows, label and description left, control right.
 // Theme and palette persist through mode.ts as before.
 export function Settings({ health }: { health: Health | null | undefined }) {
-  const mode = useMode()
   const palette = usePalette()
   const chosen = PALETTES.find((p) => p.id === palette) ?? PALETTES[0]
   const conn = health === undefined ? 'Checking' : health ? null : 'Offline'
@@ -25,11 +24,11 @@ export function Settings({ health }: { health: Health | null | undefined }) {
       <div className="set-group" role="group" aria-labelledby="look-h">
         <h3 id="look-h">Look</h3>
         <div className="set-row">
-          <div><b>Dark mode</b><p className="muted">Saved on this computer. With no choice saved, your system decides.</p></div>
-          <Switch label="Dark mode" isLabelHidden value={mode === 'dark'} onChange={(on) => setMode(on ? 'dark' : 'light')} />
+          <div><b>Theme</b><p className="muted">Saved on this computer. With no choice saved, your system decides.</p></div>
+          <BlobSwitch />
         </div>
         <fieldset className="palettes">
-          <legend>Colour palette <span className="preview-mark"><LogoMark swatches={chosen.swatches} size={32} /> {chosen.name}</span></legend>
+          <legend>Colour palette <span className="preview-mark"><LogoMark size={32} /> {chosen.name}</span></legend>
           {PALETTES.map((p) => (
             <label key={p.id} className="palette-card">
               <input type="radio" name="palette" value={p.id} checked={p.id === palette} onChange={() => setPalette(p.id)} />

@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
@@ -17,15 +17,17 @@ import { NewData } from './NewData'
 import { Links } from './Links'
 import { RunProgress } from './RunProgress'
 import { TOOLS, Tools, type Tool } from './Tools'
-import { usePalette } from './mode'
-import { PALETTES } from './palettes'
 import { Settings } from './Settings'
-import { CountUp, DecryptedText } from './motion'
+import { Count, CountUp, DecryptedText } from './motion'
+import { Overview } from './Overview'
+import { RowQuality } from './RowQuality'
+import { Bar } from './Scroll'
+import { YourWork } from './YourWork'
 import { Figure } from './Figure'
 import { FileIcon } from './FileIcon'
 import { LogoMark } from './Logo'
 import { BottomNav } from './BottomNav'
-import { parseHash, type Screen } from './route'
+import { parseHash, SCREENS, type Screen } from './route'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.parquet,.json,.zip'
@@ -43,8 +45,6 @@ function useWide() {
   }, () => typeof matchMedia === 'function' && matchMedia(WIDE).matches)
 }
 export default function App() {
-  const palette = usePalette()
-  const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
   const [listed, setListed] = useState<boolean | undefined>(undefined)  // undefined: still asking; true: it came back, so an empty one means a first run
@@ -56,6 +56,10 @@ export default function App() {
   // one chat thread per file, in memory for this session only (saving threads would be a data-handling change)
   const [threads, setThreads] = useState<Record<string, Msg[]>>({})
   const [sheet, setSheet] = useState(false)
+  const [draft, setDraft] = useState('')  // a question sent back from the Board
+  const [stamp, setStamp] = useState(0)  // bumped when the Board's tiles refresh, so the figures around them do too
+  const [toWatch, setToWatch] = useState(false)  // the Board's callout asked for the watch form
+  const pane = useRef<HTMLElement>(null)
   const wide = useWide()
   const [screen, setScreen] = useState<Screen>(() => parseHash(location.hash) ?? 'chat')
   const go = (s: Screen) => { setScreen(s); location.hash = `/${s}` }
@@ -118,19 +122,30 @@ export default function App() {
   )
   const failed = error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>
   const full = profile && !profile.stage && active ? profile : null
+  const boardFile = active ?? datasets[0]  // the open file, or the newest one
+  const here = screen === 'board' ? boardFile : screen === 'chat' || screen === 'files' ? active : null  // Links and Settings are not about one file
+
+  useEffect(() => {  // the form is on the page only once the file's card is
+    if (!toWatch || screen !== 'files' || !full) return
+    const h = document.getElementById('watch-h')
+    h?.scrollIntoView?.({ block: 'center' })
+    h?.parentElement?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
+    setToWatch(false)
+  }, [toWatch, screen, full])
 
   return (
     <div className="app">
       <a className="skip" href="#main">Skip to the main content</a>
       <header className="topbar">
-        <h1 aria-label="Ciara"><LogoMark swatches={swatches} /><DecryptedText text="Ciara" /></h1>
-        {active && <span className="open-file" title="Open file">{active.filename}</span>}
+        <h1 aria-label="Ciara"><LogoMark /><DecryptedText text="Ciara" /></h1>
+        <p className="path"><i aria-hidden="true">›</i><span>{SCREENS.find((s) => s.id === screen)?.label}</span>
+          {here && <><i aria-hidden="true">›</i><b title={here.filename}>{here.filename}</b></>}</p>
         {health === undefined && <Busy activity="startup" />}
       </header>
 
       <BottomNav current={screen} />
 
-      <main className="centre" id="main" tabIndex={-1}>
+      <main className="centre" id="main" tabIndex={-1} ref={pane}>
         {screen === 'files' && (
           <section className="files stack" aria-label="Files">
             {/* no upload box until the list answers: swapping to the first-run view would drop a file chosen meanwhile */}
@@ -164,7 +179,7 @@ export default function App() {
                     <li key={d.id}>
                       <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}
                         title="Open in Chat">
-                        <FileIcon filename={d.filename} /><span>{d.filename}</span> <small>{d.row_count != null ? `${d.row_count.toLocaleString('en-IN')} rows` : 'rows not counted yet'}</small>
+                        <FileIcon filename={d.filename} /><span>{d.filename}</span> <small>{d.row_count != null ? <><Count>{d.row_count.toLocaleString('en-IN')}</Count> rows</> : 'rows not counted yet'}</small>
                       </button>
                     </li>
                   ))}
@@ -200,6 +215,7 @@ export default function App() {
                     <h2>{active.filename} · <CountUp value={full.row_count} format={rowsText} /> rows</h2>
                     <Button variant="primary" label="Ask about this file" onClick={() => go('chat')} />
                   </div>
+                  <RowQuality key={`q${active.id}:${version}:${full.reader.read_path}`} datasetId={active.id} />
                   {full.workbook && (
                     <p className="muted">
                       Table {full.table_id} of {full.workbook.tables.length} found:{' '}
@@ -220,7 +236,12 @@ export default function App() {
             </>}
           </section>
         )}
-        {screen === 'board' && <Dashboard />}
+        {screen === 'board' && <div className="board-page">
+          <Dashboard onRefreshed={() => setStamp((x) => x + 1)} />
+          {boardFile && <Overview key={`${boardFile.id} ${stamp}`} datasetId={boardFile.id} filename={boardFile.filename} />}
+          {boardFile && <YourWork file={boardFile} onWatch={() => { setToWatch(true); open(boardFile, 'files') }}
+            onAsk={(id, question) => { const d = datasets.find((x) => x.id === id); if (d) { setDraft(question); open(d) } }} />}
+        </div>}
         {screen === 'links' && <Links datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {screen === 'settings' && <Settings health={health} />}
         {screen === 'chat' && (!active
@@ -235,10 +256,10 @@ export default function App() {
                 : <>
                   <div className="thread-col stack">
                     <div className="card-head">
-                      <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
+                      <h2>{active.filename} · <Count>{rowsText(full.row_count)}</Count> rows</h2>
                       {!wide && <Button label="Data card" onClick={() => setSheet(true)} />}
                     </div>
-                    <Ask key={full.reader.read_path} datasetId={active.id} suggestions={full.candidate_questions} filename={active.filename}
+                    <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.candidate_questions} filename={active.filename}
                       thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}
                       tools={TOOLS.map(([k, label]) => [k, label])}
                       tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />
@@ -251,6 +272,7 @@ export default function App() {
                   </>}
             </section>)}
       </main>
+      <div className="viz page-bar"><Bar key={`${screen} ${active?.id} ${!!full}`} kind="page" target={pane} /></div>
     </div>
   )
 }

@@ -6,6 +6,7 @@ import { FileInput } from '@astryxdesign/core/FileInput'
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
+import { Count } from './motion'
 import { RunProgress } from './RunProgress'
 
 const n = (x: number) => x.toLocaleString('en-IN')
@@ -42,10 +43,10 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
       {preview && (
         <div role="region" aria-label="New data preview">
           <p>
-            {preview.mode === 'append'
+            <Count>{preview.mode === 'append'
               ? `${n(preview.rows.upload)} rows in the file: ${n(preview.rows.duplicates)} already here, ${n(preview.rows.added)} new.`
               : `${n(preview.rows.upload)} rows replace the current ${n(preview.rows.current)}.`}
-            {' '}After cleaning: {n(preview.rows.after)} rows (now {n(preview.rows.current)}).
+            {' '}After cleaning: {n(preview.rows.after)} rows (now {n(preview.rows.current)}).</Count>
           </p>
           {(preview.columns.missing.length > 0 || preview.columns.added.length > 0 || preview.columns.retyped.length > 0) && (
             <p className="muted">
@@ -73,7 +74,7 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
       )}
       {done && (
         <p role="status">
-          Data updated: {n(done.rows)} rows. Cleaning steps replayed.{' '}
+          Data updated: <Count>{n(done.rows)}</Count> rows. Cleaning steps replayed.{' '}
           {done.paused ? 'Dashboard tiles wait for you: open the dashboard and press Refresh.' : done.refresh ? 'Refreshing dashboard tiles:' : ''}
         </p>
       )}

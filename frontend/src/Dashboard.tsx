@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Dashboard as Board, type Tile } from './api'
 import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
-import { CountUp } from './motion'
+import { Count, CountUp } from './motion'
+import { SegmentRing } from './viz'
 import { Figure } from './Figure'
 import { Chart, toModel } from './Chart'
 
@@ -41,14 +42,18 @@ function rankedParts(tile: Tile) {
   const rows = [...model.rows].sort((a, b) => b.y - a.y), top = rows[0]
   const drawable = rows.every((r) => r.y >= 0) && top.y > 0
   const change = (x: string) => last.changes?.find((c) => c.changed && c.key === `${x} · ${metric}`)
-  const chip = (x: string) => { const c = change(x); return c && <span className="tile-chip changed">{signed(c.delta)}</span> }
+  const chip = (x: string) => { const c = change(x); return c && <span className="tile-chip changed"><Count>{signed(c.delta)}</Count></span> }
+  // the engine sends shares only for a metric that adds up; more than 6 slices cannot be told apart, so those stay a ranked list
+  const ring = rows.length >= 2 && rows.length <= 6 && rows.every((r) => last.shares?.[r.x] !== undefined)
   return {
-    lead: <p className="lead"><b>{top.label ?? show(top.y)}</b> <span className="muted">{top.x}, the highest</span> {chip(top.x)}</p>,
-    share: drawable && addsUp(metric) && <div className="share" aria-hidden="true">
+    lead: <p className="lead"><b><Count>{top.label ?? show(top.y)}</Count></b> <span className="muted">{top.x}, the highest</span> {chip(top.x)}</p>,
+    share: !ring && drawable && addsUp(metric) && <div className="share" aria-hidden="true">
       {rows.map((r, i) => <i key={r.x} style={{ flexGrow: r.y, flexBasis: 0, opacity: Math.max(0.25, 1 - i * 0.2) }} />)}</div>,
-    list: <ol className="ranked plain" aria-label={`${tile.title}, ranked`}>
+    list: ring ? <div className="viz"><SegmentRing label={`${tile.title}, share of the total`} start="Percent"
+      rest={{ name: top.x, text: top.label ?? show(top.y), share: last.shares![top.x] }}
+      parts={rows.map((r) => ({ name: r.x, text: r.label ?? show(r.y), share: last.shares![r.x], note: chip(r.x) }))} /></div> : <ol className="ranked plain" aria-label={`${tile.title}, ranked`}>
       {rows.map((r) => (
-        <li key={r.x}><span>{r.x}</span><span className="n">{chip(r.x)}{r.label ?? show(r.y)}</span>
+        <li key={r.x}><span>{r.x}</span><span className="n">{chip(r.x)}<Count>{r.label ?? show(r.y)}</Count></span>
           {drawable && <span className="meter" aria-hidden="true"><i style={{ width: `${(r.y / top.y) * 100}%` }} /></span>}</li>
       ))}
     </ol>,
@@ -68,8 +73,8 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
           <TableBody>
             {rows.map((c) => (
               <Tr key={c.key} className={c.changed ? 'changed' : undefined}>
-                <Td>{c.key}</Td>{last.changes && <Td className="n">{show(c.old)}</Td>}<Td className="n">{c.new === null ? '—' : <CountUp value={c.new} format={num.format} />}</Td>
-                {last.changes && <Td className="n">{signed(c.delta)}</Td>}
+                <Td>{c.key}</Td>{last.changes && <Td className="n"><Count>{show(c.old)}</Count></Td>}<Td className="n">{c.new === null ? '—' : <CountUp value={c.new} format={num.format} />}</Td>
+                {last.changes && <Td className="n"><Count>{signed(c.delta)}</Count></Td>}
               </Tr>
             ))}
           </TableBody>
@@ -105,7 +110,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
 }
 
 /** Pinned analyses. Refresh re-runs every tile with its approved plan; the engine computes each change. */
-export function Dashboard() {
+export function Dashboard({ onRefreshed }: { onRefreshed?: () => void }) {
   const [board, setBoard] = useState<Board | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -142,6 +147,7 @@ export function Dashboard() {
             const b = await api.refresh()
             seen.current = b.last_refresh_run_id
             setBoard(b)
+            onRefreshed?.()
           } finally { setBusy(false) }
         })} />
       )}
@@ -157,7 +163,7 @@ export function Dashboard() {
       )}
       {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
         setLive(null)
-        act(async () => setBoard(await api.dashboard()))
+        act(async () => { setBoard(await api.dashboard()); onRefreshed?.() })
       }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
       {board && board.tiles.length > 0 && <div className="tiles">{board.tiles.map((t) => (

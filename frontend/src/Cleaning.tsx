@@ -6,6 +6,7 @@ import { Table, TableBody, TableCell as Td, TableRow as Tr } from '@astryxdesign
 import { Busy } from './Busy'
 import { cellText } from './format'
 import { api, type Fix, type Profile, type TransformPreview, type TransformStep } from './api'
+import { Count } from './motion'
 
 // Notes about how the file was read: shown as information, not as something to fix
 const INFO = new Set(['ENCODING_CONVERTED', 'HIDDEN_SHEET', 'PII'])
@@ -119,9 +120,9 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
         <section className="preview" aria-label="Preview change" onKeyDown={(e) => { if (e.key === 'Escape') cancel() }}>
           <h3 ref={heading} tabIndex={-1}>Preview: {fix.label}</h3>
           <p>
-            Rows {preview.rows_in.toLocaleString('en-IN')} → {preview.rows_out.toLocaleString('en-IN')}
-            {preview.rows_changed !== undefined && <> · values changed {preview.rows_changed.toLocaleString('en-IN')}</>}
-            {preview.values_lost !== undefined && <> · values that become empty {preview.values_lost.toLocaleString('en-IN')}</>}
+            Rows <Count>{preview.rows_in.toLocaleString('en-IN')}</Count> → <Count>{preview.rows_out.toLocaleString('en-IN')}</Count>
+            {preview.rows_changed !== undefined && <> · values changed <Count>{preview.rows_changed.toLocaleString('en-IN')}</Count></>}
+            {preview.values_lost !== undefined && <> · values that become empty <Count>{preview.values_lost.toLocaleString('en-IN')}</Count></>}
           </p>
           {preview.columns && <p className="muted">Columns: {preview.columns.join(' · ')}</p>}
           {preview.examples.length > 0 && (

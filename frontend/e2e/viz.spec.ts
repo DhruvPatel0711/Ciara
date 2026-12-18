@@ -1,0 +1,168 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page } from '@playwright/test'
+import { fileURLToPath } from 'node:url'
+
+// X3: the 21 components in the real screens, on engine data. SHOTS=<folder> also saves screenshots.
+const sample = (name: string) => fileURLToPath(new URL(`../../data/sample/${name}`, import.meta.url))
+const theme = (process.env.E2E_THEME ?? 'light') as 'light' | 'dark'
+const shot = async (page: Page, name: string) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${theme}-${name}.png` }) }
+test.use({ colorScheme: theme, viewport: { width: 1440, height: 900 } })
+
+/** Every number has landed and every finite animation has ended. */
+async function settled(page: Page) {
+  await expect(page.locator('.counting, .answer .word')).toHaveCount(0)
+  await page.waitForFunction("document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)")
+}
+async function axe(page: Page, what: string) {
+  await settled(page)
+  const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+  const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
+  expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => `${n.target.join(' ')} ${n.any[0]?.message ?? ''}`).slice(0, 4).join(' | ')}`), `axe on ${what}`).toEqual([])
+}
+async function upload(page: Page, name: string) {
+  await page.getByRole('link', { name: 'Files', exact: true }).click()
+  await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').first().setInputFiles(sample(name))
+  await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
+}
+const nav = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
+
+test('the components in their screens', async ({ page }) => {
+  test.setTimeout(240_000)
+  const problems: string[] = []
+  page.on('pageerror', (e) => problems.push(e.message))
+  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
+  await page.goto('/')
+  await upload(page, 'india_sales.csv')
+
+  await test.step('Files: range meter and tick gauges', async () => {
+    const quality = page.getByRole('region', { name: 'How complete the rows are' })
+    await quality.getByRole('button', { name: /^Good, 75 to 100%/ }).click()
+    await expect(quality.getByRole('region', { name: 'Good rows' }).getByRole('listitem').first()).toContainText('Row ')
+    await axe(page, 'row quality')
+    await quality.scrollIntoViewIfNeeded()
+    await shot(page, '1-files')
+  })
+
+  const ask = page.getByRole('region', { name: 'Ask a question' })
+  await test.step('Chat: composer, answer with sheet, capsules, route', async () => {
+    await nav(page, 'Chat')
+    const box = ask.getByLabel('Ask about this file'), ready = ask.getByRole('group', { name: 'Suggested questions' }).getByRole('button').first()
+    await ready.hover()
+    await expect(box).toHaveAttribute('placeholder', (await ready.textContent())!)
+    await axe(page, 'composer')
+    await shot(page, '2-composer')
+    await box.fill('net sales by channel')
+    await box.press('Enter')
+    await page.getByRole('region', { name: 'Plan to approve' }).getByRole('button', { name: 'Run' }).click()
+    await expect(ask.locator('.answer')).toBeVisible({ timeout: 60_000 })
+    await settled(page)
+    const cite = ask.locator('.answer .cite')
+    expect(await cite.count()).toBeGreaterThanOrEqual(3)
+    const said = (await cite.nth(1).textContent())!
+    await cite.nth(1).click()
+    await expect(ask.locator('td[data-from]')).toHaveText(said)
+    const pill = ask.getByRole('group', { name: /Net sales by channel/i }).getByRole('button').first()
+    await pill.focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Enter')
+    await expect(ask.getByRole('group', { name: /Net sales by channel/i }).getByRole('button').nth(1)).toHaveAttribute('aria-pressed', 'true')
+    await page.getByRole('button', { name: 'Where this answer came from' }).click()
+    await ask.getByRole('button', { name: 'Answer', exact: true }).click()
+    await expect(ask.locator('.stop-card')).toContainText('net sales by channel')
+    await axe(page, 'answer')
+    await ask.locator('.split').scrollIntoViewIfNeeded()
+    await shot(page, '3-answer')
+    await ask.locator('.route').scrollIntoViewIfNeeded()
+    await shot(page, '4-route')
+    await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
+    await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
+  })
+
+  await test.step('Chat: battery columns, overlapping blocks, funnel', async () => {
+    const tool = async (name: string) => { await ask.getByRole('button', { name: 'Run a tool' }).click(); await expect(page.getByRole('menuitem', { name })).toBeVisible(); await settled(page); await page.getByRole('menuitem', { name }).click() }
+    const tools = page.getByRole('region', { name: 'Analysis tools' })
+    await tool('Compare groups')
+    await tools.getByRole('button', { name: 'Next' }).click()
+    await tools.getByRole('combobox', { name: 'Group by' }).click()
+    await page.getByRole('option', { name: 'channel', exact: true }).click()
+    await tools.getByRole('button', { name: 'Run' }).click()
+    const battery = ask.getByRole('group', { name: 'Median by channel' })
+    await battery.getByRole('button').first().click({ timeout: 60_000 })
+    await expect(battery.getByText('baseline')).toBeVisible()
+    await axe(page, 'compare')
+    await battery.scrollIntoViewIfNeeded()
+    await shot(page, '5-battery')
+    await tool('Cohort retention')
+    await tools.getByRole('button', { name: 'Run' }).click()
+    const funnel = ask.getByRole('group', { name: 'Customers by number of days they bought on' })
+    await funnel.getByRole('button', { name: /^2\+ days/ }).click({ timeout: 60_000 })
+    await ask.getByRole('group', { name: /Customers who could return/ }).getByRole('button').first().click()
+    await axe(page, 'cohort')
+    await ask.getByRole('group', { name: /Customers who could return/ }).scrollIntoViewIfNeeded()
+    await shot(page, '6-cohort')
+  })
+
+  await test.step('Board: pills, overview, your questions', async () => {
+    await nav(page, 'Board')
+    await page.getByRole('group', { name: /share of the total/ }).first().getByRole('button').first().click()
+    await settled(page)
+    await shot(page, '7-tile')
+    const glance = page.getByRole('region', { name: /at a glance/ })
+    await glance.getByRole('group', { name: 'Months' }).getByRole('button').first().click()
+    await expect(glance.getByRole('button', { name: 'Back to average' })).toBeVisible()
+    await glance.getByRole('slider', { name: 'Day', exact: true }).focus()
+    await page.keyboard.press('ArrowLeft')
+    await glance.getByRole('group', { name: 'Days of the week' }).getByRole('button').first().click()
+    await glance.getByRole('button', { name: 'Rows' }).click()
+    await axe(page, 'overview')
+    await glance.scrollIntoViewIfNeeded()
+    await shot(page, '8-overview')
+    await glance.getByRole('table').scrollIntoViewIfNeeded()
+    await shot(page, '9-overview-b')
+    const work = page.getByRole('region', { name: 'Your questions' })
+    await work.getByRole('button', { name: '%' }).or(work.getByRole('button', { name: 'Percent' })).first().click()
+    await work.getByRole('button', { name: /^Asked/ }).click()
+    await work.getByRole('button', { name: 'Show the files' }).click()
+    await axe(page, 'your questions')
+    await work.scrollIntoViewIfNeeded()
+    await shot(page, '10-work')
+    await work.locator('.halftone').scrollIntoViewIfNeeded()
+    await shot(page, '11-work-b')
+    await work.getByRole('button', { name: 'Ask again: net sales by channel' }).first().focus()
+    await page.keyboard.press('Enter')
+    await expect(ask.getByLabel('Ask about this file')).toHaveValue('net sales by channel')
+    await nav(page, 'Board')
+    await page.getByRole('button', { name: 'Set it up' }).click()
+    await expect(page.getByLabel('Full path of a file or folder')).toBeFocused()
+  })
+
+  await test.step('Settings: the theme spreads', async () => {
+    await nav(page, 'Settings')
+    const dark = page.getByRole('switch', { name: 'Dark mode' }), was = await dark.getAttribute('aria-checked')
+    await dark.click()
+    await expect(dark).toHaveAttribute('aria-checked', was === 'true' ? 'false' : 'true')
+    await axe(page, 'settings')
+    await shot(page, '12-settings')
+    await dark.click()
+  })
+  expect(problems).toEqual([])
+})
+
+test('on a phone nothing runs off the side, and a tap does what a click does', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: theme })
+  const page = await context.newPage()
+  await page.goto('/')
+  await upload(page, 'india_sales.csv')
+  for (const screen of ['Files', 'Chat', 'Board', 'Settings']) {
+    await nav(page, screen)
+    if (screen === 'Board') {
+      const months = page.getByRole('group', { name: 'Months' }).getByRole('button')
+      await months.first().tap()
+      await expect(months.first()).toHaveAttribute('aria-pressed', 'true')
+    }
+    await settled(page)
+    expect(await page.evaluate('document.getElementById("main").scrollWidth - document.getElementById("main").clientWidth'), screen).toBeLessThanOrEqual(1)
+    await shot(page, `phone-${screen}`)
+  }
+  await context.close()
+})

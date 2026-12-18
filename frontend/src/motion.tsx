@@ -1,6 +1,6 @@
 // U7 motion pieces, ported from React Bits (https://reactbits.dev) without their motion/gsap dependencies.
 // The CSS-only pieces (Fade Content, Animated List, Star Border) live in index.css.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 const ENTRANCE_MS = 600  // DESIGN.md exception: one-time entrances (Count Up, Decrypted Text) may run 600 ms
 
@@ -24,18 +24,48 @@ function useTween(onFrame: (t: number) => void, deps: unknown[]) {
   }, deps)
 }
 
-// Count Up: tweens from the previous value to the new one; the last frame is format(value) exactly
-export function CountUp({ value, format }: { value: number; format: (x: number) => string }) {
-  const from = useRef(0)
-  const [shown, setShown] = useState(() => (reducedMotion() ? value : 0))
-  useTween((t) => {
-    const ease = 1 - (1 - t) ** 3
-    setShown(t === 1 ? value : from.current + (value - from.current) * ease)
-    if (t === 1) from.current = value
-  }, [value])
-  // While moving, screen readers get only the final value; once settled the span is plain text
-  return shown === value ? <>{format(value)}</> : <><span aria-hidden="true">{format(shown)}</span><span className="sr-only">{format(value)}</span></>
+const NUMBER = /\d[\d,]*(?:\.\d+)?/g
+const NOT_A_FIGURE = /\d{4}-\d{2}|\d:\d|[A-Za-z_]\d/  // dates, times and codes such as INV001 are not amounts
+const numbersIn = (text: string) => (text.match(NUMBER) ?? []).map((m) => Number(m.replaceAll(',', '')))
+/** The text with each number part of the way from `from` to its own value, in the same en-IN format and decimals. */
+export function countAt(text: string, from: number[], t: number) {
+  let i = 0
+  return text.replace(NUMBER, (m) => {
+    const to = Number(m.replaceAll(',', '')), start = from[i++] ?? 0, places = m.split('.')[1]?.length ?? 0
+    return (start + (to - start) * t).toLocaleString('en-IN', { minimumFractionDigits: places, maximumFractionDigits: places })
+  })
 }
+
+// Count: every number in the text runs from what was shown before (zero at first) and ends on the exact text.
+// It writes to the element, not through React state, so a table of them costs one text write per cell and frame.
+export function Count({ children, ms = ENTRANCE_MS, delay = 0 }: { children: ReactNode; ms?: number; delay?: number }) {
+  const text = [children].flat(3).filter((c) => typeof c === 'string' || typeof c === 'number').join('')
+  const el = useRef<HTMLSpanElement | null>(null), shown = useRef<number[]>([])
+  const still = reducedMotion() || !/\d/.test(text) || NOT_A_FIGURE.test(text)
+  const [moving, setMoving] = useState(!still)
+  useLayoutEffect(() => {
+    const to = numbersIn(text), from = shown.current.length === to.length ? shown.current : to.map(() => 0)
+    if (still || to.every((x, i) => x === from[i])) { shown.current = to; setMoving(false); return }
+    shown.current = from
+    setMoving(true)
+    let raf = 0
+    const start = performance.now() + delay
+    const tick = (now: number) => {
+      const t = Math.min(1, Math.max(0, (now - start) / ms)), ease = 1 - (1 - t) ** 3
+      shown.current = to.map((x, i) => from[i] + (x - from[i]) * ease)
+      if (el.current) el.current.textContent = t === 1 ? text : countAt(text, from, ease)
+      if (t < 1) raf = requestAnimationFrame(tick)
+      else setMoving(false)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [text, still, ms, delay])
+  // While moving, screen readers get only the final value; once settled it is plain text
+  return moving
+    ? <><span aria-hidden="true" className="counting" ref={(n) => { el.current = n; if (n) n.textContent = countAt(text, shown.current, 0) }} /><span className="sr-only">{text}</span></>
+    : <>{text}</>
+}
+export const CountUp = ({ value, format }: { value: number; format: (x: number) => string }) => <Count>{format(value)}</Count>
 
 const GLYPHS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
@@ -64,7 +94,9 @@ export const pause = (ms: number) => new Promise<void>((done) => (reducedMotion(
 
 // Word-by-word answer: words fade in (opacity, hidden from screen readers); when the reveal ends the plain sentence
 // replaces them inside the live region, so it is announced once
-export function Reveal({ text }: { text: string }) {
+// `children` is the settled form of the same sentence, for example with numbers that link to their cells.
+const AMOUNT = /₹|%|\d,\d|\d\.\d/  // a year or "Q3" in the sentence does not count up
+export function Reveal({ text, children }: { text: string; children?: ReactNode }) {
   const [done, setDone] = useState(reducedMotion)
   const words = text.split(' ')
   const { step, total } = wordPace(words.length)
@@ -75,8 +107,8 @@ export function Reveal({ text }: { text: string }) {
   }, [done, total])
   return (
     <span aria-live="polite">
-      {done ? text : words.map((w, i) => (
-        <span key={i} aria-hidden="true" className="word" style={{ animationDelay: `${Math.round(i * step)}ms` }}>{w}{i < words.length - 1 ? ' ' : ''}</span>
+      {done ? children ?? text : words.map((w, i) => (
+        <span key={i} aria-hidden="true" className="word" style={{ animationDelay: `${Math.round(i * step)}ms` }}>{AMOUNT.test(w) ? <Count delay={i * step} ms={Math.min(ENTRANCE_MS, total - i * step)}>{w}</Count> : w}{i < words.length - 1 ? ' ' : ''}</span>
       ))}
     </span>
   )

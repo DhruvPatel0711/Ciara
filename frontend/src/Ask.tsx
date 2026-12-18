@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
@@ -11,6 +11,7 @@ import { MIN_WORK_MS, pause } from './motion'
 import { api, type Plan, type Run } from './api'
 import { PlannerBadge, Result } from './Results'
 import { RunProgress } from './RunProgress'
+import { PromptBox, Suggestions } from './PromptBox'
 
 const MAX = 300  // the question box limit; TextInput has no maxLength prop
 const short = (s: string) => s.slice(0, MAX)
@@ -31,18 +32,20 @@ const msg = (m: New<Msg>) => ({ ...m, id: nextId++ }) as Msg
 // V6: the analysis tools are composer actions; `tool` draws one tool's form inline in the thread, and its run returns
 // through `done` as a message.
 type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
-export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [string, string][]; tool?: ToolForm }) {
+export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft }:
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [string, string][]; tool?: ToolForm; draft?: string; onDraft?: () => void }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
-  const [question, setQuestion] = useState('')
+  const [question, setQuestion] = useState(short(draft))  // "Ask again" on the Board brings its question along
+  useEffect(() => { if (draft) onDraft?.() }, [])  // used once, so coming back later starts empty
   const [busy, setBusy] = useState<'planning' | 'running' | null>(null)
   const [askFirst, setAskFirst] = useState(() => localStorage.getItem('ciara.askFirst') !== 'off')
   const [editing, setEditing] = useState<string | null>(null)
   const [running, setRunning] = useState<string | null>(null)
   const [form, setForm] = useState<string | null>(null)
-  const end = useRef<HTMLDivElement>(null)
+  const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
+  const [peek, setPeek] = useState<string | null>(null), ready = suggestions.slice(0, 3)
   const open = msgs.findLast((m) => m.role === 'plan' && m.state === 'open') as Extract<Msg, { role: 'plan' }> | undefined
   const asked = msgs.findLast((m) => m.role === 'user')?.text ?? question
 
@@ -65,8 +68,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
     }
   }
 
-  async function ask(e: React.FormEvent) {
-    e.preventDefault()
+  async function ask() {
     const q = question.trim()
     if (busy !== null || q.length < 3) return
     if (open) setPlan(open.id, { state: 'cancelled' })  // a new question replaces an unanswered plan
@@ -152,7 +154,6 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
     )
   }
 
-  const waitsFor = busy !== null ? null : question.trim().length < 3 ? 'Type a question first' : null
   return (
     <section className="ask chat-thread stack" aria-label="Ask a question">
       {msgs.length > 0 && (
@@ -179,21 +180,11 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       )}
       {busy && !running && <p className="working"><Busy activity={busy === 'planning' ? 'plan' : 'calc'} /></p>}
       {running && <RunProgress runId={running} size={64} />}
-      {suggestions.length > 0 && (
-        <div className="chips" role="group" aria-label="Suggested questions">
-          {suggestions.slice(0, 3).map((sq) => <Button key={sq} size="sm" label={sq} onClick={() => setQuestion(short(sq))} />)}
-        </div>
-      )}
+      {ready.length > 0 && <Suggestions items={ready} value={question} onChange={(v) => setQuestion(short(v))} onPeek={setPeek} busy={busy !== null} box={box} />}
       <div ref={end} />
 
-      <form onSubmit={ask} className="composer stack">
-        <div className="row ask-row">
-          <TextInput label="Ask about this file" value={question} onChange={(v) => setQuestion(short(v))} width="100%"
-            placeholder="e.g. net sales by region last quarter" />
-          <span className="star-border" data-off={busy !== null || !!waitsFor || undefined}>
-            <Button type="submit" variant="primary" label={waitsFor ?? 'Ask'} isDisabled={busy !== null || !!waitsFor} />
-          </span>
-        </div>
+      <form onSubmit={(e) => { e.preventDefault(); ask() }} className="composer stack">
+        <PromptBox value={question} onChange={(v) => setQuestion(short(v))} onSend={ask} busy={busy !== null} suggestions={ready} peek={peek} max={MAX} box={box} />
         <div className="composer-foot">
           {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
           {tool && tools.length > 0 && (

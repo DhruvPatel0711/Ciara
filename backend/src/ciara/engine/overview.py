@@ -1,0 +1,95 @@
+"""A file at a glance: its main metric by day, month, weekday and group, and how completely its rows are filled.
+Every figure the overview shows, hover states included, is computed here; the UI only draws and formats it."""
+
+import duckdb
+
+from .analysis import AnalysisError, metric_contract, sql_expr
+from .pii import is_personal
+from .profile import qi
+
+DAYS, MONTHS, TOP = 60, 8, 5
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+ZONES = [("Poor", 0, 25), ("Low", 25, 50), ("Fair", 50, 75), ("Good", 75, 100)]
+
+
+def usable_metrics(card: dict) -> list[dict]:
+    """The first metric that adds up, then orders and customers. One whose columns are still text is left out."""
+    cands = card.get("candidate_metrics", [])
+    main = next((m["id"] for m in cands if m.get("kind", "sum") == "sum"), None)
+    out = []
+    for mid in [main, "order_count", "customers"]:
+        if mid and any(m["id"] == mid for m in cands):
+            try:
+                out.append(metric_contract(mid, card))
+            except AnalysisError:
+                pass
+    return out
+
+
+def day_column(card: dict) -> str | None:
+    """The date column, unless its values are still text or could be read two ways."""
+    c = next((c for c in card["columns"] if c["role"] == "timestamp"), None)
+    if not c or not c["physical_type"].startswith(("DATE", "TIMESTAMP")) or any(w["code"] == "DATE_AMBIGUOUS" for w in c.get("warnings", [])):
+        return None
+    return qi(c["name"])
+
+
+def overview(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
+    metrics = usable_metrics(card)
+    out = {"metrics": [{"id": m["id"], "name": m["name"], "format": m["format"]} for m in metrics],
+           "days": [], "months": [], "averages": {}, "weekdays": [], "groups": []}
+    if not metrics:
+        return out
+    names = {c["name"] for c in card["columns"]}
+    ids = [m["id"] for m in metrics]
+    values = ", ".join(sql_expr(m["formula_ast"], names) for m in metrics)
+    main, main_sql = metrics[0], sql_expr(metrics[0]["formula_ast"], names)
+
+    def row(vals) -> dict:
+        return {i: float(v or 0) for i, v in zip(ids, vals)}
+
+    d = day_column(card)
+    if d:
+        # Days and months with no rows are left out, never filled with a zero
+        got = con.execute(f"SELECT {d}::DATE AS day, {values} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {DAYS}").fetchall()
+        out["days"] = [{"day": r[0].isoformat(), "values": row(r[1:])} for r in reversed(got)]
+        by_month = f"SELECT date_trunc('month', {d})::DATE AS month, {values} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {MONTHS}"
+        got = con.execute(by_month).fetchall()
+        out["months"] = [{"month": r[0].isoformat(), "values": row(r[1:])} for r in reversed(got)]
+        if out["months"]:
+            out["averages"] = {i: sum(m["values"][i] for m in out["months"]) / len(out["months"]) for i in ids}
+        if main["additive"]:
+            got = con.execute(f"SELECT isodow({d}) AS w, {main_sql} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()
+            out["weekdays"] = [{"name": WEEKDAYS[w - 1], "value": float(v or 0)} for w, v in got]
+    dims = sorted((c for c in card["columns"] if c["role"] == "dimension" and c["semantic_type"] == "category"
+                   and not is_personal(c) and 2 <= (c.get("distinct") or 0) <= 50), key=lambda c: c["distinct"])
+    for c in dims[:3]:
+        got = con.execute(f"SELECT {qi(c['name'])}::VARCHAR, count(*), {main_sql} FROM t WHERE {qi(c['name'])} IS NOT NULL "
+                          f"GROUP BY 1 ORDER BY 3 DESC NULLS LAST LIMIT {TOP}").fetchall()
+        out["groups"].append({"column": c["name"], "rows": [{"name": n, "rows": k, "value": float(v or 0)} for n, k, v in got]})
+    return out
+
+
+def quality(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
+    """How many of each row's columns are filled. Rows are listed by number and by the columns they miss, never by value."""
+    cols = [c["name"] for c in card["columns"]]
+    filled = " + ".join(f"({qi(c)} IS NOT NULL)::INT" for c in cols)
+    counts = ", ".join(f"count({qi(c)})" for c in cols)
+    total, *per_col = con.execute(f"SELECT count(*), {counts} FROM t").fetchone()
+    if not total or not cols:
+        return {"rows": total, "filled_share": None, "zones": [], "columns": []}
+    case = " ".join(f"WHEN pct < {hi} THEN {i}" for i, (_, _, hi) in enumerate(ZONES[:-1]))
+    missing = ", ".join(f"CASE WHEN {qi(c)} IS NULL THEN {i} END" for i, c in enumerate(cols))
+    con.execute(f"""CREATE TEMP TABLE row_fill AS SELECT rn, pct, CASE {case} ELSE {len(ZONES) - 1} END AS zone, gaps FROM (
+        SELECT row_number() OVER () AS rn, 100.0 * ({filled}) / {len(cols)} AS pct,
+               list_filter([{missing}], lambda x: x IS NOT NULL) AS gaps FROM t)""")
+    sizes = dict(con.execute("SELECT zone, count(*) FROM row_fill GROUP BY 1").fetchall())
+    zones = []
+    for i, (name, lo, hi) in enumerate(ZONES):
+        got = con.execute("SELECT rn, gaps FROM row_fill WHERE zone = ? ORDER BY pct, rn LIMIT 10", [i]).fetchall()
+        n = sizes.get(i, 0)
+        zones.append({"name": name, "lo": lo, "hi": hi, "rows": n, "more": n - len(got),
+                      "examples": [{"row": rn, "missing": [cols[g] for g in gaps]} for rn, gaps in got]})
+    worst = sorted((c for c in zip(cols, per_col) if c[1] < total), key=lambda c: c[1])[:4]
+    return {"rows": total, "filled_share": sum(per_col) / (total * len(cols)), "zones": zones,
+            "columns": [{"name": c, "filled": n, "share": n / total} for c, n in worst]}

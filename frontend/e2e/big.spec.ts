@@ -89,7 +89,7 @@ function chartMatchesTable(run: { chart?: { figure?: { data?: { x?: unknown; y?:
 }
 
 async function axe(page: Page, what: string) {
-  await expect(page.locator('.answer .word')).toHaveCount(0)
+  await expect(page.locator('.answer .word, .counting')).toHaveCount(0)
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
   const bad = r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical')
   if (bad.length) throw new Error(`axe on ${what}: ${bad.map((v) => v.id).join(', ')}`)

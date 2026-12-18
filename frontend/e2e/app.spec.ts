@@ -12,7 +12,7 @@ async function openTool(page: Page, name: string) {
   await page.getByRole('menuitem', { name }).click()
 }
 async function axe(page: Page, what: string) {
-  await expect(page.locator('.answer .word')).toHaveCount(0)  // W3: audit the settled answer, not words mid-fade
+  await expect(page.locator('.answer .word, .counting')).toHaveCount(0)  // W3: audit the settled answer, not words mid-fade
   // paced plan steps fade in too: scan once no finite animation is running (the Ask star border loops forever)
   await page.waitForFunction("document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity)")
   const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
@@ -189,7 +189,7 @@ test('pin an answer, refresh the dashboard, see what changed', async ({ page }) 
   await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(page.getByText(/no change since the run before/).first()).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByRole('list', { name: /net sales by region, ranked/ }).first().getByRole('listitem')).toHaveCount(4)
+  await expect(page.getByRole('group', { name: /net sales by region, share of the total/ }).first().getByRole('button')).toHaveCount(4)  // X3: the parts of the ring
   await page.getByRole('button', { name: 'Every value, before and now' }).first().click()  // X1: the full table folds under the ranked rows
   await expect(page.getByRole('table', { name: 'Changed since last run' }).first()).toBeVisible()
   await expect(page.locator('article.tile').getByRole('figure').first()).toBeVisible()  // the tile's chart, from the engine
