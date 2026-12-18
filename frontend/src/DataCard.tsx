@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Badge } from '@astryxdesign/core/Badge'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import type { Profile } from './api'
-import { Chart } from './Chart'
+import { Chart, type Layout, type Trace } from './Chart'
 import { cellText, typeText } from './format'
 
 /** The read-only part of a full data card: suggested metrics, missing values and the column profile.
@@ -11,8 +11,8 @@ export function DataCard({ profile }: { profile: Profile }) {
   const nullChart = useMemo(() => {
     const cols = [...profile.columns].sort((a, b) => b.null_pct - a.null_pct)
     return {
-      data: [{ type: 'bar', x: cols.map((c) => c.name), y: cols.map((c) => c.null_pct) }] as Plotly.Data[],
-      layout: { title: { text: 'Missing values by column (%)' }, yaxis: { range: [0, 100], title: { text: '% missing' } } } as Partial<Plotly.Layout>,
+      data: [{ type: 'bar', x: cols.map((c) => c.name), y: cols.map((c) => c.null_pct) }] as Trace[],
+      layout: { title: { text: 'Missing values by column (%)' }, yaxis: { range: [0, 100], title: { text: '% missing' } } } as Layout,
       alt: `Bar chart of missing values per column. Highest: ${cols[0]?.name} at ${cols[0]?.null_pct.toFixed(1)}%.`,
     }
   }, [profile])

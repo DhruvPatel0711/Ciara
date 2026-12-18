@@ -1,3 +1,4 @@
+import type { Layout, Trace } from './Chart'
 export type ColumnProfile = {
   name: string
   physical_type: string
@@ -67,7 +68,7 @@ export type CompareRun = {
     segments?: { segment: string; a: string; b: string; mean_a: number; mean_b: number; difference: number; n: number }[]
   }
   sentence: string
-  chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } } | null
+  chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } } | null
   warnings: Guard[]
   errors: Guard[]
   planner: Planner
@@ -131,7 +132,7 @@ export type Analysis = {
   assumptions: string[]
   result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string } }
   warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
-  chart: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } }
+  chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } }
   sentence: string
   checks: Record<string, boolean>
   errors: { code: string; message: string }[]
@@ -163,7 +164,7 @@ export type Retention = { days: number; runs: number; derived_files: number; byt
 export type TileChange = { key: string; old: number | null; new: number | null; delta: number | null; changed: boolean }
 export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null
   period?: string | null; data_ends?: string | null; period_moved?: { from: string | null; to: string | null }
-  chart?: { spec: { title: string; alt_text: string }; figure: { data: Plotly.Data[]; layout: Partial<Plotly.Layout> } } | null }
+  chart?: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } } | null }
 export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; runs: number; last: TileRun | null }
 export type Dashboard = { id: string; name: string; last_refresh_run_id: string | null; tiles: Tile[] }
 export type NewDataMode = 'replace' | 'append'

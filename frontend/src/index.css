@@ -67,7 +67,15 @@ h1 { display: inline-flex; align-items: center; gap: var(--spacing-2); }
 
 h2 { font-size: var(--text-heading-2-size); font-weight: var(--font-weight-semibold); margin: 0 0 var(--spacing-4); }
 h3 { font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
-.chart { height: 280px; margin-bottom: var(--spacing-6); background: var(--color-background-surface); border: 1px solid var(--color-border); border-radius: var(--radius-element); }
+.chart { padding: var(--spacing-3) var(--spacing-3) var(--spacing-2); margin-bottom: var(--spacing-6); background: var(--color-background-surface); border: 1px solid var(--color-border); border-radius: var(--radius-element); }
+/* shadcn/ui chart look on Ciara tokens: title, unit line, card tooltip with a colour key and tabular values */
+.chart-title { margin: 0; font-weight: var(--font-weight-medium); }
+.chart-unit { margin: 0 0 var(--spacing-2); font-size: var(--font-size-sm); color: var(--color-text-secondary); }
+.chart-tip { display: grid; gap: var(--spacing-1); min-width: 10rem; padding: var(--spacing-2) var(--spacing-3); font-size: var(--font-size-sm);
+  background: var(--color-background-surface); border: 1px solid var(--color-border); border-radius: var(--radius-inner); box-shadow: 0 4px 12px rgb(0 0 0 / 0.12); }
+.chart-tip div { display: flex; align-items: center; gap: var(--spacing-2); }
+.chart-tip i { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.chart-tip .n { margin-left: auto; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; background: var(--color-background-surface); font-size: var(--font-size-base); }
 caption { text-align: left; font-weight: var(--font-weight-semibold); padding: var(--spacing-2) 0; }
 th, td { text-align: left; padding: var(--spacing-2) var(--spacing-3); border-bottom: 1px solid var(--color-border); }
