@@ -102,7 +102,7 @@ export function Chart({ data, layout, alt }: Props) {
   const title = text(layout.title), ylabel = text(yaxis.title)
   const crowded = (model?.rows.length ?? 0) > 8
   const axis = { tickLine: false, axisLine: false, tickMargin: 8, stroke: ink.muted, fontSize: 12 }
-  const xAxis = <XAxis dataKey="x" {...axis} interval={crowded ? 0 : 'preserveStartEnd'} angle={crowded ? -35 : 0}
+  const xAxis = <XAxis dataKey="x" {...axis} interval={crowded && model!.rows.length <= 16 ? 0 : 'preserveStartEnd'} angle={crowded ? -35 : 0}
     textAnchor={crowded ? 'end' : 'middle'} height={crowded ? 64 : 30} />
   const yAxis = <YAxis {...axis} width={56} tickFormatter={(v: number) => compact.format(v)}
     domain={yaxis.range ?? (model?.kind === 'box' ? ['auto', 'auto'] : [0, 'auto'])} />

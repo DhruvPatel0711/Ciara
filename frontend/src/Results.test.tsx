@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Run } from './api'
 import { Result } from './Results'
@@ -41,6 +41,20 @@ test('forecast marks forecast months and shows their 95% range; history rows hav
   expect(screen.getByText('Dec 2026 (forecast)')).toBeTruthy()
   expect(screen.getByText('95% range')).toBeTruthy()
   expect(screen.getByText(/1,100 to .*1,300/)).toBeTruthy()
+})
+
+test('a total points only at the rows it adds up: forecast months, and none for an average', () => {
+  const run = (metadata: object, rows: object[]) => ({
+    kind: 'aggregate', planner: null, run_id: 't1', assumptions: [], chart, checks: {}, errors: [], report_url: null, warnings: [],
+    sentence: 'It is 2,500.', spans: [{ token: 'total', start: 6, end: 11, value: 2500, shown: '2,500' }],
+    result: { columns: ['month', 'net_sales'], rows, metadata: { metric: 'Net sales', metric_id: 'net_sales', ...metadata } } }) as unknown as Run
+  const months = [{ month: 'Nov 2026', kind: 'actual', net_sales: 1000 }, { month: 'Dec 2026', kind: 'forecast', net_sales: 1200 }, { month: 'Jan 2027', kind: 'forecast', net_sales: 1300 }]
+  const { unmount } = render(<Result run={run({ model: 'ets', additive: true }, months)} />)
+  fireEvent.click(screen.getByRole('button', { name: '2,500, show its cells' }))
+  expect([...document.querySelectorAll('[data-from]')].map((c) => c.textContent)).toEqual(['₹1,200', '₹1,300'])
+  unmount()
+  render(<Result run={run({ additive: false }, months.map(({ kind: _, ...r }) => r))} />)
+  expect(screen.queryByRole('button', { name: /2,500/ })).toBeNull()
 })
 
 test('compare shows the sample-ratio check and the within-segment table', () => {

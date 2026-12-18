@@ -18,16 +18,16 @@ import { Links } from './Links'
 import { RunProgress } from './RunProgress'
 import { TOOLS, Tools, type Tool } from './Tools'
 import { Settings } from './Settings'
-import { Count, CountUp, DecryptedText } from './motion'
+import { Count, CountUp } from './motion'
 import { Overview } from './Overview'
 import { RowQuality } from './RowQuality'
-import { Bar } from './Scroll'
+import { Bar, Scroll } from './Scroll'
 import { YourWork } from './YourWork'
 import { Figure } from './Figure'
 import { FileIcon } from './FileIcon'
-import { LogoMark } from './Logo'
 import { BottomNav } from './BottomNav'
-import { parseHash, SCREENS, type Screen } from './route'
+import { parseHash, type Screen } from './route'
+import { TopBar } from './TopBar'
 
 const rowsText = (x: number) => Math.round(x).toLocaleString('en-IN')
 const ACCEPT = '.csv,.tsv,.txt,.xlsx,.parquet,.json,.zip'
@@ -136,12 +136,9 @@ export default function App() {
   return (
     <div className="app">
       <a className="skip" href="#main">Skip to the main content</a>
-      <header className="topbar">
-        <h1 aria-label="Ciara"><LogoMark /><DecryptedText text="Ciara" /></h1>
-        <p className="path"><i aria-hidden="true">›</i><span>{SCREENS.find((s) => s.id === screen)?.label}</span>
-          {here && <><i aria-hidden="true">›</i><b title={here.filename}>{here.filename}</b></>}</p>
+      <TopBar screen={screen} go={go} file={here} files={datasets} openFile={(d) => open(d, screen)}>
         {health === undefined && <Busy activity="startup" />}
-      </header>
+      </TopBar>
 
       <BottomNav current={screen} />
 
@@ -198,7 +195,7 @@ export default function App() {
                         {profile.run_id && <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} />}
                       </>
                     : <Banner status="error" title="The full data card could not be built" description={profile.error?.message} collapsible={false} />}
-                  <div className="scroll">
+                  <Scroll axis="x" label="First rows, scrolls sideways">
                     <Table>
                       <caption>First rows</caption>
                       <TableHeader><Tr>{profile.columns.map((c) => <Th key={c.name}>{c.name} <small className="muted">{typeText(c.physical_type)}</small></Th>)}</Tr></TableHeader>
@@ -206,7 +203,7 @@ export default function App() {
                         {profile.preview.map((r, i) => <Tr key={i}>{profile.columns.map((c) => <Td key={c.name}>{cellText(r[c.name], c.unit)}</Td>)}</Tr>)}
                       </TableBody>
                     </Table>
-                  </div>
+                  </Scroll>
                 </div>
               )}
               {full && active && (
@@ -264,7 +261,7 @@ export default function App() {
                       tools={TOOLS.map(([k, label]) => [k, label])}
                       tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />
                   </div>
-                    {wide ? <aside className="card-pane stack" aria-labelledby="pane-h"><h2 id="pane-h">Data card</h2><DataCard profile={full} /></aside>
+                    {wide ? <aside className="card-pane" aria-labelledby="pane-h"><h2 id="pane-h">Data card</h2><Scroll label="Data card details"><DataCard profile={full} /></Scroll></aside>
                     : <Drawer isOpen={sheet} onOpenChange={setSheet} label="Data card" width={720}>
                       <DrawerHeader title="Data card" subtitle={active.filename} onOpenChange={setSheet} />
                       <div className="sheet-body stack"><DataCard profile={full} /></div>
@@ -272,7 +269,7 @@ export default function App() {
                   </>}
             </section>)}
       </main>
-      <div className="viz page-bar"><Bar key={`${screen} ${active?.id} ${!!full}`} kind="page" target={pane} /></div>
+      <Bar page target={pane} />
     </div>
   )
 }

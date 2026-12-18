@@ -136,6 +136,17 @@ test('the components in their screens', async ({ page }) => {
     await expect(page.getByLabel('Full path of a file or folder')).toBeFocused()
   })
 
+  await test.step('Top line: screens, files, logo', async () => {
+    await page.getByRole('button', { name: /^Screen:/ }).click()
+    await page.getByRole('menuitemradio', { name: 'Board' }).click()
+    await expect(page.getByRole('heading', { name: 'My dashboard' })).toBeVisible()
+    await page.getByRole('button', { name: /^File:/ }).click()
+    await axe(page, 'file menu')
+    await page.keyboard.press('Escape')
+    await page.getByRole('link', { name: 'Ciara, go to Chat' }).click()
+    await expect(ask).toBeVisible()
+  })
+
   await test.step('Settings: the theme spreads', async () => {
     await nav(page, 'Settings')
     const dark = page.getByRole('switch', { name: 'Dark mode' }), was = await dark.getAttribute('aria-checked')
@@ -157,6 +168,10 @@ test('on a phone nothing runs off the side, and a tap does what a click does', a
     await nav(page, screen)
     if (screen === 'Board') {
       const months = page.getByRole('group', { name: 'Months' }).getByRole('button')
+      await expect(page.getByRole('heading', { name: 'How they ended' })).toBeVisible()  // the last section is in, so the height is final
+      await settled(page)
+      const tall = () => page.evaluate('document.getElementById("main").scrollHeight'), was = await tall()
+      for (const i of [1, 5, 7]) { await months.nth(i).hover(); await settled(page); expect(await tall(), 'pointing at a month moves the page').toBe(was) }
       await months.first().tap()
       await expect(months.first()).toHaveAttribute('aria-pressed', 'true')
     }

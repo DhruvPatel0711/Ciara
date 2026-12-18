@@ -269,7 +269,8 @@ grouping and ₹.
 
 A 4 px grid: spacing tokens 4, 8, 12, 16, 20, 24, 32 (`--spacing-1` to `--spacing-8`). Panes pad 16 px, the centre
 pane 24 px. The top has no strip: the mark (a C made from the donut) and the word Ciara start a path that
-names the screen and the open file. The nav is a floating bar at the bottom of every screen. The chat composer stays above it from 64rem, unless
+names the screen and the open file. Both are menus, so the line works as a second way around; the file menu switches files
+without leaving the screen. The logo goes to Chat. The nav is a floating bar at the bottom of every screen. The chat composer stays above it from 64rem, unless
 the window is under 48rem tall. Files shows the list as a grid of large type icons. The analysis tools ask one plain
 question at a time, with the likely answer already picked; rare settings sit under More options. A Board tile leads with its highest row, then, for a metric that adds up, a ring of its parts (a share strip above 6 groups),
 then the chart beside the ranked rows. Meters and strips are drawn from engine values; the UI never states a number it
@@ -304,6 +305,11 @@ presentational only; the engine's numbers and timing are unchanged.
   Shared rules: one item lit by hover or focus, one kept by a click, arrow keys inside, Escape lets go, a kept item gets an
   outline and weight. They may move by `transform` and `scale`, 200 ms or less. They draw widths from engine values and never
   state a number they worked out. Don't put an Astryx control inside `.viz`.
+- **Scrollbars**: one kind, the ruler in `Scroll.tsx`, for the page and for every box of ours. Text fields and pop-up lists use the
+  browser's thin bar in the accent colour.
+- **Steady layout**: pointing at something never changes the size of anything. Text that changes on hover gets a fixed place.
+  `node e2e/hover.mjs` points at every control at 24 widths and lists any that moves the page.
+- **Watch button**: the accent opens from a dot until it fills the button, 900 ms, ease-in-out, on the button only.
 - **Theme spread**: switching the theme may take 700 ms, spreading from the switch; reduced motion swaps it at once.
 - **Button**: secondary by default (surface fill, `line-control` edge). The one main action on a screen is primary
   (Indigo fill). Disabled shows `--color-text-disabled` and says what it waits for in nearby text.

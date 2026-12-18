@@ -25,7 +25,7 @@ function IconStat({ files }: { files: Work['files'] }) {
   const [period, setPeriod] = useState<keyof Work['files']>('Monthly'), [open, setOpen] = useState(false), id = useId(), f = files[period]
   return <div className="istat" onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}><header><i><Icon name="file" /></i><span>Files you<br />asked about</span><button type="button" aria-label="Show the files" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}><span><Icon name="go" /><Icon name="go" /></span></button></header>
     <p><Count>{num(f.count)}</Count>{f.delta !== 0 && <sup className={f.delta > 0 ? 'up' : undefined}>{f.delta > 0 ? '↑' : '↓'} <Count>{num(Math.abs(f.delta))}</Count></sup>}</p><footer><span>Last {f.days} days, against the {f.days} before</span><Dropdown label="Period" options={['Monthly', 'Weekly'] as const} value={period} onPick={setPeriod} /></footer>
-    <div id={id} hidden={!open}>{open && <Scroll key={period} kind="lolly" label="Files" className="pick-list"><ul>{f.items.map((n, i) => <li key={i}>{n}</li>)}<li>{f.more ? `and ${num(f.more)} more` : f.count ? 'That is all of them' : 'None in this time'}</li></ul></Scroll>}</div></div>
+    <div id={id} hidden={!open}>{open && <Scroll key={period} label="Files" className="pick-list"><ul>{f.items.map((n, i) => <li key={i}>{n}</li>)}<li>{f.more ? `and ${num(f.more)} more` : f.count ? 'That is all of them' : 'None in this time'}</li></ul></Scroll>}</div></div>
 }
 
 /** 11. Asked, checked, exported. The ticks read a running count the engine sent; pressing a group lists it. */
@@ -39,7 +39,7 @@ function TickTally({ tally }: { tally: Work['tally'] }) {
       onPointerLeave={(e) => { b.onPointerLeave(e); if (e.pointerType !== 'touch') setTick(null) }} onBlur={() => { b.onBlur(); setTick(null) }}
       onKeyDown={(e) => { const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (step) { e.preventDefault(); set(i, (lit ?? (step > 0 ? 0 : g.ticks.length + 1)) + step) } else { if (e.key === 'Escape') setTick(null); b.onKeyDown(e) } }}>
       <span>{g.name}</span> <b>{lit === null ? <Count>{num(g.count)}</Count> : num(g.ticks[lit - 1])}{lit !== null && <small> of {num(g.count)}</small>}</b><span className="ticks" aria-hidden="true">{g.ticks.map((_, k) => <i key={k} data-off={on(lit !== null && k >= lit)} />)}</span></button> })}</div>
-    {open && <Scroll key={open.name} kind="ticks" label={open.name} className="pick-list"><ul>{open.items.map((q, i) => <li key={i}>{q}</li>)}<li>{open.more ? <>and {num(open.more)} more<Sr>, {open.name.toLowerCase()}</Sr></> : open.count ? 'That is all of them' : 'None yet'}</li></ul></Scroll>}</div>
+    {open && <Scroll key={open.name} label={open.name} className="pick-list"><ul>{open.items.map((q, i) => <li key={i}>{q}</li>)}<li>{open.more ? <>and {num(open.more)} more<Sr>, {open.name.toLowerCase()}</Sr></> : open.count ? 'That is all of them' : 'None yet'}</li></ul></Scroll>}</div>
 }
 
 /** 12. One next step: let a folder feed this file. The whole card is one button; the form itself lives on Files. */
@@ -53,7 +53,7 @@ function HalftoneCallout({ datasetId, filename, onWatch }: { datasetId: string; 
   const label = path ? 'See the watch' : 'Set it up'
   return <div ref={card} className="halftone" onClick={onWatch} onPointerMove={follow} onPointerDown={follow} onPointerLeave={(e) => { if (e.pointerType !== 'touch') rest() }}>
     <h3>{path ? 'Watching for new data' : 'Watch a folder'}</h3><p>{path ? `${filename} follows ${path}` : `Drop in a new export and every pinned answer on ${filename} updates by itself.`}</p>
-    <button type="button" className="grow" onClick={(e) => { e.stopPropagation(); onWatch() }} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) gather(80, 80) }} onBlur={rest}><i /><span>{label}</span><span aria-hidden="true">{label} <Icon name="go" /></span></button></div>
+    <button type="button" className="grow" onClick={(e) => { e.stopPropagation(); onWatch() }} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) gather(80, 80) }} onBlur={rest}><span>{label}</span><span aria-hidden="true">{label} <Icon name="go" /></span></button></div>
 }
 
 export function YourWork({ file, onAsk, onWatch }: { file: { id: string; filename: string }; onAsk: (datasetId: string, question: string) => void; onWatch: () => void }) {

@@ -207,7 +207,7 @@ function HalftoneCallout() {
   const follow = (e: PointerEvent) => { const r = e.currentTarget.getBoundingClientRect(); gather(((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100) }
   return <div ref={card} className="halftone" onClick={(e) => { if (!(e.target as Element).closest('button')) setSet(!set) }} onPointerMove={follow} onPointerDown={follow} onPointerLeave={(e) => { if (e.pointerType !== 'touch') rest() }}>
     <h3>{set ? 'Watching “exports”' : 'Watch a folder'}</h3><p>{set ? 'New files there will update every pinned answer.' : 'Drop in a new export and every pinned answer updates by itself.'}</p>
-    <button type="button" className="grow" data-set={on(set)} onClick={() => setSet(!set)} onKeyDown={(e) => { if (e.key === 'Escape') setSet(false) }} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) gather(80, 80) }} onBlur={rest}><i /><span>{set ? 'Stop watching' : 'Set it up'}</span><span aria-hidden="true">{set ? 'Stop watching' : 'Set it up'} <Ico d={I.go} /></span></button></div>
+    <button type="button" className="grow" data-set={on(set)} onClick={() => setSet(!set)} onKeyDown={(e) => { if (e.key === 'Escape') setSet(false) }} onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) gather(80, 80) }} onBlur={rest}><span>{set ? 'Stop watching' : 'Set it up'}</span><span aria-hidden="true">{set ? 'Stop watching' : 'Set it up'} <Ico d={I.go} /></span></button></div>
 }
 
 /* ---- Sypher ---- */

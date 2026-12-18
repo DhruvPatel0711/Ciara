@@ -33,7 +33,7 @@ function TrendScrubber({ metrics, days }: { metrics: Metric[]; days: Data['days'
     return { m, color: COLORS[i], y: d.map((n) => 185 - ((n - lo) / (hi - lo || 1)) * 165) } })
   const x = (i: number) => (i / last) * 600, path = (y: number[], a: number, b: number) => y.slice(a, b).map((n, i) => `${i ? 'L' : 'M'}${x(a + i)} ${n}`).join('')
   return <div className="scrub">
-    <div className="keys" role="group" aria-label="Lines" data-picks="">{lines.map(({ m, color }, i) => <button key={m.id} {...p.item(i)} aria-pressed={!off.includes(m.id)} onClick={() => flip(m.id, i)}><i style={{ borderColor: color }} /><span>{m.name}</span> <b><Count ms={at === last ? undefined : HOVER_MS}>{money(days[at].values[m.id], m.format)}</Count></b></button>)}</div>
+    <div className="keys" role="group" aria-label="Lines" data-picks="">{lines.map(({ m, color }, i) => <button key={m.id} {...p.item(i)} aria-pressed={!off.includes(m.id)} onClick={() => flip(m.id, i)}><i style={{ borderColor: color }} /><span>{m.name}</span> <b style={{ minWidth: `${Math.max(...days.map((x) => money(x.values[m.id], m.format).length))}ch` }}><Count ms={at === last ? undefined : HOVER_MS}>{money(days[at].values[m.id], m.format)}</Count></b></button>)}</div>
     <div className="scrub-plot"><svg viewBox="0 0 600 200" preserveAspectRatio="none" aria-hidden="true">
       {[40, 80, 120, 160].map((g) => <line key={g} x1="0" x2="600" y1={g} y2={g} stroke="var(--color-border)" vectorEffect="non-scaling-stroke" />)}
       {lines.map(({ m, color, y }, i) => <g key={m.id} className="series" data-off={on(off.includes(m.id))} fill="none" stroke={color} strokeWidth={p.over === i ? 4.5 : 2}><path d={path(y, 0, at + 1)} vectorEffect="non-scaling-stroke" /><path d={path(y, at, last + 1)} opacity="0.3" vectorEffect="non-scaling-stroke" /></g>)}
@@ -102,10 +102,10 @@ export function Overview({ datasetId, filename }: { datasetId: string; filename:
         : !main ? <p className="muted">This file has no sales or order column to add up, so there is nothing to show here yet.</p>
         : <div className="viz glance-grid">
             {o.months.length > 1 && <Tile title="Month by month" wide><SidePanelBars metrics={o.metrics} months={o.months} averages={o.averages} /></Tile>}
-            {o.days.length > 2 && <Tile title="Newest days" wide><TrendScrubber metrics={o.metrics} days={o.days} /></Tile>}
+            {o.days.length > 2 && <Tile title="Day by day" wide><TrendScrubber metrics={o.metrics} days={o.days} /></Tile>}
             {o.groups.length > 0 && <Tile title={`${main.name}, split up`}><FolderTabs groups={o.groups} metric={main} /></Tile>}
             {o.weekdays.length > 1 && <Tile title={`${main.name} by day of the week`}><LollipopWeek days={o.weekdays} metric={main} /></Tile>}
-            {o.days.length > 2 && <Tile title={`Latest ${(o.metrics[1] ?? main).name.toLowerCase()}`}><SparkEnd days={o.days} metric={o.metrics[1] ?? main} /></Tile>}
+            {o.days.length > 2 && o.metrics[1] && <Tile title={`${o.metrics[1].name} per day`}><SparkEnd days={o.days} metric={o.metrics[1]} /></Tile>}
           </div>}
     </section>
   )

@@ -3,8 +3,8 @@
 export function LogoMark({ size = 28 }: { size?: number }) {
   return (
     <svg className="logo-mark" viewBox="0 0 34 34" width={size} height={size} fill="none" strokeWidth="5.5" strokeLinecap="round" aria-hidden="true">
-      <path d="M25.5 8.5A12 12 0 1 0 25.5 25.5" stroke="var(--color-accent)" />
-      <path d="M29 15.2A12 12 0 0 1 29 18.8" stroke="var(--color-success)" />
+      <path d="M22.5 6.3A12 12 0 1 0 22.5 27.7" stroke="var(--color-accent)" />
+      <path d="M28.2 12.8A12 12 0 0 1 28.2 21.2" stroke="var(--color-success)" />
     </svg>
   )
 }

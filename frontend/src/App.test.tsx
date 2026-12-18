@@ -37,7 +37,8 @@ test('marks personal columns as Masked in the column profile', async () => {
   await screen.findByRole('heading', { name: 'buyers.csv · 3 rows' })
   screen.getAllByRole('link', { name: 'Files' })[0].click()
   const badge = await screen.findByText('Masked')
-  expect(badge.closest('td')?.textContent).toBe('emailMasked')
+  expect(badge.closest('tr')!.querySelector('.col-name')!.textContent).toBe('email')
+  expect(badge.closest('table')!.querySelectorAll('tbody tr')).toHaveLength(2)
   expect(screen.getAllByText('Masked')).toHaveLength(1)
 })
 

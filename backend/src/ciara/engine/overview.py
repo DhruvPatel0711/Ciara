@@ -52,7 +52,9 @@ def overview(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
     if d:
         # Days and months with no rows are left out, never filled with a zero
         got = con.execute(f"SELECT {d}::DATE AS day, {values} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {DAYS}").fetchall()
-        out["days"] = [{"day": r[0].isoformat(), "values": row(r[1:])} for r in reversed(got)]
+        # a date that falls once a month (every row on the 15th, say) is a month, and the months below already show it
+        if len(got) >= 2 * len({(r[0].year, r[0].month) for r in got}):
+            out["days"] = [{"day": r[0].isoformat(), "values": row(r[1:])} for r in reversed(got)]
         by_month = f"SELECT date_trunc('month', {d})::DATE AS month, {values} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {MONTHS}"
         got = con.execute(by_month).fetchall()
         out["months"] = [{"month": r[0].isoformat(), "values": row(r[1:])} for r in reversed(got)]

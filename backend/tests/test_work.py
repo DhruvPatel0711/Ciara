@@ -41,6 +41,13 @@ def test_overview_adds_up_to_the_file(client, ds):
     assert sum(r["value"] for r in region["rows"]) == pytest.approx(NET) and sum(r["rows"] for r in region["rows"]) == 60
 
 
+def test_monthly_dates_are_months_not_days(client):
+    csv = "customer_id,segment,joined_on\n" + "".join(f"C{i:05d},{['Retail', 'Trade'][i % 2]},2026-{1 + i % 9:02d}-15\n" for i in range(90))
+    d = client.post("/api/datasets", files={"file": ("joined.csv", csv.encode(), "text/csv")}).json()["id"]
+    o = client.get(f"/api/datasets/{d}/overview").json()
+    assert len(o["months"]) == 8 and o["days"] == []  # the same figures are not drawn twice
+
+
 def test_quality_zones_cover_every_row_and_name_only_columns(client):
     csv = b"a,b,c,d\n1,x,2,y\n2,,3,y\n3,,,\n4,z,5,y\n"
     d = client.post("/api/datasets", files={"file": ("gaps.csv", csv, "text/csv")}).json()["id"]

@@ -29,7 +29,7 @@ test('a number counts up in its own format and ends on the exact text; dates and
 test('a number in the answer points at the cells the engine took it from', () => {
   const sentence = 'Net sales was ₹300. North led with ₹200, 66.7% of the total.'
   const span = (token: string, shown: string, value: number) => ({ token, shown, value, start: sentence.indexOf(shown), end: sentence.indexOf(shown) + shown.length })
-  render(<ChatSheet title="Net sales by region" sentence={sentence} columns={['region', 'Net sales (₹)', 'Rows']} lead={{ column: 1, row: 1 }}
+  render(<ChatSheet title="Net sales by region" sentence={sentence} columns={['region', 'Net sales (₹)', 'Rows']} lead={{ column: 1, row: 1, total: [0, 1] }}
     spans={[span('total', '₹300', 300), span('top_value', '₹200', 200), span('top_share', '66.7%', 2 / 3)]}
     rows={[[{ text: 'South' }, { text: '₹100', value: 100, n: true }, { text: '4', n: true }], [{ text: 'North' }, { text: '₹200', value: 200, n: true }, { text: '9', n: true }]]} />)
   const lit = () => [...document.querySelectorAll('[data-from]')].map((c) => c.textContent)

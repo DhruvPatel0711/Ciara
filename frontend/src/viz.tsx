@@ -146,7 +146,7 @@ export function RangeMeter({ q }: { q: Quality }) {
   const span = (i: number) => `${zones[i].name}, ${zones[i].lo} to ${zones[i].hi}%`, open = p.kept === null ? null : zones[p.kept]
   return <div className="meter4"><span>Values filled in</span><b><Count>{pct(share)}</Count></b><div role="group" aria-label="Rows by how full they are" data-picks=""><i style={{ left: `${share * 100}%` }} />{zones.map((z, i) => <button key={z.name} {...p.item(i)} aria-label={`${span(i)}, ${num(z.rows)} rows`}><em /></button>)}</div>
     <footer><span>{zones[0].name}</span><b>{p.at !== null && <>{span(p.at)}: <Count ms={HOVER_MS}>{num(zones[p.at].rows)}</Count> rows</>}</b><span>{zones.at(-1)!.name}</span></footer>
-    {open && <Scroll key={open.name} kind="cells" label={`${open.name} rows`} className="pick-list"><ul>{open.examples.map((r) => <li key={r.row}>Row {num(r.row)}: {r.missing.length ? `no ${r.missing.join(', ')}` : 'every column is filled'}</li>)}<li>{open.more ? `and ${num(open.more)} more` : open.rows ? 'That is all of them' : 'No rows here'}</li></ul></Scroll>}</div>
+    {open && <Scroll key={open.name} label={`${open.name} rows`} className="pick-list"><ul>{open.examples.map((r) => <li key={r.row}>Row {num(r.row)}: {r.missing.length ? `no ${r.missing.join(', ')}` : 'every column is filled'}</li>)}<li>{open.more ? `and ${num(open.more)} more` : open.rows ? 'That is all of them' : 'No rows here'}</li></ul></Scroll>}</div>
 }
 /** 16. The emptiest columns. Pressing one swaps its share for the number of rows. */
 export function TickGauge({ columns }: { columns: Quality['columns'] }) {
@@ -167,7 +167,7 @@ export function RouteMap({ stops }: { stops: Stop[] }) {
   const spot = stops.map((s, i) => (s.kind === 'side' ? { x: 80 + (main.indexOf(join) - 1) * gap, y: 140 } : { x: 80 + main.indexOf(i) * gap, y: 70 }))
   const H = join < 0 ? 120 : 190  // no second file, no second line
   const look = (...ends: number[]) => (path ? { 'data-path': ends.every((e) => path.includes(e)) ? 'on' : 'off' } : {})
-  return <div className="viz"><Scroll kind="route" axis="x" className="route"><div className="map" role="group" aria-label="Steps" data-picks=""><svg viewBox={`0 0 700 ${H}`} role="img" aria-label={stops.map((s) => s.name).join(', then ')}>
+  return <div className="viz"><Scroll axis="x" className="route"><div className="map" role="group" aria-label="Steps" data-picks=""><svg viewBox={`0 0 700 ${H}`} role="img" aria-label={stops.map((s) => s.name).join(', then ')}>
     {stops.map((s, i) => s.kind === 'side' && <path key={i} className="faint" d={`M${spot[i].x} 140H${spot[join].x - 50}Q${spot[join].x - 10} 140 ${spot[join].x} 70`} {...look(i, join)} />)}
     {main.slice(1).map((to, k) => <path key={to} className="main" d={`M${spot[main[k]].x} 70H${spot[to].x}`} {...look(to)} />)}
     {stops.map((s, i) => { const { x, y } = spot[i]; return <g key={i} {...look(i)} data-kept={on(p.kept === i)} data-lit={on(p.over === i)}><g className="stop" style={{ transformOrigin: `${x}px ${y}px` }}>{s.kind === 'join' ? <rect x={x - 12} y={y - 12} width="24" height="24" rx="5" transform={`rotate(45 ${x} ${y})`} /> : s.kind === 'side' ? <circle className="small" cx={x} cy={y} r="6" /> : <circle cx={x} cy={y} r={s.kind === 'answer' ? 11 : 8} data-on={on(s.kind === 'answer')} />}</g><text x={x} y={s.kind === 'side' ? y + 26 : y - 26}>{clip(s.name)}</text></g> })}</svg>
@@ -177,9 +177,9 @@ export function RouteMap({ stops }: { stops: Stop[] }) {
 
 /* ---- Answer and sheet ---- */
 export type Cell = { text: string; value?: unknown; n?: boolean }
-/** 21. The sentence beside its table. A number in the sentence shows the cells it came from. `lead` is the metric's column
- *  and the index of its highest row: a total points at the whole column, a share at that row. */
-export function ChatSheet({ title, sentence, spans = [], columns, rows, lead }: { title: string; sentence: string; spans?: Span[]; columns: string[]; rows: Cell[][]; lead: { column: number; row: number } }) {
+/** 21. The sentence beside its table. A number in the sentence shows the cells it came from. `lead` is the metric's column,
+ *  the index of its highest row (a share points there) and the rows its total adds up. */
+export function ChatSheet({ title, sentence, spans = [], columns, rows, lead }: { title: string; sentence: string; spans?: Span[]; columns: string[]; rows: Cell[][]; lead: { column: number; row: number; total: number[] } }) {
   const [open, setOpen] = useState(true), [flash, setFlash] = useState<{ cells: readonly number[]; n: number }>({ cells: [], n: 0 })
   const W = columns.length, drop = () => setFlash((f) => ({ ...f, cells: [] })), p = usePick(drop), toggle = useRef<HTMLButtonElement>(null), sheet = useRef<HTMLDivElement>(null)
   const cite = (cells: number[]) => {
@@ -189,7 +189,7 @@ export function ChatSheet({ title, sentence, spans = [], columns, rows, lead }: 
   const at = (y: number, x: number) => (y + 1) * W + x
   const source = (s: Span): number[] => {
     if (typeof s.value !== 'number') return []
-    if (s.token === 'total') return rows.map((_, y) => at(y, lead.column))
+    if (s.token === 'total') return lead.total.map((y) => at(y, lead.column))
     if (s.token === 'top_share' || s.token === 'top_value') return [at(lead.row, lead.column)]
     return rows.flatMap((r, y) => r.flatMap((c, x) => (c.value === s.value ? [at(y, x)] : [])))
   }
@@ -209,7 +209,7 @@ export function ChatSheet({ title, sentence, spans = [], columns, rows, lead }: 
   }
   const grid: Cell[][] = [columns.map((text, x) => ({ text, n: rows[0]?.[x]?.n })), ...rows]
   return <div className="viz"><div className="split" data-open={on(open)} onKeyDown={(e) => { if (e.key === 'Escape') drop() }}><div className="talk"><p className="answer"><Reveal text={sentence}>{parts}</Reveal></p><button ref={toggle} type="button" className="open" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="file" /> {open ? 'Hide the table' : 'Show the table'}</button></div>
-    {open && <div className="sheet" ref={sheet}><header><b>{title}</b><button type="button" aria-label="Close the table" onClick={() => { setOpen(false); toggle.current!.focus() }}>✕</button></header><Scroll kind="hatch" axis="x"><table role="grid" aria-label={title}><thead><tr><td />{columns.map((h, i) => <th key={h} scope="col" data-lit={on(c === i)}>{String.fromCharCode(65 + i)}</th>)}</tr></thead><tbody>
+    {open && <div className="sheet" ref={sheet}><header><b>{title}</b><button type="button" aria-label="Close the table" onClick={() => { setOpen(false); toggle.current!.focus() }}>✕</button></header><Scroll axis="both"><table role="grid" aria-label={title}><thead><tr><td />{columns.map((h, i) => <th key={h} scope="col" data-lit={on(c === i)}>{String.fromCharCode(65 + i)}</th>)}</tr></thead><tbody>
       {grid.map((row, y) => <tr key={y}><th scope="row" data-lit={on(r === y)}>{y + 1}</th>{row.map((cell, x) => { const i = y * W + x, from = flash.cells.includes(i)
         return <td key={from ? `${x}-${flash.n}` : x} {...p.nav(i)} role="gridcell" data-from={on(from)} aria-selected={p.kept === i} className={cell.n ? 'n' : undefined} onClick={() => { drop(); p.toggle(i) }} onKeyDown={(e) => key(e, i)}>{!y ? <b>{cell.text}</b> : cell.n && !from ? <Count>{cell.text}</Count> : cell.text}</td> })}</tr>)}</tbody></table></Scroll></div>}</div></div>
 }

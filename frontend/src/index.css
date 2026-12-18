@@ -9,6 +9,7 @@ body { margin: 0; }
 /* Shared control base for the few native controls left (date inputs, Dashboard and Relationships until U6). It sits in the lowest layer, so Astryx
    component styles always win over it. */
 @layer reset {
+* { scrollbar-width: thin; scrollbar-color: var(--color-accent) transparent; }  /* boxes that are not ours; ours use the ruler in Scroll.tsx */
 button, input, select, textarea { font: inherit; color: inherit; }
 button:not([data-astryx-pressable]), select, input:not([type=checkbox], [type=radio], [type=file]), textarea {
   border: var(--border-width, 1px) solid var(--color-border-control);
@@ -97,13 +98,6 @@ th { color: var(--color-text-secondary); font-weight: var(--font-weight-medium);
 a { color: var(--color-text-accent); }
 
 /* V2 shell: the path bar and the floating bottom nav (21st "Bottom Nav Bar" structure; flat, per DESIGN.md) */
-/* the logo starts a path: which screen, which file. No strip of its own: it sits on the page */
-.topbar { gap: var(--spacing-2); padding: 0 var(--spacing-6); border: 0; background: none; }
-.topbar h1 { margin: 0; }
-.topbar .busy { margin-left: auto; }
-.path { display: flex; align-items: center; gap: var(--spacing-2); min-width: 0; margin: 0; color: var(--color-text-secondary); }
-.path i { font-style: normal; }
-.path b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--font-weight-semibold); color: var(--color-text-primary); }
 .bottom-nav { position: fixed; left: 50%; bottom: calc(var(--spacing-4) + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 5;
   display: grid; grid-template-columns: repeat(5, 76px); padding: var(--spacing-1-5); border: 1px solid var(--color-border-emphasized);
   border-radius: var(--radius-full); background: var(--color-background-surface); }
@@ -156,12 +150,6 @@ ul.file-list > li + li { margin: 0; }
 
 .relationships button { padding: var(--spacing-1) var(--spacing-3); border-radius: var(--radius-full); font-size: var(--font-size-sm); }
 .relationships button.primary:not(:disabled) { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); padding: var(--spacing-2) var(--spacing-4); border-radius: var(--radius-inner); }
-.graph { width: 100%; max-width: 640px; margin: var(--spacing-4) 0; }
-.graph .edge { stroke: var(--color-text-secondary); stroke-width: 1; stroke-dasharray: 5 4; }
-.graph .edge.approved { stroke: var(--color-success); stroke-dasharray: none; stroke-width: 2; }
-.graph .edge-label { font-size: 11px; fill: var(--color-text-secondary); paint-order: stroke; stroke: var(--color-background-body); stroke-width: 4px; }  /* halo: label stays readable over its edge */
-.graph .node { fill: var(--color-background-muted); stroke: var(--color-accent); }
-.graph .node-label { font-size: var(--font-size-sm); fill: var(--color-text-primary); }
 .rel-list { list-style: none; padding: 0; }
 .rel-list > li { padding: var(--spacing-3) 0; border-bottom: 1px solid var(--color-border); }
 .rel-list > li > div { margin: var(--spacing-1) 0; }
@@ -198,7 +186,6 @@ tr.bad td { color: var(--color-text-error); font-weight: var(--font-weight-semib
 .tool-form fieldset { display: flex; gap: var(--spacing-2); border: 1px solid var(--color-border); border-radius: var(--radius-inner); padding: var(--spacing-1) var(--spacing-2) var(--spacing-2); }
 .tool-form legend { font-size: var(--font-size-sm); }
 .tool-form .row { margin: 0; }
-.scroll { overflow-x: auto; }
 .picks { list-style: none; padding: 0; margin: var(--spacing-2) 0 var(--spacing-3); }
 .picks li { padding: var(--spacing-1) 0; }
 
@@ -284,9 +271,10 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .chat { max-width: 60rem; margin-inline: auto; }
 /* W6 Chat: thread plus a data card pane (W4 measure: reading column ~672 px, side pane 384 px) */
 .chat.with-pane { max-width: none; display: grid; grid-template-columns: minmax(0, 52rem) 24rem; justify-content: center; gap: var(--spacing-6); align-items: start; }
-.card-pane { position: sticky; top: 0; max-height: calc(100dvh - var(--top) - var(--nav-space) - 2 * var(--spacing-6)); overflow: auto;
-  padding: var(--spacing-4); border-radius: var(--radius-container); background: var(--color-background-surface); }
-.card-pane > h2 { margin: 0; font-size: var(--text-heading-4-size); }
+.card-pane { position: sticky; top: 0; padding: var(--spacing-4); border-radius: var(--radius-container); background: var(--color-background-surface); }
+.card-pane > h2 { margin: 0 0 var(--spacing-3); font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
+/* the last rows fade out instead of being cut through the middle */
+.card-pane > .scroller > .view { max-height: calc(100dvh - var(--top) - var(--nav-space) - 5rem); padding-bottom: 28px; mask: linear-gradient(#000 calc(100% - 28px), transparent); }
 .ask.chat-thread { margin-top: var(--spacing-6); }
 .thread { display: grid; gap: var(--spacing-3); }
 .thread li + li { margin-top: 0; }

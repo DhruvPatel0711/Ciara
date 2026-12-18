@@ -9,6 +9,7 @@ import { api } from './api'
 import { Busy } from './Busy'
 import { Chart } from './Chart'
 import { Count, Reveal } from './motion'
+import { Scroll } from './Scroll'
 import { BatteryColumns, ChatSheet, IconCapsules, OverlapBlocks, RouteMap, StepFunnel, type Cell } from './viz'
 
 const inr = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 })
@@ -74,7 +75,7 @@ function Exports({ url, errors }: { url: string | null; errors: Guard[] }) {
 
 /** A table that scrolls sideways on its own when it is wider than the pane. */
 function Wide({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="scroll" tabIndex={0} role="region" aria-label={`${label}, scrolls sideways`}>{children}</div>
+  return <Scroll axis="x" label={`${label}, scrolls sideways`}>{children}</Scroll>
 }
 
 function Method({ title = 'How this was calculated', open, children }: { title?: string; open?: boolean; children: React.ReactNode }) {
@@ -94,10 +95,12 @@ function AggregateView({ run }: { run: Analysis }) {
     ...(forecast ? [{ text: r.lo == null ? '—' : `${inr.format(Number(r.lo))} to ${inr.format(Number(r.hi))}`, n: true }] : []),
     { text: r.row_count == null ? '—' : Number(r.row_count).toLocaleString('en-IN'), n: true },
   ])
+  // a forecast's total is its forecast months only; an overall average or distinct count is no sum of rows, so it points at none
+  const total = meta.additive === false ? [] : rows.flatMap((r, i) => (!forecast || r.kind === 'forecast' ? [i] : []))
   const values = rows.map((r) => Number(r[metricId])), few = !change && !forecast && rows.length >= 2 && rows.length <= 6 && values.every((x) => x > 0)
   return (
     <>
-      <ChatSheet title={run.chart.spec.title} sentence={run.sentence} spans={run.spans} rows={cells} lead={{ column: 1, row: values.indexOf(Math.max(...values)) }}
+      <ChatSheet title={run.chart.spec.title} sentence={run.sentence} spans={run.spans} rows={cells} lead={{ column: 1, row: values.indexOf(Math.max(...values)), total }}
         columns={[group, `${meta.metric} (₹)`, ...(change ? ['Current vs this period'] : []), ...(forecast ? ['95% range'] : []), 'Rows']} />
       <Warnings items={run.warnings ?? []} />
       {few && <IconCapsules label={run.chart.spec.title} format={meta.format ?? 'inr'} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}

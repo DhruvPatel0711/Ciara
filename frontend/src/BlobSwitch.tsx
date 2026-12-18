@@ -16,5 +16,5 @@ export function BlobSwitch() {
       { duration: 700, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' })).catch(() => {})  // a second press skips the first spread
   }
   // color-scheme on the icon's box turns every colour inside it to the next theme
-  return <div className="viz"><button type="button" role="switch" aria-checked={mode === 'dark'} className="blob-btn" onClick={flip}><span className="peek" style={{ colorScheme: next }}><Icon name={mode === 'dark' ? 'sun' : 'moon'} /></span>Dark mode<span aria-hidden="true">{mode === 'dark' ? ': on' : ': off'}</span></button></div>
+  return <div className="viz"><button type="button" role="switch" aria-checked={mode === 'dark'} aria-label="Dark mode" className="blob-btn" onClick={flip}><span className="peek" style={{ colorScheme: next }}><Icon name={mode === 'dark' ? 'sun' : 'moon'} /></span></button></div>
 }
