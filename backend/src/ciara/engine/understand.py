@@ -191,20 +191,21 @@ def first_look(card: dict) -> list[CalculateArgs]:
     return [a for i, a in enumerate(out) if a not in out[:i]][:5]
 
 
+def said(args: CalculateArgs, card: dict) -> str | None:
+    """A calculation as a question in words, or None when the rules would read those words as something else."""
+    metric = next((m for m in card.get("candidate_metrics", []) if m["id"] == args.metric), None)
+    what = metric["say"][0] if metric else "rows" if args.how == "count" else f"average {label_of(args.column).lower()}"
+    split = args.group_by or args.grain
+    q = what + (f" by {label_of(split).lower()}" if split else "")
+    try:
+        return q if read_question(q, card, date.today())["args"] == args else None
+    except AnalysisError:
+        return None
+
+
 def ready_questions(card: dict) -> list[str]:
     """Up to three questions to press, in words. Only ones the rules read back as the calculation they came from."""
-    out = []
-    for args in first_look(card):
-        metric = next((m for m in card.get("candidate_metrics", []) if m["id"] == args.metric), None)
-        what = metric["say"][0] if metric else "rows" if args.how == "count" else f"average {label_of(args.column).lower()}"
-        split = args.group_by or args.grain
-        q = what + (f" by {label_of(split).lower()}" if split else "")
-        try:
-            if read_question(q, card, date.today())["args"] == args:
-                out.append(q)
-        except AnalysisError:
-            continue
-    return out[:3]
+    return [q for args in first_look(card) if (q := said(args, card))][:3]
 
 
 def time_filters(q: str, card: dict) -> tuple[str, list[dict], list[str]]:

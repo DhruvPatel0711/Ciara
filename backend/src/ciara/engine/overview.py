@@ -3,9 +3,11 @@ Every figure the overview shows, hover states included, is computed here; the UI
 
 import duckdb
 
+from ..tools.schemas import CalculateArgs
 from .analysis import AnalysisError, metric_contract, sql_expr
 from .pii import is_personal
 from .profile import qi
+from .understand import said
 
 DAYS, MONTHS, TOP = 60, 8, 5
 WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -37,9 +39,7 @@ def day_column(card: dict) -> str | None:
 def overview(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
     metrics = usable_metrics(card)
     out = {"metrics": [{"id": m["id"], "name": m["name"], "format": m["format"]} for m in metrics],
-           "days": [], "months": [], "averages": {}, "weekdays": [], "groups": []}
-    if not metrics:
-        return out
+           "days": [], "months": [], "averages": {}, "weekdays": [], "groups": [], "totals": None}
     names = {c["name"] for c in card["columns"]}
     ids = [m["id"] for m in metrics]
     values = ", ".join(sql_expr(m["formula_ast"], names) for m in metrics)
@@ -48,7 +48,12 @@ def overview(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
     def row(vals) -> dict:
         return {i: float(v or 0) for i, v in zip(ids, vals)}
 
+    def ask(m: dict, **split) -> str | None:  # the card as a question for Chat
+        return said(CalculateArgs(**({"how": "count"} if m["id"] == "rows" else {"metric": m["id"]}), **split), card)
+
     d = day_column(card)
+    out["asks"] = {"total": ask(main), "month": ask(main, grain="month"), "day": ask(main, grain="day"), "weekday": ask(main, grain="weekday"),
+                   "second": ask(metrics[1], grain="day") if len(metrics) > 1 else None}
     if d:
         # Days and months with no rows are left out, never filled with a zero
         got = con.execute(f"SELECT {d}::DATE AS day, {values} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1 DESC LIMIT {DAYS}").fetchall()
@@ -63,12 +68,14 @@ def overview(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
         if main["additive"]:
             got = con.execute(f"SELECT isodow({d}) AS w, {main_sql} FROM t WHERE {d} IS NOT NULL GROUP BY 1 ORDER BY 1").fetchall()
             out["weekdays"] = [{"name": WEEKDAYS[w - 1], "value": float(v or 0)} for w, v in got]
+    if not out["months"]:  # nothing to draw over time: the whole file's figures, so every file has a card
+        out["totals"] = row(con.execute(f"SELECT {values} FROM t").fetchone())
     dims = sorted((c for c in card["columns"] if c["role"] == "dimension" and c["semantic_type"] == "category"
                    and not is_personal(c) and 2 <= (c.get("distinct") or 0) <= 50), key=lambda c: c["distinct"])
     for c in dims[:3]:
         got = con.execute(f"SELECT {qi(c['name'])}::VARCHAR, count(*), {main_sql} FROM t WHERE {qi(c['name'])} IS NOT NULL "
                           f"GROUP BY 1 ORDER BY 3 DESC NULLS LAST LIMIT {TOP}").fetchall()
-        out["groups"].append({"column": c["name"], "rows": [{"name": n, "rows": k, "value": float(v or 0)} for n, k, v in got]})
+        out["groups"].append({"column": c["name"], "ask": ask(main, group_by=c["name"]), "rows": [{"name": n, "rows": k, "value": float(v or 0)} for n, k, v in got]})
     return out
 
 

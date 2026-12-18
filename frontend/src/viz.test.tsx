@@ -76,9 +76,10 @@ test('the overview shows the average, then the month you pick, and sorts a group
   const data: OverviewData = { metrics: [{ id: 'net_sales', name: 'Net sales', format: 'inr' }, { id: 'order_count', name: 'Orders', format: 'num' }],
     days: ['01', '02', '03'].map((d, i) => ({ day: `2026-11-${d}`, values: values((i + 1) * 100) })), months: [{ month: '2026-10-01', values: values(500) }, { month: '2026-11-01', values: values(700) }],
     averages: values(612), weekdays: [{ name: 'Monday', value: 400 }, { name: 'Tuesday', value: 800 }],
-    groups: [{ column: 'region', rows: [{ name: 'North', rows: 3, value: 900 }, { name: 'East', rows: 8, value: 300 }] }] }
+    groups: [{ column: 'region', ask: 'net sales by region', rows: [{ name: 'North', rows: 3, value: 900 }, { name: 'East', rows: 8, value: 300 }] }, { column: 'channel', ask: 'net sales by channel', rows: [] }],
+    asks: { total: 'net sales', month: 'net sales by month', day: 'net sales by day', weekday: null, second: 'orders by day' }, totals: null }
   serve({ '/api/datasets/d/overview': data })
-  const { container } = render(<Overview datasetId="d" filename="sales.csv" />)
+  const onAsk = vi.fn(), { container } = render(<Overview datasetId="d" filename="sales.csv" onAsk={onAsk} />)
   await screen.findByRole('heading', { name: 'sales.csv at a glance' })
   const panel = await vi.waitFor(() => container.querySelector('aside') ?? Promise.reject(new Error('not yet')))
   expect(panel.textContent).toContain('₹612')  // the engine's average, not one worked out here
@@ -89,6 +90,20 @@ test('the overview shows the average, then the month you pick, and sorts a group
   expect(names()).toEqual(['North', 'East'])
   fireEvent.click(screen.getByRole('button', { name: 'Rows' }))
   expect(names()).toEqual(['East', 'North'])
+  const asks = () => screen.getAllByRole('button', { name: /^Ask in Chat/ }).map((b) => b.getAttribute('aria-label'))
+  expect(asks()).toEqual(['Ask in Chat: net sales by month', 'Ask in Chat: net sales by day', 'Ask in Chat: net sales by region', 'Ask in Chat: orders by day'])  // no question the rules cannot read back
+  fireEvent.click(screen.getByRole('button', { name: 'Channel' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Ask in Chat: net sales by channel' }))  // the card asks about the tab it shows
+  expect(onAsk).toHaveBeenCalledWith('d', 'net sales by channel')
+})
+
+test('a file with nothing to draw over time still shows its figures', async () => {
+  serve({ '/api/datasets/d/overview': { metrics: [{ id: 'customers', name: 'Customers', format: 'num' }], days: [], months: [], averages: {}, weekdays: [], groups: [],
+    asks: { total: 'customers', month: null, day: null, weekday: null, second: null }, totals: { customers: 13812 } } satisfies OverviewData })
+  const { container } = render(<Overview datasetId="d" filename="reviews.csv" onAsk={() => {}} />)
+  await screen.findByRole('heading', { name: 'The whole file' })
+  await vi.waitFor(() => expect(container.querySelector('.totals')!.textContent).toBe('Customers13,812'))
+  expect(screen.getByRole('button', { name: 'Ask in Chat: customers' })).toBeTruthy()
 })
 
 test('your questions: ask one again, switch the period, read the running count', async () => {

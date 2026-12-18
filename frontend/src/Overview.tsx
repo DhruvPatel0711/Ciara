@@ -7,7 +7,10 @@ import { HOVER_MS, Seg, Sr, arrows, money, num, on, short, usePick, vars } from 
 type Metric = Data['metrics'][number]
 const dayText = (iso: string, long?: boolean) => new Date(`${iso}T00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: long ? 'numeric' : undefined })
 const monthText = (iso: string, long?: boolean) => new Date(`${iso}T00:00`).toLocaleDateString('en-IN', long ? { month: 'long', year: 'numeric' } : { month: 'short' })
-export const Tile = ({ title, wide, children }: { title: string; wide?: boolean; children: ReactNode }) => <div className={wide ? 'glance-card wide' : 'glance-card'}><h3>{title}</h3>{children}</div>
+/** A question sent to Chat about one file; it waits in the chat box until you send it. */
+export type AskChat = (datasetId: string, question: string) => void
+export const Tile = ({ title, wide, ask, onAsk, children }: { title: string; wide?: boolean; ask?: string | null; onAsk?: (question: string) => void; children: ReactNode }) => <div className={wide ? 'glance-card wide' : 'glance-card'}>
+  <div className="card-top"><h3>{title}</h3>{ask && onAsk && <button type="button" className="chip" aria-label={`Ask in Chat: ${ask}`} onClick={() => onAsk(ask)}>Ask in Chat</button>}</div>{children}</div>
 
 /** 3. A summary beside its months. Picking a month shows that month in the panel. */
 function SidePanelBars({ metrics, months, averages }: { metrics: Metric[]; months: Data['months']; averages: Data['averages'] }) {
@@ -45,14 +48,14 @@ function TrendScrubber({ metrics, days }: { metrics: Metric[]; days: Data['days'
 }
 
 /** 5. The same metric by another column. A heading sorts; the third press puts the engine's order back. */
-function FolderTabs({ groups, metric }: { groups: Data['groups']; metric: Metric }) {
+function FolderTabs({ groups, metric, at, onTab }: { groups: Data['groups']; metric: Metric; at: number; onTab: (i: number) => void }) {
   const label = (c: string) => c.replaceAll('_', ' ').replace(/^./, (x) => x.toUpperCase())
-  const [tab, setTab] = useState(label(groups[0].column)), [sort, setSort] = useState<{ col: number; dir: number } | null>(null), p = usePick()
-  const group = groups.find((g) => label(g.column) === tab) ?? groups[0], keys = ['name', 'rows', 'value'] as const
+  const [sort, setSort] = useState<{ col: number; dir: number } | null>(null), p = usePick()
+  const group = groups[at], tab = label(group.column), keys = ['name', 'rows', 'value'] as const
   const first = (col: number) => (col ? -1 : 1)
   const press = (col: number) => setSort(sort?.col !== col ? { col, dir: first(col) } : sort.dir === first(col) ? { col, dir: -first(col) } : null)
   const rows = sort ? [...group.rows].sort((a, b) => sort.dir * (sort.col ? Number(a[keys[sort.col]]) - Number(b[keys[sort.col]]) : a.name.localeCompare(b.name))) : group.rows
-  return <div className="folder"><Seg className="tabs" label="Group by" options={groups.map((g) => [label(g.column)] as const)} value={tab} onPick={(k) => { setTab(k); setSort(null) }} />
+  return <div className="folder"><Seg className="tabs" label="Group by" options={groups.map((g) => [label(g.column)] as const)} value={tab} onPick={(k) => { onTab(groups.findIndex((g) => label(g.column) === k)); setSort(null) }} />
     <table aria-label={`${metric.name} by ${group.column}`}><thead><tr data-picks="">{[tab, 'Rows', metric.name].map((h, c) => <th key={c} className={c ? 'n' : undefined} aria-sort={sort?.col === c ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
       <button type="button" data-pick="" tabIndex={c === (sort?.col ?? 0) ? 0 : -1} onClick={() => press(c)} onKeyDown={(e) => { if (e.key === 'Escape') setSort(null); else arrows(e) }}>{h}<span aria-hidden="true">{sort?.col !== c ? '↕' : sort.dir === 1 ? '↑' : '↓'}</span></button></th>)}</tr></thead>
       <tbody data-picks="">{rows.map((r, i) => <tr key={group.column + r.name} {...p.nav(i)}><td>{r.name}</td><td className="n"><Count>{num(r.rows)}</Count></td><td className="n"><Count>{money(r.value, metric.format)}</Count></td></tr>)}</tbody></table></div>
@@ -86,26 +89,29 @@ function SparkEnd({ days, metric }: { days: Data['days']; metric: Metric }) {
         <g className="end" style={{ transform: `translateX(${(at / last) * 290}px)` }}><path d="M0 14V88" stroke="var(--color-text-primary)" strokeDasharray="3 3" /><circle r="5" fill="var(--m1)" stroke="var(--color-background-surface)" strokeWidth="2" style={{ transform: `translateY(${y[at]}px)` }} /></g></svg></div></div>
 }
 
+/** A file with no dates: its figures over every row. */
+const WholeFile = ({ metrics, totals }: { metrics: Metric[]; totals: Record<string, number> }) => <dl className="totals">{metrics.map((m) => <div key={m.id}><dt>{m.name}</dt><dd><Count>{money(totals[m.id], m.format)}</Count></dd></div>)}</dl>
+
 /** One file at a glance, above the question: what the engine can say about it without being asked. */
-export function Overview({ datasetId, filename }: { datasetId: string; filename: string }) {
-  const [o, setO] = useState<Data | null>(null), [error, setError] = useState<string | null>(null)
+export function Overview({ datasetId, filename, onAsk }: { datasetId: string; filename: string; onAsk?: AskChat }) {
+  const [tab, setTab] = useState(0), [o, setO] = useState<Data | null>(null), [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     api.overview(datasetId).then((x) => live && setO(x)).catch((e) => live && setError((e as Error).message))
     return () => { live = false }
   }, [datasetId])
-  const main = o?.metrics?.[0]
+  const main = o?.metrics?.[0], ask = onAsk && ((q: string) => onAsk(datasetId, q))
   return (
     <section className="glance stack" aria-labelledby="glance-h">
       <h2 id="glance-h">{filename} at a glance</h2>
-      {error ? <p className="muted">{error}</p> : !o ? <p className="working"><Busy activity="calc" /></p>
-        : !main ? <p className="muted">This file has no sales or order column to add up, so there is nothing to show here yet.</p>
+      {error ? <p className="muted">{error}</p> : !o || !main ? <p className="working"><Busy activity="calc" /></p>
         : <div className="viz glance-grid">
-            {o.months.length > 1 && <Tile title="Month by month" wide><SidePanelBars metrics={o.metrics} months={o.months} averages={o.averages} /></Tile>}
-            {o.days.length > 2 && <Tile title="Day by day" wide><TrendScrubber metrics={o.metrics} days={o.days} /></Tile>}
-            {o.groups.length > 0 && <Tile title={`${main.name}, split up`}><FolderTabs groups={o.groups} metric={main} /></Tile>}
-            {o.weekdays.length > 1 && <Tile title={`${main.name} by day of the week`}><LollipopWeek days={o.weekdays} metric={main} /></Tile>}
-            {o.days.length > 2 && o.metrics[1] && <Tile title={`${o.metrics[1].name} per day`}><SparkEnd days={o.days} metric={o.metrics[1]} /></Tile>}
+            {o.totals && <Tile title="The whole file" ask={o.asks.total} onAsk={ask}><WholeFile metrics={o.metrics} totals={o.totals} /></Tile>}
+            {o.months.length > 1 && <Tile title="Month by month" wide ask={o.asks.month} onAsk={ask}><SidePanelBars metrics={o.metrics} months={o.months} averages={o.averages} /></Tile>}
+            {o.days.length > 2 && <Tile title="Day by day" wide ask={o.asks.day} onAsk={ask}><TrendScrubber metrics={o.metrics} days={o.days} /></Tile>}
+            {o.groups.length > 0 && <Tile title={`${main.name}, split up`} ask={o.groups[tab].ask} onAsk={ask}><FolderTabs groups={o.groups} metric={main} at={tab} onTab={setTab} /></Tile>}
+            {o.weekdays.length > 1 && <Tile title={`${main.name} by day of the week`} ask={o.asks.weekday} onAsk={ask}><LollipopWeek days={o.weekdays} metric={main} /></Tile>}
+            {o.days.length > 2 && o.metrics[1] && <Tile title={`${o.metrics[1].name} per day`} ask={o.asks.second} onAsk={ask}><SparkEnd days={o.days} metric={o.metrics[1]} /></Tile>}
           </div>}
     </section>
   )

@@ -3,9 +3,11 @@ import { IconButton } from '@astryxdesign/core/IconButton'
 import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
+import { Selector } from '@astryxdesign/core/Selector'
 import { useEffect, useRef, useState } from 'react'
-import { api, type Dashboard as Board, type Tile } from './api'
+import { api, type Dashboard as Board, type DatasetSummary, type Tile } from './api'
 import { Busy } from './Busy'
+import type { AskChat } from './Overview'
 import { RunProgress } from './RunProgress'
 import { Count, CountUp } from './motion'
 import { SegmentRing } from './viz'
@@ -34,13 +36,14 @@ function Stat({ label, value }: { label: string; value: number }) {
 /** Totals and sums add up across groups; an average or a distinct count does not, so it gets no share strip. */
 const addsUp = (metric?: string) => metric === 'net_sales' || !!metric?.startsWith('sum_')
 
-/** A bar result as the engine's own cells: the leading row large, then every row ranked. Widths are drawn, never stated as numbers. */
+/** A bar result as the engine's own cells: the highest row large, then every row ranked. "Other" and empty cells (`aside`) come last and never lead. Widths are drawn, never stated as numbers. */
 function rankedParts(tile: Tile) {
   const last = tile.last!, metric = last.chart?.spec.encoding?.y?.column
   const model = toModel(last.chart?.figure.data ?? [])
   if (model?.kind !== 'bar' || !model.rows.length) return null
-  const rows = [...model.rows].sort((a, b) => b.y - a.y), top = rows[0]
-  const drawable = rows.every((r) => r.y >= 0) && top.y > 0
+  const aside = (x: string) => Number(!!last.aside?.includes(x))
+  const rows = [...model.rows].sort((a, b) => aside(a.x) - aside(b.x) || b.y - a.y), top = rows[0], max = Math.max(...rows.map((r) => r.y))
+  const drawable = rows.every((r) => r.y >= 0) && max > 0
   const change = (x: string) => last.changes?.find((c) => c.changed && c.key === `${x} · ${metric}`)
   const chip = (x: string) => { const c = change(x); return c && <span className="tile-chip changed"><Count>{signed(c.delta)}</Count></span> }
   // the engine sends shares only for a metric that adds up; more than 6 slices cannot be told apart, so those stay a ranked list
@@ -54,13 +57,13 @@ function rankedParts(tile: Tile) {
       parts={rows.map((r) => ({ name: r.x, text: r.label ?? show(r.y), share: last.shares![r.x], note: chip(r.x) }))} /></div> : <ol className="ranked plain" aria-label={`${tile.title}, ranked`}>
       {rows.map((r) => (
         <li key={r.x}><span>{r.x}</span><span className="n">{chip(r.x)}<Count>{r.label ?? show(r.y)}</Count></span>
-          {drawable && <span className="meter" aria-hidden="true"><i style={{ width: `${(r.y / top.y) * 100}%` }} /></span>}</li>
+          {drawable && <span className="meter" aria-hidden="true"><i style={{ width: `${(r.y / max) * 100}%` }} /></span>}</li>
       ))}
     </ol>,
   }
 }
 
-function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
+function TileView({ tile, onRemove, onAsk }: { tile: Tile; onRemove: () => void; onAsk?: AskChat }) {
   const last = tile.last
   const rows = last?.changes ?? Object.entries(last?.values ?? {}).map(([key, v]) => ({ key, old: null, new: v, delta: null, changed: false }))
   const changed = changedIn(tile)
@@ -86,6 +89,7 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
         <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
         <span className={`tile-chip ${state}`}>{CHIP[state]}</span>
       </div>
+      {tile.filename && <p className="follows">Follows <b>{tile.filename}</b></p>}
       {last && (
         <p className="muted">
           {last.status === 'paused' ? 'New data' : 'Last run'} {new Date(last.at).toLocaleString('en-IN')}
@@ -104,13 +108,18 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
         {ranked?.list ?? table}
       </div>}
       {ranked && table && <Collapsible className="stats-detail" trigger="Every value, before and now" defaultIsOpen={false}>{table}</Collapsible>}
-      <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
+      <div className="row">
+        {/* a tool's tile has settings instead of words, so it opens its file's chat with an empty box */}
+        {onAsk && tile.filename && <Button size="sm" label={tile.ask ? 'Ask in Chat' : 'Open its file in Chat'} onClick={() => onAsk(tile.dataset_id, tile.ask ?? '')} />}
+        <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
+      </div>
     </article>
   )
 }
 
-/** Pinned analyses. Refresh re-runs every tile with its approved plan; the engine computes each change. */
-export function Dashboard({ onRefreshed }: { onRefreshed?: () => void }) {
+const ALL = 'all'
+/** Pinned analyses, of every file or of the one picked. Refresh re-runs every tile with its approved plan; the engine computes each change. */
+export function Dashboard({ onRefreshed, onAsk, files = [], only, onOnly }: { onRefreshed?: () => void; onAsk?: AskChat; files?: DatasetSummary[]; only?: DatasetSummary; onOnly?: (id: string | null) => void }) {
   const [board, setBoard] = useState<Board | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -135,10 +144,15 @@ export function Dashboard({ onRefreshed }: { onRefreshed?: () => void }) {
     return () => clearInterval(timer)
   }, [])
 
+  const tiles = board?.tiles.filter((t) => !only || t.dataset_id === only.id) ?? []
+  // the same file can be uploaded twice, so a repeated name also says how many rows it has
+  const nameOf = (d: DatasetSummary) => (files.filter((x) => x.filename === d.filename).length > 1 ? `${d.filename}, ${num.format(d.row_count)} rows` : d.filename)
   return (
     <section aria-labelledby="dash-h" className="board stack">
       <div className="card-head">
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
+      {onOnly && files.length > 1 && <div className="board-file"><Selector label="Show" options={[{ value: ALL, label: 'All files' }, ...files.map((d) => ({ value: d.id, label: nameOf(d) }))]}
+        value={only?.id ?? ALL} onChange={(v) => onOnly(!v || v === ALL ? null : v)} /></div>}
       {board && board.tiles.length > 0 && (
         <IconButton variant="primary" label="Refresh" icon={busy && !live ? <Busy activity="refresh" inline /> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>}
           isDisabled={busy || live !== null} onClick={() => act(async () => {
@@ -153,12 +167,13 @@ export function Dashboard({ onRefreshed }: { onRefreshed?: () => void }) {
       )}
       </div>
       {board && board.tiles.length === 0 && <EmptyState title="Nothing pinned yet" description="Run an analysis, then use “Pin to dashboard”." icon={<Figure name="plinth" />} />}
-      {board && board.tiles.length > 0 && (
+      {board && board.tiles.length > 0 && !tiles.length && <p className="muted">Nothing pinned from {only!.filename} yet. Pin an answer in Chat, or type “make a dashboard” there.</p>}
+      {tiles.length > 0 && (
         <div className="stats" role="group" aria-label="Board summary">
-          <Stat label="Pinned tiles" value={board.tiles.length} />
-          <Stat label="Values changed" value={board.tiles.reduce((n, t) => n + changedIn(t), 0)} />
-          <Stat label="Tiles that changed" value={board.tiles.filter((t) => tileState(t) === 'changed').length} />
-          <Stat label="Need you" value={board.tiles.filter((t) => tileState(t) === 'attention').length} />
+          <Stat label="Pinned tiles" value={tiles.length} />
+          <Stat label="Values changed" value={tiles.reduce((n, t) => n + changedIn(t), 0)} />
+          <Stat label="Tiles that changed" value={tiles.filter((t) => tileState(t) === 'changed').length} />
+          <Stat label="Need you" value={tiles.filter((t) => tileState(t) === 'attention').length} />
         </div>
       )}
       {live && <><p role="status">New data arrived: refreshing tiles.</p><RunProgress key={live} runId={live} onEnd={() => {
@@ -166,8 +181,8 @@ export function Dashboard({ onRefreshed }: { onRefreshed?: () => void }) {
         act(async () => { setBoard(await api.dashboard()); onRefreshed?.() })
       }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
-      {board && board.tiles.length > 0 && <div className="tiles">{board.tiles.map((t) => (
-        <TileView key={t.id} tile={t} onRemove={() => act(async () => {
+      {tiles.length > 0 && <div className="tiles">{tiles.map((t) => (
+        <TileView key={t.id} tile={t} onAsk={onAsk} onRemove={() => act(async () => {
           await api.unpin(t.id)
           setBoard((b) => b && { ...b, tiles: b.tiles.filter((x) => x.id !== t.id) })
         })} />

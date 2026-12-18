@@ -1,7 +1,7 @@
 import { useEffect, useRef, type PointerEvent, type ReactNode, type RefObject } from 'react'
 
-// One scrollbar for the whole app: a ruler whose ticks light up where you are, from 21st.dev "Scroll Bars" (@radiumcoders).
-// The box still scrolls natively (wheel, keys, touch); the ruler shows the position and can be dragged.
+// Two scrollbars. The page has a ruler whose ticks light up where you are, from 21st.dev "Scroll Bars" (@radiumcoders). Every box
+// inside it has one quiet look: a rounded bar with a striped grip. Both scroll natively (wheel, keys, touch) and can be dragged.
 // Boxes that are not ours (text fields, pop-up lists) use the browser's thin bar in the same colours, see index.css.
 type Axis = 'x' | 'y'
 const size = (el: HTMLElement, axis: Axis) => (axis === 'y' ? [el.scrollTop, el.clientHeight, el.scrollHeight] : [el.scrollLeft, el.clientWidth, el.scrollWidth])
@@ -31,7 +31,7 @@ export function Bar({ axis = 'y', page, target }: { axis?: Axis; page?: boolean;
   return <div ref={bar} className="scrollbar" data-axis={axis} data-page={page || undefined} aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><i /><b /><u /></div>
 }
 
-/** A box with its own ruler, one per direction it may scroll. Give a label when nothing inside takes focus, so the keyboard
+/** A box with its own bar, one per direction it may scroll. Give a label when nothing inside takes focus, so the keyboard
  *  can reach and scroll it. */
 export function Scroll({ axis = 'y', label, className = '', children }: { axis?: Axis | 'both'; label?: string; className?: string; children: ReactNode }) {
   const view = useRef<HTMLDivElement>(null)

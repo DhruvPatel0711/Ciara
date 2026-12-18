@@ -136,15 +136,25 @@ test('the components in their screens', async ({ page }) => {
     await expect(page.getByLabel('Full path of a file or folder')).toBeFocused()
   })
 
-  await test.step('Top line: screens, files, logo', async () => {
-    await page.getByRole('button', { name: /^Screen:/ }).click()
-    await page.getByRole('menuitemradio', { name: 'Board' }).click()
+  await test.step('Top line: where you are in plain text, and the logo', async () => {
+    await nav(page, 'Board')
     await expect(page.getByRole('heading', { name: 'My dashboard' })).toBeVisible()
-    await page.getByRole('button', { name: /^File:/ }).click()
-    await axe(page, 'file menu')
-    await page.keyboard.press('Escape')
-    await page.getByRole('link', { name: 'Ciara, go to Chat' }).click()
+    const top = page.getByRole('banner')
+    await expect(top).toContainText('Board›india_sales.csv')
+    await expect(top.getByRole('button')).toHaveCount(0)
+    await top.getByRole('link', { name: 'Ciara, go to Chat' }).click()
     await expect(ask).toBeVisible()
+  })
+
+  await test.step('Board: a tile and a card each ask in Chat', async () => {
+    await nav(page, 'Board')
+    const tile = page.getByRole('article').first()
+    await expect(tile).toContainText('Follows india_sales.csv')
+    await tile.getByRole('button', { name: 'Ask in Chat' }).click()
+    await expect(ask.getByLabel('Ask about this file')).not.toHaveValue('')
+    await nav(page, 'Board')
+    await page.getByRole('button', { name: 'Ask in Chat: net sales by month' }).click()
+    await expect(ask.getByLabel('Ask about this file')).toHaveValue('net sales by month')
   })
 
   await test.step('Settings: the theme spreads', async () => {
@@ -159,6 +169,31 @@ test('the components in their screens', async ({ page }) => {
   expect(problems).toEqual([])
 })
 
+for (const [width, height] of [[1440, 900], [1280, 600], [1024, 700], [800, 600], [390, 640]]) {
+  test(`the bottom menu never covers the question box at ${width} by ${height}`, async ({ page }) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('/')
+    await upload(page, 'india_sales.csv')
+    await nav(page, 'Chat')
+    const ask = page.getByRole('region', { name: 'Ask a question' })  // an empty chat is too short to reach the menu
+    await ask.getByLabel('Ask about this file').fill('net sales by region')
+    await ask.getByRole('button', { name: 'Ask', exact: true }).click()
+    await ask.getByRole('button', { name: 'Run', exact: true }).click()
+    await expect(ask.getByRole('button', { name: 'Pin to dashboard' })).toBeVisible({ timeout: 30_000 })
+    await settled(page)
+    // both boxes as they are seen: what main cuts off is not covered, it is scrolled away
+    const covered = () => page.evaluate(`(() => { const [box, menu, main] = ['.composer', '.bottom-nav', '#main'].map((s) => document.querySelector(s).getBoundingClientRect())
+      return Math.max(0, Math.min(box.bottom, main.bottom) - Math.max(box.top, menu.top)) })()`)
+    const end = await page.evaluate('document.getElementById("main").scrollHeight')
+    for (let y = 0; y <= Number(end); y += 40) {
+      await page.evaluate(`document.getElementById("main").scrollTo({ top: ${y}, behavior: 'instant' })`)
+      expect(await covered(), `scrolled to ${y}`).toBeLessThanOrEqual(1)
+    }
+    await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeInViewport({ ratio: 1 })
+    await shot(page, `composer-${width}x${height}`)
+  })
+}
+
 test('on a phone nothing runs off the side, and a tap does what a click does', async ({ browser }) => {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, colorScheme: theme })
   const page = await context.newPage()
@@ -168,7 +203,8 @@ test('on a phone nothing runs off the side, and a tap does what a click does', a
     await nav(page, screen)
     if (screen === 'Board') {
       const months = page.getByRole('group', { name: 'Months' }).getByRole('button')
-      await expect(page.getByRole('heading', { name: 'How they ended' })).toBeVisible()  // the last section is in, so the height is final
+      // all three sections are in, so the height is final
+      for (const name of ['My dashboard', 'Month by month', 'How they ended']) await expect(page.getByRole('heading', { name })).toBeVisible()
       await settled(page)
       const tall = () => page.evaluate('document.getElementById("main").scrollHeight'), was = await tall()
       for (const i of [1, 5, 7]) { await months.nth(i).hover(); await settled(page); expect(await tall(), 'pointing at a month moves the page').toBe(was) }

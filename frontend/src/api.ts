@@ -155,7 +155,9 @@ export type Overview = {
   months: { month: string; values: Record<string, number> }[]
   averages: Record<string, number>
   weekdays: { name: string; value: number }[]
-  groups: { column: string; rows: { name: string; rows: number; value: number }[] }[]
+  groups: { column: string; ask: string | null; rows: { name: string; rows: number; value: number }[] }[]
+  asks: Record<'total' | 'month' | 'day' | 'weekday' | 'second', string | null>  // each card as a question the rules read back
+  totals: Record<string, number> | null  // only for a file with nothing to draw over time
 }
 export type Quality = {
   rows: number; filled_share: number | null
@@ -198,9 +200,9 @@ export type RunEvent = { seq: number; state: RunState; message: string | null; p
 export type Retention = { days: number; runs: number; derived_files: number; bytes: number }
 export type TileChange = { key: string; old: number | null; new: number | null; delta: number | null; changed: boolean }
 export type TileRun = { run_id: string | null; at: string; status: 'complete' | 'failed' | 'paused'; values: Record<string, number | null>; changes: TileChange[] | null; error: Guard | null
-  period?: string | null; data_ends?: string | null; shares?: Record<string, number> | null; period_moved?: { from: string | null; to: string | null }
+  period?: string | null; data_ends?: string | null; shares?: Record<string, number> | null; aside?: string[]; period_moved?: { from: string | null; to: string | null }
   chart?: { spec: { title: string; alt_text: string; encoding?: { y?: { column?: string } } }; figure: { data: Trace[]; layout: Layout } } | null }
-export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; runs: number; last: TileRun | null }
+export type Tile = { id: string; title: string; kind: Run['kind']; dataset_id: string; filename: string | null; ask: string | null; runs: number; last: TileRun | null }
 export type Dashboard = { id: string; name: string; last_refresh_run_id: string | null; tiles: Tile[] }
 export type NewDataMode = 'replace' | 'append'
 export type NewDataPreview = {

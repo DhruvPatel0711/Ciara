@@ -1,32 +1,20 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import type { Relationship } from './api'
 import { LinkMap } from './LinkMap'
 import { TopBar } from './TopBar'
 
 afterEach(cleanup)
 
-test('the line at the top moves between screens and files, and the logo goes to Chat', () => {
-  const go = vi.fn(), openFile = vi.fn(), files = [{ id: 'a', filename: 'sales.csv', row_count: 3000 }, { id: 'b', filename: 'customers.csv', row_count: 840 }]
-  render(<TopBar screen="board" go={go} file={files[0]} files={files} openFile={openFile} />)
+test('the line at the top says where you are in plain text; only the logo is a link, to Chat', () => {
+  const { container, rerender } = render(<TopBar screen="board" filename="sales.csv" />)
   expect(screen.getByRole('link', { name: 'Ciara, go to Chat' }).getAttribute('href')).toBe('#/chat')
-  const file = screen.getByRole('button', { name: 'File: sales.csv' })
-  fireEvent.click(file)
-  const menu = screen.getByRole('menu', { name: 'File' }), rows = within(menu).getAllByRole('menuitemradio')
-  expect(rows.map((r) => r.textContent)).toEqual(['sales.csv3,000 rows', 'customers.csv840 rows'])
-  expect(document.activeElement).toBe(rows[0])  // opens on the file that is open now
-  fireEvent.keyDown(rows[0], { key: 'ArrowDown' })
-  expect(document.activeElement).toBe(rows[1])
-  fireEvent.click(rows[1])
-  expect(openFile).toHaveBeenCalledWith(files[1])
-  expect(screen.queryByRole('menu')).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: 'Screen: Board' }))
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
-  expect(screen.queryByRole('menu')).toBeNull()
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Screen: Board' }))  // focus comes back
-  fireEvent.click(screen.getByRole('button', { name: 'Screen: Board' }))
-  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Links' }))
-  expect(go).toHaveBeenCalledWith('links')
+  expect(container.querySelector('.path')!.textContent).toBe('›Board›sales.csv')
+  expect(screen.getAllByRole('link')).toHaveLength(1)
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.getByText('sales.csv').getAttribute('title')).toBe('sales.csv')  // a long name is cut, so the whole one is on hover
+  rerender(<TopBar screen="links" />)
+  expect(container.querySelector('.path')!.textContent).toBe('›Links')  // not about one file
 })
 
 test('the link map draws one line per pair of files and starts with the approved ones', () => {

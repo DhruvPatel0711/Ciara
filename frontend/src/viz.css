@@ -48,26 +48,30 @@
 .scroller > .view { overflow: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .scroller[data-axis=y] > .view, .scroller[data-axis=both] > .view { padding-right: 22px; }
 .scroller:not(:has(> .scrollbar[data-axis=y]:not([hidden]))) > .view { padding-right: 0; }  /* no ruler, no gutter */
-.scrollbar { --long: 14px; --short: 8px; --gap: 6px; position: absolute; cursor: grab; touch-action: none; }
+.scrollbar { position: absolute; cursor: grab; touch-action: none; }
 .scrollbar[hidden] { display: none; }
 .scrollbar[data-drag] { cursor: grabbing; }
 .scrollbar[data-axis=y] { top: 6px; bottom: 6px; right: 2px; width: 18px; }
 .scroller[data-axis=both] > .scrollbar[data-axis=y] { bottom: 28px; }
 .scrollbar[data-axis=x] { position: relative; height: 18px; margin: 4px 6px 0; }
 .scrollbar :is(i, b, u) { position: absolute; inset: 0; transition: transform 160ms ease-out; }
-.scrollbar i { --c: var(--color-border-control); opacity: 0.6; }
-.scrollbar b { --c: var(--color-accent); }
-.scrollbar[data-axis=y] :is(i, b) { transform-origin: right; background: repeating-linear-gradient(var(--c) 0 2px, transparent 2px calc(5 * var(--gap))) right / var(--long) 100% no-repeat, repeating-linear-gradient(var(--c) 0 1px, transparent 1px var(--gap)) right / var(--short) 100% no-repeat; }
-.scrollbar[data-axis=x] :is(i, b) { transform-origin: bottom; background: repeating-linear-gradient(90deg, var(--c) 0 2px, transparent 2px calc(5 * var(--gap))) bottom / 100% var(--long) no-repeat, repeating-linear-gradient(90deg, var(--c) 0 1px, transparent 1px var(--gap)) bottom / 100% var(--short) no-repeat; }
-.scrollbar[data-axis=y] b { clip-path: inset(calc(var(--from) * 100%) 0 calc((1 - var(--from) - var(--seen)) * 100%) 0); }
-.scrollbar[data-axis=x] b { clip-path: inset(0 calc((1 - var(--from) - var(--seen)) * 100%) 0 calc(var(--from) * 100%)); }
-.scrollbar u { border-radius: 99px; background: var(--color-text-primary); }
-.scrollbar[data-axis=y] u { inset: auto 0 auto auto; top: calc(var(--at) * (100% - 3px)); width: calc(var(--long) + 4px); height: 3px; }
-.scrollbar[data-axis=x] u { inset: auto auto 0 auto; left: calc(var(--at) * (100% - 3px)); width: 3px; height: calc(var(--long) + 4px); }
+.scrollbar[data-axis=y] b { clip-path: inset(calc(var(--from) * 100%) 0 calc((1 - var(--from) - var(--seen)) * 100%) 0 round 99px); }
+.scrollbar[data-axis=x] b { clip-path: inset(0 calc((1 - var(--from) - var(--seen)) * 100%) 0 calc(var(--from) * 100%) round 99px); }
+/* inside a card: a rounded bar with a striped grip */
+.scrollbar:not([data-page]) :is(i, b) { border-radius: 99px; }
+.scrollbar[data-axis=y]:not([data-page]) :is(i, b) { inset-inline: 5px; }
+.scrollbar[data-axis=x]:not([data-page]) :is(i, b) { inset-block: 5px; }
+.scrollbar:not([data-page]) i { background: var(--color-background-muted); box-shadow: inset 0 0 0 1px var(--color-border); }
+.scrollbar:not([data-page]) b { background: repeating-linear-gradient(-45deg, var(--color-accent) 0 2px, color-mix(in oklab, var(--color-accent) 35%, var(--color-background-surface)) 2px 7px); }
+.scrollbar:not([data-page]) u { display: none; }
 .scrollbar[data-axis=y]:is(:hover, [data-drag]) :is(i, b) { transform: scaleX(1.25); }
 .scrollbar[data-axis=x]:is(:hover, [data-drag]) :is(i, b) { transform: scaleY(1.25); }
+/* the page: a ruler */
 .scrollbar[data-page] { --long: 22px; --short: 13px; --gap: 8px; position: fixed; z-index: 4; top: calc(56px + 8px); bottom: 8px; right: 6px; width: 36px; }
-.scrollbar[data-page] u { width: 32px; height: 4px; }
+.scrollbar[data-page] i { --c: var(--color-border-control); opacity: 0.6; }
+.scrollbar[data-page] b { --c: var(--color-accent); }
+.scrollbar[data-page] :is(i, b) { transform-origin: right; background: repeating-linear-gradient(var(--c) 0 2px, transparent 2px calc(5 * var(--gap))) right / var(--long) 100% no-repeat, repeating-linear-gradient(var(--c) 0 1px, transparent 1px var(--gap)) right / var(--short) 100% no-repeat; }
+.scrollbar[data-page] u { inset: auto 0 auto auto; top: calc(var(--at) * (100% - 4px)); width: 32px; height: 4px; border-radius: 99px; background: var(--color-text-primary); }
 .viz .pick-list li:last-child { color: var(--color-text-secondary); }
 
 :where(.viz) .capsules { display: flex; align-items: end; gap: 10px; height: 230px; padding: 18px 14px 12px; border-radius: 18px; background: var(--color-background-muted); }
@@ -378,6 +382,14 @@
 .glance-grid { display: flex; flex-wrap: wrap; gap: var(--spacing-4); }
 .glance-card, .glance-grid > .halftone { flex: 1 1 min(100%, 20rem); min-width: 0; border-radius: var(--radius-container); }
 .glance-card { display: flex; flex-direction: column; gap: var(--spacing-4); padding: var(--spacing-5); background: var(--color-background-surface); }
+.card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-3); }
+.viz .card-top .chip { flex: none; }
+.totals { display: flex; flex-wrap: wrap; gap: var(--spacing-4) var(--spacing-8); margin: 0; }
+.totals dt { color: var(--color-text-secondary); }
+.totals dd { margin: 0; font-size: 34px; line-height: 1.1; font-weight: 500; font-variant-numeric: tabular-nums; }
+.board-file { display: flex; margin-left: auto; min-width: 0; max-width: 20rem; }
+.follows { color: var(--color-text-secondary); overflow-wrap: anywhere; }
+.follows b { color: var(--color-text-primary); font-weight: var(--font-weight-medium); }
 .glance-card.wide { flex: 2 1 min(100%, 40rem); }
 .glance-card h3, .sub { margin: 0; font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
 .sub { margin-bottom: var(--spacing-2); }
@@ -399,30 +411,16 @@
 .composer .prompt .box { padding: 0; border: 0; }
 .scrub .keys b { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
 
-/* The line at the top: logo, screen, file. It sits on the page, and its menus open over it */
+/* The line at the top: logo, screen, file */
 .topbar { position: relative; z-index: 6; gap: var(--spacing-2); padding: 0 var(--spacing-6); border: 0; background: none; }
 .topbar h1 { margin: 0; }
 .topbar h1 a { display: inline-flex; align-items: center; gap: var(--spacing-2); border-radius: var(--radius-element); color: inherit; text-decoration: none; }
 .topbar .logo-mark { transition: rotate 400ms cubic-bezier(0.4, 0, 0.2, 1); }
 .topbar h1 a:hover .logo-mark { rotate: -30deg; }
 .topbar .busy { margin-left: auto; }
-.path { display: flex; align-items: center; gap: 2px; min-width: 0; }
-.path > i { flex: none; font-style: normal; color: var(--color-text-secondary); }
-.crumb { position: relative; min-width: 0; }
-.viz .crumb > button { display: flex; align-items: center; gap: 2px; max-width: 100%; min-height: 32px; padding: 0 4px 0 8px; border-radius: 9px; color: var(--color-text-secondary); }
-.viz .crumb > button[data-strong] { color: var(--color-text-primary); font-weight: 600; }
-.viz .crumb > button:hover { scale: none; }
-.crumb > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.crumb > button svg { flex: none; width: 16px; }
-.crumb > button[aria-expanded=true] svg { transform: rotate(180deg); }
-.crumb-menu { position: absolute; z-index: 10; top: calc(100% + 4px); left: 0; width: max-content; min-width: 11rem; max-width: min(22rem, 80vw); padding: 4px; border-radius: 14px; background: var(--color-background-surface); box-shadow: 0 0 0 1px var(--color-border-emphasized), 0 6px 14px rgb(0 0 0 / 0.18); animation: rise-in 160ms ease-out; }
-.crumb-menu .view { max-height: min(60vh, 24rem); }
-.viz .crumb-menu button { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; min-height: 36px; padding: 8px 10px; border-radius: 10px; text-align: left; }
-.viz .crumb-menu button:is(:hover, :focus-visible) { scale: none; outline-offset: -2px; }
-.viz .crumb-menu button[aria-checked=true] { background: var(--color-accent-muted); color: var(--color-text-accent); font-weight: 600; }
-.crumb-menu span { min-width: 0; overflow-wrap: anywhere; }
-.crumb-menu small { flex: none; color: var(--color-text-secondary); font-weight: 400; }
-@media (max-width: 44rem) { .crumb:last-child:not(:first-of-type) .crumb-menu { left: auto; right: 0; } }
+.path { display: flex; align-items: center; gap: var(--spacing-2); min-width: 0; margin: 0; color: var(--color-text-secondary); }
+.path b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-primary); font-weight: 600; }
+.path > i { flex: none; font-style: normal; }
 
 /* Links: files and their connections */
 .link-map { display: grid; gap: var(--spacing-3); margin: var(--spacing-4) 0; padding: var(--spacing-5); border-radius: var(--radius-container); background: var(--color-background-surface); }

@@ -80,6 +80,41 @@ test('a bar tile leads with the highest row and ranks the rest from the engine c
   expect(avg.querySelector('.share')).toBeNull()  // an average has no share of a whole
 })
 
+test('"Other" and empty cells never lead a tile, however big they are, and come last', async () => {
+  const last = { run_id: 'r', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null, changes: null, aside: ['Other', '(empty)'],
+    chart: { spec: { title: 't', alt_text: 'Bar chart', encoding: { y: { column: 'customers' } } }, figure: { data: [{ type: 'bar', x: ['Other', 'SP', '(empty)', 'RJ'], y: [90, 42, 50, 13], text: ['90', '42', '50', '13'] }], layout: {} } } }
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board(last) })))
+  const { container } = render(<Dashboard />)
+  const list = await screen.findByRole('list', { name: 'net sales by region, ranked' })
+  expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['SP42', 'RJ13', 'Other90', '(empty)50'])
+  expect(container.querySelector('.lead')!.textContent).toContain('42 SP, the highest')
+  expect([...container.querySelectorAll<HTMLElement>('.meter i')].map((i) => parseFloat(i.style.width)).every((w) => w <= 100)).toBe(true)
+})
+
+test('each tile says its file and asks Chat about that file; one file can be shown alone', async () => {
+  const done = { run_id: 'r', at: '2026-12-11T10:00:00', status: 'complete', values: {}, changes: null, error: null }
+  const files = [{ id: 'd', filename: 'sales.csv', row_count: 10 }, { id: 'e', filename: 'sales.csv', row_count: 20 }, { id: 'f', filename: 'empty.csv', row_count: 5 }]
+  const tiles = [{ ...tile(done), filename: 'sales.csv', ask: 'net sales by region' }, { ...tile(done), id: 't2', title: 'A/B of channel', dataset_id: 'e', filename: 'sales.csv', ask: null }]
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => ({ ...board(done), tiles }) })))
+  const onAsk = vi.fn(), onOnly = vi.fn()
+  const view = render(<Dashboard onAsk={onAsk} files={files} onOnly={onOnly} />)
+  const named = await screen.findByRole('article', { name: /net sales by region/ }), tool = screen.getByRole('article', { name: /A\/B of channel/ })
+  expect(within(named).getByText('sales.csv').closest('p')!.textContent).toBe('Follows sales.csv')
+  fireEvent.click(within(named).getByRole('button', { name: 'Ask in Chat' }))
+  fireEvent.click(within(tool).getByRole('button', { name: 'Open its file in Chat' }))
+  expect(onAsk.mock.calls).toEqual([['d', 'net sales by region'], ['e', '']])
+  fireEvent.click(screen.getByRole('combobox', { name: 'Show' }))
+  expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['All files', 'sales.csv, 10 rows', 'sales.csv, 20 rows', 'empty.csv'])
+  fireEvent.click(screen.getByRole('option', { name: 'sales.csv, 20 rows' }))
+  expect(onOnly).toHaveBeenCalledWith('e')
+  view.rerender(<Dashboard onAsk={onAsk} files={files} onOnly={onOnly} only={files[1]} />)
+  expect(screen.getAllByRole('article')).toHaveLength(1)
+  expect(screen.getByRole('article', { name: /A\/B of channel/ })).toBeTruthy()
+  view.rerender(<Dashboard onAsk={onAsk} files={files} onOnly={onOnly} only={files[2]} />)
+  expect(screen.queryByRole('article')).toBeNull()
+  expect(screen.getByText(/Nothing pinned from empty.csv yet/)).toBeTruthy()
+})
+
 test('a tile whose run carries the engine shares names each part of the total', async () => {
   const last = { run_id: 'r', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null, changes: null, shares: { North: 0.956, South: 0.044 },
     chart: { spec: { title: 't', alt_text: 'Bar chart', encoding: { y: { column: 'net_sales' } } }, figure: { data: [{ type: 'bar', x: ['South', 'North'], y: [7, 150.5], text: ['₹7', '₹151'] }], layout: {} } } }

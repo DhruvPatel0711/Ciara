@@ -42,6 +42,25 @@ def test_overview_adds_up_to_the_file(client, ds):
     assert sum(r["value"] for r in region["rows"]) == pytest.approx(NET) and sum(r["rows"] for r in region["rows"]) == 60
 
 
+def test_every_board_card_is_a_question_chat_answers_with_the_same_figures(client, ds):
+    o = client.get(f"/api/datasets/{ds}/overview").json()
+    assert o["totals"] is None  # it has months to draw
+    assert all(o["asks"].values())
+    assert {g["column"]: g["ask"] for g in o["groups"]} == {"region": "net sales by region", "customer_id": None}  # "by customer id" reads as a count of customers, so it is not offered
+    for q in [*o["asks"].values(), "net sales by region"]:
+        assert not ask(client, ds, q)["errors"], q
+    region = next(g for g in o["groups"] if g["column"] == "region")
+    got = ask(client, ds, region["ask"])["result"]["rows"]
+    assert {r["region"]: r["net_sales"] for r in got} == {r["name"]: pytest.approx(r["value"]) for r in region["rows"]}
+
+
+def test_a_file_with_no_dates_and_no_small_groups_still_gets_a_card(client):
+    csv = "note_id,note\n" + "".join(f"N{i:04d},some words number {i}\n" for i in range(80))
+    d = client.post("/api/datasets", files={"file": ("notes.csv", csv.encode(), "text/csv")}).json()["id"]
+    o = client.get(f"/api/datasets/{d}/overview").json()
+    assert not o["months"] and not o["groups"] and list(o["totals"].values()) == [80] and o["asks"]["total"]
+
+
 def test_a_card_that_no_longer_fits_its_file_says_so(client):
     """Cards made before headerless files were read correctly use the first row's values as column names."""
     d = client.post("/api/datasets", files={"file": ("old_card.csv", CSV, "text/csv")}).json()["id"]
