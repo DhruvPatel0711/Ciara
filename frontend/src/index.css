@@ -171,7 +171,8 @@ tr.bad td { color: var(--color-text-error); font-weight: var(--font-weight-semib
 .picks { list-style: none; padding: 0; margin: var(--spacing-2) 0 var(--spacing-3); }
 .picks li { padding: var(--spacing-1) 0; }
 
-.tile > h3 { margin-top: 0; }
+.tile { display: grid; gap: var(--spacing-3); }
+.tile > * { margin: 0; }
 .tile tr.changed td { background: var(--color-accent-muted); }
 .pin { margin: var(--spacing-1) 0 var(--spacing-2); }
 .newdata { margin: var(--spacing-4) 0; }
@@ -240,9 +241,9 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .files { max-width: 90rem; }
 /* W6 Files: list pane and card pane side by side on wide screens (21st "File List Item" rows) */
 .files-panes { display: grid; gap: var(--spacing-6); align-items: start; }
-.files-main:empty { display: none; }
-@media (min-width: 64rem) { .files-panes:has(.files-main:not(:empty)) { grid-template-columns: 22rem minmax(0, 1fr); }
-  .files-panes:has(.files-main:not(:empty)) .intake { grid-template-columns: 1fr; } }
+@media (min-width: 64rem) { .files-panes { grid-template-columns: 22rem minmax(0, 1fr); } .files-side .intake { grid-template-columns: 1fr; } }
+.file-list button > span { display: inline-flex; align-items: center; gap: var(--spacing-2); min-width: 0; }
+.file-icon { flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; color: var(--color-text-secondary); }
 .files .first-run { max-width: 40rem; }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-3); }
 .card-head h2 { margin: 0; }
@@ -261,10 +262,11 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .thread li + li { margin-top: 0; }
 .msg.from-you { justify-self: end; max-width: min(70%, 36rem); }
 .msg.from-ciara { min-width: 0; }
-.bubble { margin: 0; padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-container); }
+.bubble { margin-inline: 0; margin-bottom: 0; padding: var(--spacing-3) var(--spacing-4); border-radius: var(--radius-container); }
 .bubble.you { background: var(--color-accent-muted); color: var(--color-text-primary); border-end-end-radius: var(--radius-inner); }
 .bubble.ciara { background: var(--color-background-surface); border: 1px solid var(--color-border); border-end-start-radius: var(--radius-inner); }
-.bubble.ciara.plan { border-color: var(--color-accent); margin: 0; }
+.bubble.ciara.plan { border-color: var(--color-accent); }
+.msg > .bubble { margin-top: 0; }
 .composer { padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border-emphasized);
   border-radius: var(--radius-container); background: var(--color-background-surface); }
 .composer .chips { margin-top: 0; }
@@ -288,10 +290,12 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .tile { container-type: inline-size; }
 .tile-body { display: grid; gap: var(--spacing-4); align-items: start; }
 .tile-body .chart { margin-bottom: 0; }
-@container (min-width: 46rem) { .tile-body { grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); } }
+@container (min-width: 60rem) { .tile-body { grid-template-columns: minmax(0, 3fr) minmax(16rem, 2fr); } }
 .tile-chip { flex: none; padding: 0 var(--spacing-2); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); white-space: nowrap; }
 .tile-chip.changed { border-color: var(--color-text-success); color: var(--color-text-success); }
 .tile-chip.attention { border-color: var(--color-text-error); color: var(--color-text-error); }
 
 /* V8 Links: one panel per tab; the panel rises in on a tab change */
 .tab-panel { animation: rise-in var(--duration-medium, 200ms) ease-out; }
+/* the Astryx collapsible trigger is a bare <button>: without this, dark mode paints the browser's grey ButtonFace behind it */
+.astryx-collapsible-trigger { background: transparent; }

@@ -22,6 +22,7 @@ import { PALETTES } from './palettes'
 import { Settings } from './Settings'
 import { CountUp, DecryptedText } from './motion'
 import { Figure } from './Figure'
+import { FileIcon } from './FileIcon'
 import { LogoMark } from './Logo'
 import { BottomNav } from './BottomNav'
 import { parseHash, type Screen } from './route'
@@ -160,7 +161,7 @@ export default function App() {
                     <li key={d.id}>
                       <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}
                         title="Open in Chat">
-                        <span>{d.filename}</span> <small>{d.row_count != null ? `${d.row_count.toLocaleString('en-IN')} rows` : 'rows not counted yet'}</small>
+                        <span><FileIcon filename={d.filename} />{d.filename}</span> <small>{d.row_count != null ? `${d.row_count.toLocaleString('en-IN')} rows` : 'rows not counted yet'}</small>
                       </button>
                     </li>
                   ))}
@@ -169,6 +170,7 @@ export default function App() {
               {failed}
               </div>
               <div className="files-main stack">
+              {!active && <EmptyState title="No file open" description="Pick a file from the list to see its data card." headingLevel={3} icon={<Figure name="drawer" />} />}
               {active && !profile && !error && <p className="working"><Busy activity="upload" /></p>}
               {profile?.stage && active && (
                 <div className="card-stage stack">
