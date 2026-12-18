@@ -34,7 +34,7 @@ export function contrast(a: string, b: string): number {
 }
 
 // Neutrals (fixed, from the U2 theme) and Sierra Ember.
-export const PAPER = { light: ['#F7F8FA', '#FFFFFF', '#EFF1F5'], dark: ['#0E1014', '#161920', '#1C2029'] }
+export const PAPER = { light: ['#F0F1F3', '#FFFFFF', '#EFF1F5'], dark: ['#0E1014', '#161920', '#1C2029'] }
 export const INK = { light: '#14161C', dark: '#0E1014' }
 // Chart neutrals from the theme: text, secondary text (context series such as "Actual") and gridlines.
 export const CHART_INK = {

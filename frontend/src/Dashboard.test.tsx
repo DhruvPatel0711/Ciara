@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, test, vi } from 'vitest'
 import { Dashboard } from './Dashboard'
 
-vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 const tile = (last: object) => ({ id: 't1', title: 'net sales by region', kind: 'aggregate', dataset_id: 'd', runs: 2, last })
@@ -62,4 +61,21 @@ test('a tile draws the chart the engine made for its last run', async () => {
     values: { 'North · net_sales': 10 }, changes: null, error: null, chart }) })))
   render(<Dashboard />)
   expect(await screen.findByRole('figure', { name: 'Bar chart of net sales by region' })).toBeTruthy()
+})
+
+test('a bar tile leads with the highest row and ranks the rest from the engine cells; only metrics that add up get a share strip', async () => {
+  const last = (metric: string) => ({ run_id: 'r2', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null,
+    changes: [{ key: `North · ${metric}`, old: 100, new: 150.5, delta: 50.5, changed: true }, { key: `South · ${metric}`, old: 7, new: 7, delta: 0, changed: false }],
+    chart: { spec: { title: 't', alt_text: 'Bar chart', encoding: { y: { column: metric } } }, figure: { data: [{ type: 'bar', x: ['South', 'North'], y: [7, 150.5], text: ['₹7', '₹151'] }], layout: {} } } })
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board(last('net_sales')) })))
+  const { container } = render(<Dashboard />)
+  const rows = within(await screen.findByRole('list', { name: 'net sales by region, ranked' })).getAllByRole('listitem').map((li) => li.textContent)
+  expect(rows).toEqual(['North+50.5₹151', 'South₹7'])
+  expect(container.querySelector('.lead')!.textContent).toContain('₹151 North, the highest')
+  expect(container.querySelectorAll('.share i')).toHaveLength(2)
+  cleanup()
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({ ok: true, json: async () => board(last('aov')) })))
+  const avg = render(<Dashboard />).container
+  await screen.findByRole('list', { name: 'net sales by region, ranked' })
+  expect(avg.querySelector('.share')).toBeNull()  // an average has no share of a whole
 })

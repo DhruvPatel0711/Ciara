@@ -153,8 +153,8 @@
     --text-display-3-leading: 1.3793;
     --radius-none: 0px;
     --radius-inner: 4px;
-    --radius-element: 8px;
-    --radius-container: 12px;
+    --radius-element: 10px;
+    --radius-container: 18px;
     --radius-page: 28px;
     --radius-full: 9999px;
     --duration-fast-min: 90ms;
@@ -173,7 +173,7 @@
     --font-family-body: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --font-family-heading: system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     --font-family-code: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
-    --color-background-body: light-dark(#F7F8FA, #0E1014);
+    --color-background-body: light-dark(#F0F1F3, #0E1014);
     --color-background-surface: light-dark(#FFFFFF, #161920);
     --color-background-card: light-dark(#FFFFFF, #161920);
     --color-background-muted: light-dark(#EFF1F5, #1C2029);
@@ -394,7 +394,7 @@
 @layer astryx-theme {
 @scope ([data-astryx-theme="ciara"]) to ([data-astryx-theme]) {
   [data-astryx-media="dark"] {
-    --color-background-body: light-dark(#F7F8FA, #0E1014);
+    --color-background-body: light-dark(#F0F1F3, #0E1014);
     --color-background-surface: light-dark(#FFFFFF, #161920);
     --color-background-card: light-dark(#FFFFFF, #161920);
     --color-background-muted: light-dark(#EFF1F5, #1C2029);
@@ -444,7 +444,7 @@
   }
 
   [data-astryx-media="light"] {
-    --color-background-body: light-dark(#F7F8FA, #0E1014);
+    --color-background-body: light-dark(#F0F1F3, #0E1014);
     --color-background-surface: light-dark(#FFFFFF, #161920);
     --color-background-card: light-dark(#FFFFFF, #161920);
     --color-background-muted: light-dark(#EFF1F5, #1C2029);
@@ -494,7 +494,7 @@
   }
 
   :where(:scope[data-theme="dark"]) [data-astryx-media-dark-page="light"], :where(:scope:not([data-theme="light"], [data-theme="dark"]):not(:is([data-theme="light"], [data-theme="dark"]) *):where(html[data-astryx-scheme="dark"] *)) [data-astryx-media-dark-page="light"] {
-    --color-background-body: light-dark(#F7F8FA, #0E1014);
+    --color-background-body: light-dark(#F0F1F3, #0E1014);
     --color-background-surface: light-dark(#FFFFFF, #161920);
     --color-background-card: light-dark(#FFFFFF, #161920);
     --color-background-muted: light-dark(#EFF1F5, #1C2029);
@@ -545,7 +545,7 @@
 
   @media (prefers-color-scheme: dark) {
   :where(:scope:not([data-theme="light"], [data-theme="dark"]):not(:is([data-theme="light"], [data-theme="dark"]) *):where(html:not([data-astryx-scheme]) *)) [data-astryx-media-dark-page="light"], :where(:is([data-theme="light"], [data-theme="dark"]) :scope:not([data-theme="light"], [data-theme="dark"])) [data-astryx-media-dark-page="light"] {
-    --color-background-body: light-dark(#F7F8FA, #0E1014);
+    --color-background-body: light-dark(#F0F1F3, #0E1014);
     --color-background-surface: light-dark(#FFFFFF, #161920);
     --color-background-card: light-dark(#FFFFFF, #161920);
     --color-background-muted: light-dark(#EFF1F5, #1C2029);

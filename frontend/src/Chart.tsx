@@ -1,4 +1,5 @@
-import { Area, Bar, BarChart, CartesianGrid, ComposedChart, LabelList, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { useId } from 'react'
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useMode, usePalette } from './mode'
 import { reducedMotion } from './motion'
 import { CHART_INK, PALETTES } from './palettes'
@@ -95,6 +96,8 @@ export function Chart({ data, layout, alt }: Props) {
   const palette = usePalette(), mode = useMode()
   const color = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0])[mode].chart, ink = CHART_INK[mode]
   const model = toModel(data)
+  const id = useId().replace(/[^\w-]/g, '')  // one pattern and fade per chart: ids are page-wide
+  const peak = model?.kind === 'bar' ? Math.max(...model.rows.map((r) => r.y)) : 0
   const yaxis = (layout.yaxis ?? {}) as { title?: unknown; range?: number[] }
   const title = text(layout.title), ylabel = text(yaxis.title)
   const crowded = (model?.rows.length ?? 0) > 8
@@ -112,8 +115,11 @@ export function Chart({ data, layout, alt }: Props) {
       <ResponsiveContainer width="100%" height={240}>
         {model?.kind === 'bar' ? (
           <BarChart data={model.rows} margin={{ top: crowded ? 8 : 20, right: 8, left: 0, bottom: 0 }}>
+            <defs><pattern id={`${id}h`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect width="6" height="6" fill={color} fillOpacity={0.12} /><rect width="2.5" height="6" fill={color} fillOpacity={0.55} /></pattern></defs>
             {grid}{xAxis}{yAxis}{tip}
-            <Bar dataKey="y" name={ylabel ?? 'Value'} fill={color} radius={[4, 4, 0, 0]} maxBarSize={56} isAnimationActive={!reducedMotion()}>
+            <Bar dataKey="y" name={ylabel ?? 'Value'} fill={color} radius={[10, 10, 4, 4]} maxBarSize={72} isAnimationActive={!reducedMotion()}>
+              {!crowded && model.rows.map((r) => <Cell key={r.x} fill={r.y === peak ? color : `url(#${id}h)`} stroke={color} />)}
               {!crowded && <LabelList dataKey="label" position="top" fontSize={11} fill={ink.muted} />}
             </Bar>
           </BarChart>
@@ -124,10 +130,12 @@ export function Chart({ data, layout, alt }: Props) {
           </ComposedChart>
         ) : model?.kind === 'line' ? (
           <ComposedChart data={model.rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <defs><linearGradient id={`${id}f`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" stopColor={ink.muted} stopOpacity={0.25} /><stop offset="1" stopColor={ink.muted} stopOpacity={0} /></linearGradient></defs>
             {grid}{xAxis}{yAxis}{tip}
             <Legend verticalAlign="top" height={28} iconType="plainline" wrapperStyle={{ fontSize: 12, color: ink.text }} />
             {model.names.band && <Area dataKey="band" name={model.names.band} fill={color} fillOpacity={0.18} stroke="none" isAnimationActive={false} />}
-            <Line dataKey="actual" name={model.names.actual} stroke={ink.muted} strokeWidth={2} dot={false} isAnimationActive={false} />
+            <Area dataKey="actual" name={model.names.actual} stroke={ink.muted} strokeWidth={2} fill={`url(#${id}f)`} dot={false} isAnimationActive={false} />
             <Line dataKey="forecast" name={model.names.forecast} stroke={color} strokeWidth={2} strokeDasharray="5 4" dot={{ r: 3 }} isAnimationActive={false} />
           </ComposedChart>
         ) : <p className="muted">No chart for this result.</p>}

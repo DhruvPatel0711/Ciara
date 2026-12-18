@@ -1,5 +1,5 @@
 import { Button } from '@astryxdesign/core/Button'
-import { Card } from '@astryxdesign/core/Card'
+import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { useEffect, useRef, useState } from 'react'
@@ -8,7 +8,7 @@ import { Busy } from './Busy'
 import { RunProgress } from './RunProgress'
 import { CountUp } from './motion'
 import { Figure } from './Figure'
-import { Chart } from './Chart'
+import { Chart, toModel } from './Chart'
 
 const POLL_MS = 3000  // shortcut: polls for a new refresh run; a dashboard-wide event stream could replace it
 
@@ -29,13 +29,53 @@ function Stat({ label, value }: { label: string; value: number }) {
   return <div className="stat"><span className="stat-value"><CountUp value={value} format={num.format} /></span><span className="stat-label">{label}</span></div>
 }
 
+/** Totals and sums add up across groups; an average or a distinct count does not, so it gets no share strip. */
+const addsUp = (metric?: string) => metric === 'net_sales' || !!metric?.startsWith('sum_')
+
+/** A bar result as the engine's own cells: the leading row large, then every row ranked. Widths are drawn, never stated as numbers. */
+function rankedParts(tile: Tile) {
+  const last = tile.last!, metric = last.chart?.spec.encoding?.y?.column
+  const model = toModel(last.chart?.figure.data ?? [])
+  if (model?.kind !== 'bar' || !model.rows.length) return null
+  const rows = [...model.rows].sort((a, b) => b.y - a.y), top = rows[0]
+  const drawable = rows.every((r) => r.y >= 0) && top.y > 0
+  const change = (x: string) => last.changes?.find((c) => c.changed && c.key === `${x} · ${metric}`)
+  const chip = (x: string) => { const c = change(x); return c && <span className="tile-chip changed">{signed(c.delta)}</span> }
+  return {
+    lead: <p className="lead"><b>{top.label ?? show(top.y)}</b> <span className="muted">{top.x}, the highest</span> {chip(top.x)}</p>,
+    share: drawable && addsUp(metric) && <div className="share" aria-hidden="true">
+      {rows.map((r, i) => <i key={r.x} style={{ flexGrow: r.y, flexBasis: 0, opacity: Math.max(0.25, 1 - i * 0.2) }} />)}</div>,
+    list: <ol className="ranked plain" aria-label={`${tile.title}, ranked`}>
+      {rows.map((r) => (
+        <li key={r.x}><span>{r.x}</span><span className="n">{chip(r.x)}{r.label ?? show(r.y)}</span>
+          {drawable && <span className="meter" aria-hidden="true"><i style={{ width: `${(r.y / top.y) * 100}%` }} /></span>}</li>
+      ))}
+    </ol>,
+  }
+}
+
 function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
   const last = tile.last
   const rows = last?.changes ?? Object.entries(last?.values ?? {}).map(([key, v]) => ({ key, old: null, new: v, delta: null, changed: false }))
   const changed = changedIn(tile)
   const state = tileState(tile)
+  const ranked = last?.status === 'complete' ? rankedParts(tile) : null
+  const table = last?.status === 'complete' && (
+        <Table density="compact">
+          <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
+          <TableHeader><Tr><Th>Value</Th>{last.changes && <Th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</Th>}<Th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</Th>{last.changes && <Th className="n">Change</Th>}</Tr></TableHeader>
+          <TableBody>
+            {rows.map((c) => (
+              <Tr key={c.key} className={c.changed ? 'changed' : undefined}>
+                <Td>{c.key}</Td>{last.changes && <Td className="n">{show(c.old)}</Td>}<Td className="n">{c.new === null ? '—' : <CountUp value={c.new} format={num.format} />}</Td>
+                {last.changes && <Td className="n">{signed(c.delta)}</Td>}
+              </Tr>
+            ))}
+          </TableBody>
+        </Table>
+  )
   return (
-    <Card padding={4}><article className="tile" aria-labelledby={`tile-${tile.id}`}>
+    <article className="tile" aria-labelledby={`tile-${tile.id}`}>
       <div className="tile-head">
         <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
         <span className={`tile-chip ${state}`}>{CHIP[state]}</span>
@@ -51,25 +91,15 @@ function TileView({ tile, onRemove }: { tile: Tile; onRemove: () => void }) {
       {last?.period_moved && <p role="status">Period moved: {last.period_moved.from ?? 'whole file'} → {last.period_moved.to ?? 'whole file'}. Before and Now cover different periods.</p>}
       {last?.status === 'failed' && <p className="error" role="alert">This tile could not re-run: {last.error?.code}: {last.error?.message}</p>}
       {last?.status === 'paused' && <p className="warning" role="alert">Paused after new data: {last.error?.message} Press Refresh to run it anyway.</p>}
+      {ranked?.lead}
+      {ranked?.share}
       {last?.status === 'complete' && <div className="tile-body">
-      {last.chart && <Chart data={last.chart.figure.data} layout={last.chart.figure.layout} alt={last.chart.spec.alt_text} />}
-      {(
-        <Table density="compact">
-          <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
-          <TableHeader><Tr><Th>Value</Th>{last.changes && <Th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</Th>}<Th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</Th>{last.changes && <Th className="n">Change</Th>}</Tr></TableHeader>
-          <TableBody>
-            {rows.map((c) => (
-              <Tr key={c.key} className={c.changed ? 'changed' : undefined}>
-                <Td>{c.key}</Td>{last.changes && <Td className="n">{show(c.old)}</Td>}<Td className="n">{c.new === null ? '—' : <CountUp value={c.new} format={num.format} />}</Td>
-                {last.changes && <Td className="n">{signed(c.delta)}</Td>}
-              </Tr>
-            ))}
-          </TableBody>
-        </Table>
-      )}
+        {last.chart && <Chart data={last.chart.figure.data} layout={last.chart.figure.layout} alt={last.chart.spec.alt_text} />}
+        {ranked?.list ?? table}
       </div>}
+      {ranked && table && <Collapsible className="stats-detail" trigger="Every value, before and now" defaultIsOpen={false}>{table}</Collapsible>}
       <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
-    </article></Card>
+    </article>
   )
 }
 

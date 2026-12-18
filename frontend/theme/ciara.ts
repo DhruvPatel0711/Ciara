@@ -21,7 +21,9 @@ export const ciaraTheme = defineTheme({
   radius: { base: 4, multiplier: 1 },
   motion: { fast: 120, medium: 200, ratio: 0.75 },
   tokens: {
-    '--color-background-body': ['#F7F8FA', '#0E1014'],
+    '--radius-element': '10px',
+    '--radius-container': '18px',
+    '--color-background-body': ['#F0F1F3', '#0E1014'],
     '--color-background-surface': ['#FFFFFF', '#161920'],
     '--color-background-card': ['#FFFFFF', '#161920'],
     '--color-background-muted': ['#EFF1F5', '#1C2029'],

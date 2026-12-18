@@ -19,7 +19,7 @@ colors:
   tertiary-dark: "#FF8A5B"
   tertiary-muted: "#FDEEE8"
   tertiary-muted-dark: "#2A1A14"
-  neutral: "#F7F8FA"
+  neutral: "#F0F1F3"
   neutral-dark: "#0E1014"
   surface: "#FFFFFF"
   surface-dark: "#161920"
@@ -215,10 +215,9 @@ components:
 ## Overview
 
 Ciara is a local analyst for one person: a messy CSV goes in, and checked numbers, charts and an evidence-linked
-report come out. The look is futuristic and minimal: quiet neutral panes, 1 px lines, no shadows or gradients, and
-numbers set in a mono face so columns line up. The name points to a mountain range, so the palette has three colours,
-each with one job. Layout stays as built: a header, a left pane (files), a centre pane (work) and a right pane
-(context).
+report come out. The look is a soft grey canvas with white, borderless, large-cornered cards; the figure leads, and
+numbers in tables are set in a mono face so columns line up. The name points to a mountain range, so the palette has three colours,
+each with one job. The layout is a left sidebar (screens), a centre (work) and, in Chat, a right pane (data card).
 
 Light mode comes first. Dark mode uses the same roles with the `-dark` values. The choice is saved in
 localStorage (`ciara-theme`); with no saved choice the OS preference decides. Astryx sets `data-theme` on `<html>`,
@@ -273,20 +272,24 @@ grouping and ₹.
 ## Layout
 
 A 4 px grid: spacing tokens 4, 8, 12, 16, 20, 24, 32 (`--spacing-1` to `--spacing-8`). Panes pad 16 px, the centre
-pane 24 px. The three-pane grid (240 / flexible / 260) and its breakpoints at 1100 px and 760 px stay as they are.
+pane 24 px. X1 (2026-12-18, from the user's seven dashboard references): from 64rem the nav is a 14rem sidebar on a white
+panel; below that it is the bar at the bottom. The chat composer stays at the bottom of the window from 64rem, unless the
+window is under 40rem tall. A Board tile leads with its highest row, then a share strip (only for metrics that add up),
+then the chart beside the ranked rows. Meters and strips are drawn from engine values; the UI never states a number it
+worked out itself.
 
 ## Elevation & Depth
 
-Flat. Depth comes from the neutral steps (page, surface, muted) and 1 px lines, not shadows. Only popovers and dialogs
-(from Astryx) may use `--shadow-low`.
+Depth comes from the neutral steps (page, surface, muted); cards have no border. Controls keep their 3:1 edge. Shadows are
+for things that float over content: popovers, dialogs, the chart tooltip and the docked composer.
 
 ## Shapes
 
-Radius 4 px for controls, 8 px for cards and boxes, full for chips and tags. Lines are 1 px; the selected state and
+Radius 4 px for small controls, 10 px for buttons and rows, 18 px for cards, full for chips, strips and tags. Lines are 1 px; the selected state and
 the planner note may use a 2 px Indigo edge. Motion: 200 ms or less, ease-out, colour and opacity only; all of it
 stops under `prefers-reduced-motion`. Exceptions (U7): Count Up and the Decrypted Text wordmark are one-time entrances
 of 600 ms, and the Star Border on the Ask button is an ambient colour loop that stops while the button is disabled.
-Exception (V2): the bottom nav's active pill slides by `transform`, 200 ms ease-out.
+Exception (V2): the nav's active pill slides by `transform`, 200 ms ease-out.
 Exception (V5): the chat's data card opens in the Astryx Drawer, which slides in from the end edge by its own
 `transform`; the global reduced-motion rule stops it, so it lands open.
 Exception (W3, pacing): an answer takes visible time. The Busy "working" state stays at least 800 ms; plan steps fade
@@ -310,6 +313,7 @@ presentational only; the engine's numbers and timing are unchanged.
 
 - Do use Indigo only for things the user can act on or has selected; never for data or decoration.
 - Do put ink text, not white, on Teal and Ember fills.
-- Don't add a fourth colour, a gradient, a glow or a shadow on panes.
+- Don't add a fourth colour, a glow or a shadow on panes. The one gradient is the fade under a history line in a chart.
+- Do fill the highest bar and stripe the rest, in the one data colour; a chart with more than 8 bars is all solid.
 - Don't write a hex value in `index.css` or a component; use the Astryx token, and change the colour in `theme/ciara.ts`.
 - Don't show a status by colour alone.

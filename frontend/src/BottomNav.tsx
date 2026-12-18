@@ -1,7 +1,7 @@
-import type { KeyboardEvent } from 'react'
+import type { CSSProperties, KeyboardEvent } from 'react'
 import { SCREENS, type Screen } from './route'
 
-// Floating pill nav (21st "Bottom Nav Bar" structure, ported to CSS). Labels always show; the pill slides by transform.
+// One nav, two shapes in CSS: a sidebar from 64rem, a bar at the bottom below it. Labels always show; the pill slides by transform.
 const ICONS: Record<Screen, string> = {
   chat: 'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
   files: 'M4 7a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
@@ -23,7 +23,7 @@ export function BottomNav({ current }: { current: Screen }) {
   }
   return (
     <nav className="bottom-nav" aria-label="Screens" onKeyDown={onKeyDown}>
-      <span className="nav-pill" style={{ transform: `translateX(${at * 100}%)` }} aria-hidden="true" />
+      <span className="nav-pill" style={{ '--at': at } as CSSProperties} aria-hidden="true" />
       {SCREENS.map((s) => (
         <a key={s.id} href={`#/${s.id}`} aria-current={s.id === current ? 'page' : undefined}>
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d={ICONS[s.id]} /></svg>

@@ -128,6 +128,8 @@ export default function App() {
         {health === undefined && <Busy activity="startup" />}
       </header>
 
+      <BottomNav current={screen} />
+
       <main className="centre" id="main" tabIndex={-1}>
         {screen === 'files' && (
           <section className="files stack" aria-label="Files">
@@ -231,7 +233,7 @@ export default function App() {
                     <p className="muted">The data card is still being built on the Files screen.</p>
                   </>
                 : <>
-                  <div className="thread stack">
+                  <div className="thread-col stack">
                     <div className="card-head">
                       <h2>{active.filename} · {rowsText(full.row_count)} rows</h2>
                       {!wide && <Button label="Data card" onClick={() => setSheet(true)} />}
@@ -249,8 +251,6 @@ export default function App() {
                   </>}
             </section>)}
       </main>
-
-      <BottomNav current={screen} />
     </div>
   )
 }
