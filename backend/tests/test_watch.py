@@ -59,3 +59,29 @@ def test_file_watch_replaces_when_the_file_changes(client, tmp_path):
     check()
     w = check()
     assert w["status"] == "updated" and client.get(f"/api/datasets/{ds['id']}/profile").json()["row_count"] == 25, w
+
+
+def test_a_check_that_waited_for_the_watcher_starts_from_what_the_watcher_saved(client, tmp_path, monkeypatch):
+    """The background poll took the new file while 'check now' waited its turn: the file is not taken again from the old state."""
+    import ciara.api.watch as watch
+    from ciara.db import SessionLocal, Watch
+
+    ds = upload(client, "w3.csv", csv(40))
+    client.put(f"/api/datasets/{ds['id']}/watch", json={"path": str(tmp_path), "mode": "append"})
+    (tmp_path / "dec.csv").write_bytes(csv(10, 60))
+
+    class WatcherFirst:
+        def __enter__(self):
+            with SessionLocal() as s:
+                for _ in range(2):  # first sight, then settled and taken
+                    watch.poll_watch(s, s.get(Watch, ds["id"]))
+
+        def __exit__(self, *a):
+            return False
+    real = watch.LOCK
+    monkeypatch.setattr(watch, "LOCK", WatcherFirst())
+    check = lambda: client.post(f"/api/datasets/{ds['id']}/watch/check").json()
+    assert check()["status"] == "updated"
+    monkeypatch.setattr(watch, "LOCK", real)
+    assert check()["status"] == "updated"  # was 'unchanged: same as the current data'
+    assert client.get(f"/api/datasets/{ds['id']}/profile").json()["row_count"] == 50

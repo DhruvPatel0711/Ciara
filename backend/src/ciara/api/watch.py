@@ -101,10 +101,10 @@ def stop_watch(dataset_id: str, db: Session = Depends(get_session)):
 
 @router.post("/check")
 def check_now(dataset_id: str, db: Session = Depends(get_session)):
-    w = db.get(Watch, dataset_id)
-    if w is None:
-        raise err(404, "NOT_FOUND", "This dataset has no watch.")
     with LOCK:
+        w = db.get(Watch, dataset_id)  # read after the wait: the background poll may have just saved a newer state
+        if w is None:
+            raise err(404, "NOT_FOUND", "This dataset has no watch.")
         poll_watch(db, w)
     return view(w)
 
