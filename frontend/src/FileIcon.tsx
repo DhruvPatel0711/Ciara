@@ -1,26 +1,32 @@
-// One line icon per file type (lucide-style paths, 24 grid), so a list of files reads at a glance.
-const PAGE = 'M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5'
-const MARK: Record<string, string> = {
-  table: 'M8 12h8M8 16h8M12 12v6',  // csv, tsv, txt
-  sheet: 'M8 12h3M13 12h3M8 16h3M13 16h3',  // excel
-  columns: 'M9 11v7M12 11v7M15 11v7',  // parquet
-  json: 'M10 11c-1 0-1 .8-1 1.5s-.5 1.5-1 1.5c.5 0 1 .8 1 1.5s0 1.5 1 1.5M14 11c1 0 1 .8 1 1.5s.5 1.5 1 1.5c-.5 0-1 .8-1 1.5s0 1.5-1 1.5',
-  zip: 'M11 3v2M11 7v2M11 11v2M10 15h2v3h-2z',
-  db: 'M8 12c0-1 1.8-1.5 4-1.5s4 .5 4 1.5-1.8 1.5-4 1.5-4-.5-4-1.5zM8 12v4c0 1 1.8 1.5 4 1.5s4-.5 4-1.5v-4',
-}
-const KIND: Record<string, keyof typeof MARK> = {
-  csv: 'table', tsv: 'table', txt: 'table', xlsx: 'sheet', xls: 'sheet', xlsm: 'sheet', parquet: 'columns', json: 'json', jsonl: 'json', zip: 'zip',
-}
+// A document icon per file type, big enough to scan in a grid: a tinted page with a folded corner, the type's mark, and
+// its name on a coloured band. Each type turns the palette's action hue by its own step, so the set follows the theme.
+const KINDS = {
+  csv: ['CSV', 0, 'M16 22h16M16 29h16M16 36h16M24 22v14'],
+  tsv: ['TSV', 45, 'M16 22h6M28 22h4M16 29h6M28 29h4M16 36h6M28 36h4'],
+  txt: ['TXT', 90, 'M16 22h16M16 29h16M16 36h9'],
+  excel: ['XLSX', 135, 'M18 22l12 14M30 22L18 36'],
+  parquet: ['PARQ', 180, 'M17 22v14M24 22v14M31 22v14'],
+  json: ['JSON', 225, 'M20 21c-3 0-1 8-4 8 3 0 1 8 4 8M28 21c3 0 1 8 4 8-3 0-1 8-4 8'],
+  zip: ['ZIP', 270, 'M24 8v4M24 15v4M24 22v4M21 29h6v8h-6z'],
+  db: ['DB', 315, 'M16 23c0-2.5 16-2.5 16 0s-16 2.5-16 0zM16 23v11c0 2.5 16 2.5 16 0V23M16 28.5c0 2.5 16 2.5 16 0'],
+} as const
+export type FileKind = keyof typeof KINDS
+const EXT: Record<string, FileKind> = { csv: 'csv', tsv: 'tsv', txt: 'txt', xlsx: 'excel', xls: 'excel', xlsm: 'excel', parquet: 'parquet', json: 'json', jsonl: 'json', zip: 'zip' }
 
-export function iconKind(filename: string): keyof typeof MARK {
-  const ext = filename.toLowerCase().split('.').pop() ?? ''
-  return filename.includes('.') ? KIND[ext] ?? 'table' : 'db'  // a database import has no extension
+export function iconKind(filename: string): FileKind {
+  if (!filename.includes('.')) return 'db'  // a database import has no extension
+  return EXT[filename.toLowerCase().split('.').pop()!] ?? 'txt'
 }
 
 export function FileIcon({ filename }: { filename: string }) {
+  const kind = iconKind(filename), [label, turn, mark] = KINDS[kind]
   return (
-    <svg className="file-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" data-kind={iconKind(filename)}>
-      <path d={PAGE} /><path d={MARK[iconKind(filename)]} />
+    <svg className="file-icon" viewBox="0 0 48 60" aria-hidden="true" data-kind={kind} style={{ '--turn': turn } as React.CSSProperties}>
+      <path className="page" d="M8 2h22l14 14v38a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V6a4 4 0 0 1 4-4z" />
+      <path className="fold" d="M30 2l14 14H33a3 3 0 0 1-3-3z" />
+      <path className="mark" d={mark} />
+      <rect className="band" x="0" y="42" width="38" height="13" rx="3" />
+      <text x="19" y="51.8" textAnchor="middle">{label}</text>
     </svg>
   )
 }

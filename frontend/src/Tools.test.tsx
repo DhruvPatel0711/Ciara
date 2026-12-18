@@ -3,7 +3,6 @@ import { afterEach, expect, test, vi } from 'vitest'
 import type { Profile } from './api'
 import { parseCodes, parseSplit, Tools } from './Tools'
 
-vi.mock('plotly.js-dist-min', () => ({ default: { react: vi.fn(), purge: vi.fn() } }))
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const pick = (label: string | RegExp, option: string) => {  // Astryx Selector: open the combobox, then choose
   fireEvent.click(screen.getByRole('combobox', { name: label }))
@@ -32,7 +31,10 @@ test('compare sends the segment and expected split, then shows the result', asyn
   }) }))
   vi.stubGlobal('fetch', fetchMock)
   render(<Tools datasetId="d1" profile={profile} />)
+  expect(screen.queryByRole('combobox', { name: 'Group by' })).toBeNull()  // one question at a time
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
   pick('Group by', 'variant')
+  fireEvent.click(screen.getByRole('button', { name: 'More options' }))
   pick(/^Check within segment/, 'region')  // the name ends with "Optional"
   fireEvent.change(screen.getByLabelText(/Expected split/), { target: { value: 'A=0.5, B=0.5' } })
   fireEvent.click(screen.getByRole('button', { name: 'Run' }))
@@ -45,15 +47,19 @@ test('compare sends the segment and expected split, then shows the result', asyn
 test('price and volume needs both periods before it runs', () => {
   render(<Tools datasetId="d1" profile={profile} />)
   fireEvent.click(screen.getByRole('radio', { name: 'Price and volume' }))
-  const run = screen.getByRole('button', { name: 'Run' })
-  expect(run.getAttribute('aria-disabled')).toBe('true')
+  for (const period of ['Base', 'Current']) {
+    expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true')
+    const [from, to] = period === 'Base' ? ['2026-01-01', '2026-04-01'] : ['2026-04-01', '2026-07-01']
+    fireEvent.change(screen.getByLabelText(`${period} period from`), { target: { value: from } })
+    fireEvent.change(screen.getByLabelText(`${period} period to`), { target: { value: to } })
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  }
   fireEvent.click(screen.getByRole('combobox', { name: 'Revenue' }))
   expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['net_sales', 'qty'])  // no ratio metric, no unit price
   fireEvent.keyDown(screen.getByRole('combobox', { name: 'Revenue' }), { key: 'Escape' })
-  for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
-    fireEvent.change(screen.getByLabelText(name), { target: { value: v } })
-  }
-  expect(run.getAttribute('aria-disabled')).not.toBe('true')
+  expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled')).not.toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect((screen.getByLabelText('Current period from') as HTMLInputElement).value).toBe('2026-04-01')  // going back keeps the answer
 })
 
 test('parseCodes reads one theme a line and rejects a line without keywords', () => {
@@ -70,7 +76,8 @@ test('text themes: the approved codebook is sent and the engine tables render', 
   vi.stubGlobal('fetch', fetchMock)
   render(<Tools datasetId="d1" profile={profile} />)
   fireEvent.click(screen.getByRole('radio', { name: 'Text themes' }))
-  fireEvent.change(screen.getByLabelText(/Themes/), { target: { value: 'Delivery: late' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  fireEvent.change(screen.getByLabelText(/^Themes/), { target: { value: 'Delivery: late' } })
   fireEvent.click(screen.getByRole('button', { name: 'Approve and count' }))
   expect(await screen.findByText('25%')).toBeTruthy()
   const [url, init] = fetchMock.mock.calls[0]

@@ -76,6 +76,8 @@ test('compare groups', async ({ page }) => {
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await openTool(page, 'Compare groups')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
+  await axe(page, 'tool question')
+  await tools.getByRole('button', { name: 'Next' }).click()
   await choose(tools, 'Group by', 'channel')
   await tools.getByRole('button', { name: 'Run' }).click()
   await expect(ask.getByText('How this was tested')).toBeVisible({ timeout: 60_000 })
@@ -97,15 +99,14 @@ test('cohort retention, by keyboard only', async ({ page }) => {
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await ask.getByRole('button', { name: 'Run a tool' }).focus()
   await page.keyboard.press('Enter')  // opens the menu on its first row; arrows walk to the tool
-  const item = page.getByRole('menuitem', { name: 'Compare groups' })
+  const item = page.getByRole('menuitem', { name: 'Cohort retention' })
   for (let i = 0; i < 12 && !(await item.evaluate((el) => el === el.ownerDocument.activeElement)); i++) await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await tools.getByRole('radio', { name: 'Compare groups' }).focus()
-  await page.keyboard.press('ArrowRight')  // a radio group: arrows move the choice
-  await expect(tools.getByRole('radio', { name: 'Cohort retention' })).toBeChecked()
-  await page.keyboard.press('Tab')  // one tab stop for the whole group
-  await expect(tools.getByLabel('Months to follow')).toBeFocused()
+  await expect(tools.getByText('For how many months should I follow each customer?')).toBeVisible()
+  const months = tools.getByLabel('Months to follow')
+  for (let i = 0; i < 40 && !(await months.evaluate((el) => el === el.ownerDocument.activeElement)); i++) await page.keyboard.press('Shift+Tab')  // the form sits above the menu button
+  await expect(months).toBeFocused()
   await page.keyboard.press('Enter')  // submits the form
   await expect(ask.getByRole('table', { name: /Retention by cohort/ })).toBeVisible({ timeout: 60_000 })
   await expect(ask.getByRole('link', { name: 'Download Excel' })).toBeVisible()
@@ -118,16 +119,16 @@ test('price and volume bridge', async ({ page }) => {
   const ask = page.getByRole('region', { name: 'Ask a question' })
   await openTool(page, 'Price and volume')
   const tools = page.getByRole('region', { name: 'Analysis tools' })
-  await expect(tools.getByRole('radio', { name: 'Price and volume' })).toBeChecked()
+  for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
+    await tools.getByLabel(name).fill(v)
+    if (name.endsWith('to')) await tools.getByRole('button', { name: 'Next' }).click()
+  }
   await choose(tools, 'Item', 'category')
   await choose(tools, 'Quantity', 'qty')
   await tools.getByRole('combobox', { name: 'Revenue' }).click()
   await expect(page.getByRole('option', { name: 'net_sales' })).toBeVisible()
   await expect(page.getByRole('option', { name: 'unit_price_inr' })).toHaveCount(0)
   await page.keyboard.press('Escape')
-  for (const [name, v] of [['Base period from', '2026-01-01'], ['Base period to', '2026-04-01'], ['Current period from', '2026-04-01'], ['Current period to', '2026-07-01']]) {
-    await tools.getByLabel(name).fill(v)
-  }
   await tools.getByRole('button', { name: 'Run' }).click()
   await expect(ask.getByRole('table', { name: 'Bridge from base to current' })).toBeVisible({ timeout: 60_000 })
   await expect(ask.getByText('✓ volume + price + new + lost equals the total change')).toBeVisible()

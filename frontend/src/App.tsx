@@ -47,7 +47,7 @@ export default function App() {
   const swatches = (PALETTES.find((p) => p.id === palette) ?? PALETTES[0]).swatches  // the golden rule's four colours
   const [health, setHealth] = useState<Health | null | undefined>(undefined)  // undefined: still asking
   const [datasets, setDatasets] = useState<DatasetSummary[]>([])
-  const [listed, setListed] = useState(false)  // the file list came back, so an empty one means a first run
+  const [listed, setListed] = useState<boolean | undefined>(undefined)  // undefined: still asking; true: it came back, so an empty one means a first run
   const [active, setActive] = useState<DatasetSummary | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [busy, setBusy] = useState(false)
@@ -66,7 +66,7 @@ export default function App() {
       setDatasets(ds)
       setListed(true)
       if (!ds.length && !parseHash(location.hash)) setScreen('files')  // first run: the Files screen greets
-    }).catch(() => {})
+    }).catch(() => setListed(false))
     const onHash = () => { const s = parseHash(location.hash); if (s) setScreen(s) }
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
@@ -133,7 +133,8 @@ export default function App() {
       <main className="centre" id="main" tabIndex={-1}>
         {screen === 'files' && (
           <section className="files stack" aria-label="Files">
-            {listed && datasets.length === 0 && !active ? (
+            {/* no upload box until the list answers: swapping to the first-run view would drop a file chosen meanwhile */}
+            {listed === undefined ? null : listed && datasets.length === 0 && !active ? (
               <div className="first-run">
                 <Figure name="drawer" />
                 <h2>Start with one sales file</h2>
@@ -150,7 +151,7 @@ export default function App() {
               </div>
             ) : <>
               <h2>Files</h2>
-              <div className="files-panes">
+              <div className="files-panes" data-open={active ? "" : undefined}>
               <div className="files-side stack">
               <div className="intake">
                 {dropzone('Upload a file')}
@@ -163,7 +164,7 @@ export default function App() {
                     <li key={d.id}>
                       <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}
                         title="Open in Chat">
-                        <span><FileIcon filename={d.filename} />{d.filename}</span> <small>{d.row_count != null ? `${d.row_count.toLocaleString('en-IN')} rows` : 'rows not counted yet'}</small>
+                        <FileIcon filename={d.filename} /><span>{d.filename}</span> <small>{d.row_count != null ? `${d.row_count.toLocaleString('en-IN')} rows` : 'rows not counted yet'}</small>
                       </button>
                     </li>
                   ))}
@@ -172,7 +173,6 @@ export default function App() {
               {failed}
               </div>
               <div className="files-main stack">
-              {!active && <EmptyState title="No file open" description="Pick a file from the list to see its data card." headingLevel={3} icon={<Figure name="drawer" />} />}
               {active && !profile && !error && <p className="working"><Busy activity="upload" /></p>}
               {profile?.stage && active && (
                 <div className="card-stage stack">

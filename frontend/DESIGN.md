@@ -15,7 +15,7 @@ colors:
   secondary-muted: "#E6F5F2"
   secondary-muted-dark: "#0F2624"
   tertiary: "#F06A3C"
-  tertiary-text: "#C2410C"
+  tertiary-text: "#B23A08"
   tertiary-dark: "#FF8A5B"
   tertiary-muted: "#FDEEE8"
   tertiary-muted-dark: "#2A1A14"
@@ -32,7 +32,7 @@ colors:
   line: "#E3E6EC"
   line-dark: "#262A33"
   line-control: "#7D8394"
-  line-control-dark: "#666C7A"
+  line-control-dark: "#7D8394"
 typography:
   wordmark:
     fontFamily: system-ui
@@ -233,7 +233,7 @@ Implementation: these tokens are the Astryx theme `theme/ciara.ts`, built to `sr
 - **Pine Teal (`secondary`)**: data and success: chart series one, the ok state, approved joins. Text uses
   `secondary-text` (`#0B7A6B`, 4.9:1 on paper). A teal fill takes ink text, never white (white is 3.4:1).
 - **Sierra Ember (`tertiary`)**: attention: warnings, errors, `CLAIM_EVIDENCE_MISMATCH`, and waiting for approval.
-  Text uses `tertiary-text` (`#C2410C`, 4.9:1 on paper). An ember fill takes ink text, never white (3.1:1).
+  Text uses `tertiary-text` (`#B23A08`, 4.9:1 on paper). An ember fill takes ink text, never white (3.1:1).
 - **Neutrals**: `neutral` is the page (paper), `surface` the panes and cards, `surface-muted` the answer box, code and
   hover. `ink` is body text and `ink-secondary` is metadata (5.9:1). Neutrals do not count as colours.
 - **Lines**: `line` (`#E3E6EC`) is a decorative 1 px divider. `line-control` (`#7D8394`, 3.0:1 or more) is the edge of
@@ -247,19 +247,15 @@ Indigo, Ember in that order, then their tints.
 Astryx mapping: `--color-accent` and `--color-info` are Indigo, `--color-success` is Teal, `--color-warning` and
 `--color-error` are both Ember. The `*-muted` tokens are the tinted backgrounds, with `--color-on-*-muted` as their text.
 
-### Palettes (golden-ratio rule)
-The header has a palette switcher with 11 palettes; the choice is saved as `ciara-palette`, on `<html data-palette>`.
-`src/palettes.ts` generates every palette from one rule in HSB, where φ = 1.618:
-- **Main** is the action colour, hue H.
-- **Accent** is H − 137.5° (the golden angle) at brightness 95%. It is the data colour.
-- **Light** is Main with saturation × 0.382 (cut by 61.8%) at brightness 81%. It is the action colour in dark mode.
-- **Dark** is Main with brightness × 0.382. Brightness × 0.382² is the action tint in dark mode.
-Each swatch is moved only as far as AA needs (text 4.5:1, borders 3:1); `src/palettes.test.ts` checks all 11 in
-both modes. Ember is the same in every palette, so status never changes meaning.
-The main hues walk the golden angle from Ridge Indigo (244.5°). A hue whose main or accent would fall in Ember's warm
-band (345°–60°) is skipped. The palettes override the Astryx tokens above from an unlayered style. The
-front-matter tokens still describe the original Sierra; the switcher's Sierra uses the rule's green data colour
-(`#49A82F` fill, `#367D23` text) in place of Pine Teal.
+### Palettes
+Settings has 8 palettes; the choice is saved as `ciara-palette`, on `<html data-palette>`. Each is a hand-picked pair in
+`src/palettes.ts`: **Main** for actions and **Data** for charts and the ok state. No two palettes may look alike:
+`src/palettes.test.ts` measures the distance between every pair of them in both modes. Sierra keeps its golden-angle pair
+because exports draw with its green (`#49A82F`).
+The page, cards, muted surfaces and lines are tinted by Main: a pale wash in light mode (cards stay white) and a deep,
+dark version in dark mode. Never a strong colour behind text or a chart. Each swatch moves only as far as AA needs (text
+4.5:1, borders 3:1). Ember is the same in every palette, so status never changes meaning, and no pair uses its hue.
+File icons turn Main's hue by a fixed step per file type, so eight types stay apart in every palette.
 
 ## Typography
 
@@ -272,9 +268,9 @@ grouping and ₹.
 ## Layout
 
 A 4 px grid: spacing tokens 4, 8, 12, 16, 20, 24, 32 (`--spacing-1` to `--spacing-8`). Panes pad 16 px, the centre
-pane 24 px. X1 (2026-12-18, from the user's seven dashboard references): from 64rem the nav is a 14rem sidebar on a white
-panel; below that it is the bar at the bottom. The chat composer stays at the bottom of the window from 64rem, unless the
-window is under 40rem tall. A Board tile leads with its highest row, then a share strip (only for metrics that add up),
+pane 24 px. The nav is a floating bar at the bottom of every screen. The chat composer stays above it from 64rem, unless
+the window is under 48rem tall. Files shows the list as a grid of large type icons. The analysis tools ask one plain
+question at a time, with the likely answer already picked; rare settings sit under More options. A Board tile leads with its highest row, then a share strip (only for metrics that add up),
 then the chart beside the ranked rows. Meters and strips are drawn from engine values; the UI never states a number it
 worked out itself.
 

@@ -40,3 +40,18 @@ test('marks personal columns as Masked in the column profile', async () => {
   expect(badge.closest('td')?.textContent).toBe('emailMasked')
   expect(screen.getAllByText('Masked')).toHaveLength(1)
 })
+
+test('the upload box waits for the file list, so the first-run view cannot replace it and lose a chosen file', async () => {
+  let answer = (_: unknown) => {}
+  vi.stubGlobal('fetch', vi.fn((url: string) => url === '/api/datasets'
+    ? new Promise((done) => { answer = (body) => done({ ok: true, json: async () => body }) })
+    : Promise.resolve({ ok: true, json: async () => (url === '/api/health' ? { status: 'ok', db: 'ok', llm_provider: 'none' } : []) })))
+  location.hash = '#/files'
+  const { container } = render(<App />)
+  const view = within(container)
+  await view.findByRole('region', { name: 'Files' })
+  expect(container.querySelector('input[type=file]')).toBeNull()
+  answer([])
+  expect(await view.findByRole('heading', { name: 'Start with one sales file' })).toBeTruthy()
+  expect(container.querySelector('input[type=file]')).toBeTruthy()
+})

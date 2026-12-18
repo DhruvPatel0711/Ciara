@@ -72,6 +72,7 @@ test('every screen', async ({ page }, info) => {
   const tools = page.getByRole('region', { name: 'Analysis tools' })
   await tools.scrollIntoViewIfNeeded()
   await shot(page, '08a-tools-form')
+  await tools.getByRole('button', { name: 'Next' }).click()
   await tools.getByRole('combobox', { name: 'Group by' }).click()
   await page.getByRole('option', { name: 'channel', exact: true }).click()
   await tools.getByRole('button', { name: 'Run' }).click()

@@ -225,6 +225,7 @@ test('UI: real results render and pass axe', async ({ page }) => {
     await page.getByRole('region', { name: 'Ask a question' }).getByRole('button', { name: 'Run a tool' }).click()
     await page.getByRole('menuitem', { name: 'Compare groups' }).click()
     const tools = page.getByRole('region', { name: 'Analysis tools' })
+    await tools.getByRole('button', { name: 'Next' }).click()
     await tools.getByRole('combobox', { name: 'Group by' }).click()
     await page.getByRole('option', { name: 'marital', exact: true }).click()
     await tools.getByRole('button', { name: 'Run' }).click()

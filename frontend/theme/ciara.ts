@@ -6,7 +6,7 @@ const indigo = ['#4338CA', '#8B87FF'] as [string, string]
 const tealFill = ['#0F9D8A', '#2DD4BF'] as [string, string]
 const tealText = ['#0B7A6B', '#2DD4BF'] as [string, string]
 const emberFill = ['#F06A3C', '#FF8A5B'] as [string, string]
-const emberText = ['#C2410C', '#FF8A5B'] as [string, string]
+const emberText = ['#B23A08', '#FF8A5B'] as [string, string]
 const ink = ['#14161C', '#E8EAF0'] as [string, string]
 const onFill = ['#14161C', '#0E1014'] as [string, string] // teal and ember fills take ink, not white (white is 3.1-3.4:1)
 
@@ -34,7 +34,7 @@ export const ciaraTheme = defineTheme({
     '--color-icon-secondary': ['#5A6070', '#9BA1AE'],
     '--color-border': ['#E3E6EC', '#262A33'],
     '--color-border-emphasized': ['#C9CDD6', '#363B46'],
-    '--color-border-control': ['#7D8394', '#666C7A'],
+    '--color-border-control': ['#7D8394', '#7D8394'],
     '--color-accent': indigo,
     '--color-accent-muted': ['#EEF0FF', '#1E1B3A'],
     '--color-on-accent': ['#FFFFFF', '#0E1014'],

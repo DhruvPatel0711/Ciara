@@ -1,4 +1,5 @@
 import { Button } from '@astryxdesign/core/Button'
+import { IconButton } from '@astryxdesign/core/IconButton'
 import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
@@ -134,14 +135,15 @@ export function Dashboard() {
       <div className="card-head">
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
       {board && board.tiles.length > 0 && (
-        <Button variant="primary" label="Refresh" isDisabled={busy || live !== null} onClick={() => act(async () => {
+        <IconButton variant="primary" label="Refresh" icon={busy && !live ? <Busy activity="refresh" inline /> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>}
+          isDisabled={busy || live !== null} onClick={() => act(async () => {
           setBusy(true)
           try {
             const b = await api.refresh()
             seen.current = b.last_refresh_run_id
             setBoard(b)
           } finally { setBusy(false) }
-        })}>{busy && !live ? <Busy activity="refresh" inline /> : 'Refresh'}</Button>
+        })} />
       )}
       </div>
       {board && board.tiles.length === 0 && <EmptyState title="Nothing pinned yet" description="Run an analysis, then use “Pin to dashboard”." icon={<Figure name="plinth" />} />}

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
+import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { NumberInput } from '@astryxdesign/core/NumberInput'
 import { SelectableCard } from '@astryxdesign/core/SelectableCard'
 import { SelectableCardGroup } from '@astryxdesign/core/SelectableCardGroup'
@@ -61,8 +62,12 @@ function DateRange({ label, value, onChange }: { label: string; value: [string, 
   )
 }
 
-/** With onRun (V6, in the chat) the result goes to the thread as a message; without it the result shows here. */
-export function Tools({ datasetId, profile, initial = 'compare', onRun, onClose }:
+/** One plain question with its control. `ok` is falsy until it has an answer. */
+type Step = { ask: string; help: string; body: ReactNode; ok: unknown }
+
+/** Asks one question at a time, with the likely answer already picked from the file. With onRun (in the chat) the tool is
+ *  chosen in the menu and the result goes to the thread; without it the tool cards and the result show here. */
+export function Tools({ datasetId, profile, initial, onRun, onClose }:
   { datasetId: string; profile: Profile; initial?: Tool; onRun?: (run: Run, label: string) => void; onClose?: () => void }) {
   const cols = profile.columns.filter((c) => !profile.masked_columns?.includes(c.name))
   const numeric = cols.filter((c) => NUMERIC.test(c.physical_type) && c.semantic_type !== 'identifier').map((c) => c.name)
@@ -71,7 +76,7 @@ export function Tools({ datasetId, profile, initial = 'compare', onRun, onClose 
   const sums = profile.candidate_metrics.filter((m) => (m.kind ?? 'sum') === 'sum').map((m) => m.id)
   const measures = [...sums, ...numeric]
   const revenues = [...sums, ...numeric.filter((n) => cols.find((c) => c.name === n)?.additive === 'additive')]
-  const [tool, setTool] = useState<Tool>(initial)
+  const [tool, setTool] = useState<Tool>(initial ?? 'compare')
   const [outcome, setOutcome] = useState(measures[0] ?? '')
   const [revenue, setRevenue] = useState(revenues[0] ?? '')
   const [group, setGroup] = useState(groups.find((g) => !numeric.includes(g)) ?? groups[0] ?? '')
@@ -94,8 +99,14 @@ export function Tools({ datasetId, profile, initial = 'compare', onRun, onClose 
   const [error, setError] = useState<string | null>(null)
   const [run, setRun] = useState<Run | null>(null)
 
+  const [at, setAt] = useState(0)
+  const question = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (at) question.current?.focus() }, [at])  // a new question is read out; not on the first one, the menu still owns focus
+
   async function go(e: React.FormEvent) {
     e.preventDefault()
+    if (!step.ok || busy) return
+    if (!last) return setAt(at + 1)
     setBusy('calc')
     setError(null)
     setRun(null)
@@ -129,57 +140,74 @@ export function Tools({ datasetId, profile, initial = 'compare', onRun, onClose 
     }
   }
 
-  const ready = tool === 'compare' ? outcome && group : tool === 'cohort' ? true : tool === 'bayes' ? binary && group
-    : tool === 'did' ? outcome && unit && treated.trim() && start : tool === 'codebook' ? text && codes.trim()
-    : item && qty && revenue && [...base, ...current].every(Boolean)
+  const more = (body: ReactNode) => <Collapsible className="stats-detail" trigger="More options" defaultIsOpen={false}><div className="stack">{body}</div></Collapsible>
+  const splitInput = <TextInput label="Expected split" description="Only for experiments, e.g. A=0.5, B=0.5" value={split} onChange={setSplit} placeholder="even split" isOptional />
+  const STEPS: Record<Tool, Step[]> = {
+    compare: [
+      { ask: 'What number do you want to compare?', help: 'For example sales, price or quantity.', ok: outcome,
+        body: <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} /> },
+      { ask: 'Between which groups?', help: 'For example regions or channels. I will check if they really differ.', ok: group, body: <>
+        <Pick label="Group by" value={group} options={groups} onChange={setGroup} />
+        {more(<><Pick label="Check within segment" value={segment} options={groups.filter((g) => g !== group)} onChange={setSegment} optional />{splitInput}</>)}</> },
+    ],
+    cohort: [{ ask: 'For how many months should I follow each customer?', help: 'I count how many come back and buy again, month by month.', ok: months,
+      body: <NumberInput label="Months to follow" value={months} min={1} max={36} onChange={setMonths} width={140} /> }],
+    decompose: [
+      { ask: 'Which earlier period do we start from?', help: 'For example January to March: pick 1 January and 1 April.', ok: base.every(Boolean),
+        body: <DateRange label="Base period" value={base} onChange={setBase} /> },
+      { ask: 'Which later period do we compare it with?', help: 'Use the same length, so the two are fair to compare.', ok: current.every(Boolean),
+        body: <DateRange label="Current period" value={current} onChange={setCurrent} /> },
+      { ask: 'Did I pick the right columns?', help: 'I chose these from your file. Change any that look wrong.', ok: item && qty && revenue, body: <>
+        <Pick label="Item" value={item} options={groups} onChange={setItem} />
+        <Pick label="Quantity" value={qty} options={numeric} onChange={setQty} />
+        <Pick label="Revenue" value={revenue} options={revenues} onChange={setRevenue} /></> },
+    ],
+    bayes: [
+      { ask: 'Which column says if it worked?', help: 'It must hold yes/no, true/false or 0/1. For example: bought or not.', ok: binary,
+        body: <Pick label="Converted (0/1 or true/false)" value={binary} options={cols.map((c) => c.name)} onChange={setBinary} /> },
+      { ask: 'Which column says who saw which version?', help: 'For example A or B.', ok: group,
+        body: <><Pick label="Variant" value={group} options={groups} onChange={setGroup} />{more(splitInput)}</> },
+    ],
+    did: [
+      { ask: 'What number should have changed?', help: 'For example sales after a price change.', ok: outcome,
+        body: <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} /> },
+      { ask: 'What did you change: a store, a region, a product?', help: 'Pick the column that holds their names.', ok: unit,
+        body: <Pick label="Unit" value={unit} options={groups} onChange={setUnit} /> },
+      { ask: 'Which ones did you change?', help: 'Write their names with commas. All the others are the comparison.', ok: treated.trim(),
+        body: <TextInput label="Changed units" value={treated} onChange={setTreated} placeholder="S01, S02" /> },
+      { ask: 'When did the change start?', help: 'Pick the first day of a month.', ok: start,
+        body: <label>Change started<input type="date" value={start} onChange={(e) => setStart(e.target.value)} /></label> },
+    ],
+    codebook: [
+      { ask: 'Which column holds the written answers?', help: 'For example reviews or comments.', ok: text,
+        body: <Pick label="Text column" value={text} options={texts} onChange={(v) => { setText(v); setDraft(null) }} /> },
+      { ask: 'Which themes should I count?', help: 'Write your own, or let the model on this computer suggest some first.', ok: codes.trim(), body: <>
+        <Button label="Draft themes with the local model" isDisabled={!!busy || !text} onClick={propose}>{busy === 'draft' ? <Busy activity="draft" inline /> : undefined}</Button>
+        {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.{draft.dropped_keywords.length > 0 && ` Dropped because no answer contains them: ${draft.dropped_keywords.join('; ')}.`}</p>}
+        <TextArea label="Themes" description="One a line: Name: keyword, keyword" rows={6} value={codes} onChange={setCodes} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} /></> },
+    ],
+  }
+  const steps = STEPS[tool], step = steps[at], last = at === steps.length - 1
+  const [, name, what] = TOOLS.find(([k]) => k === tool)!
   return (
     <section className="tools stack" aria-label="Analysis tools">
-      <h3>Analysis tools</h3>
-      <p className="muted">Fixed rules calculate every number on this computer. Only text themes can be drafted by the local model.</p>
-      <SelectableCardGroup label="Tool" isLabelHidden value={tool} onChange={(k: string) => { setTool(k as Tool); setRun(null) }}>
-        {TOOLS.map(([k, label, what]) => (
-          <SelectableCard key={k} value={k} label={label} padding={3}><b>{label}</b><br /><small className="muted">{what}</small></SelectableCard>
-        ))}
-      </SelectableCardGroup>
+      <h3>{initial ? name : 'Analysis tools'}</h3>
+      <p className="muted">{initial ? `${what}${/[?]$/.test(what) ? '' : '.'} ` : ''}Every number is worked out on this computer.</p>
+      {!initial && (
+        <SelectableCardGroup label="Tool" isLabelHidden value={tool} onChange={(k: string) => { setTool(k as Tool); setAt(0); setRun(null) }}>
+          {TOOLS.map(([k, label, about]) => (
+            <SelectableCard key={k} value={k} label={label} padding={3}><b>{label}</b><br /><small className="muted">{about}</small></SelectableCard>
+          ))}
+        </SelectableCardGroup>
+      )}
       <form onSubmit={go} className="tool-form">
-        {tool === 'compare' && <>
-          <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} />
-          <Pick label="Group by" value={group} options={groups} onChange={setGroup} />
-          <Pick label="Check within segment" value={segment} options={groups.filter((g) => g !== group)} onChange={setSegment} optional />
-          <TextInput label="Expected split" description="Experiments only, e.g. A=0.5, B=0.5" value={split} onChange={setSplit} placeholder="even split" isOptional />
-        </>}
-        {tool === 'cohort' && (
-          <NumberInput label="Months to follow" value={months} min={1} max={36} onChange={setMonths} width={140} />
-        )}
-        {tool === 'decompose' && <>
-          <Pick label="Item" value={item} options={groups} onChange={setItem} />
-          <Pick label="Quantity" value={qty} options={numeric} onChange={setQty} />
-          <Pick label="Revenue" value={revenue} options={revenues} onChange={setRevenue} />
-          <DateRange label="Base period" value={base} onChange={setBase} />
-          <DateRange label="Current period" value={current} onChange={setCurrent} />
-        </>}
-        {tool === 'bayes' && <>
-          <Pick label="Converted (0/1 or true/false)" value={binary} options={cols.map((c) => c.name)} onChange={setBinary} />
-          <Pick label="Variant" value={group} options={groups} onChange={setGroup} />
-          <TextInput label="Expected split" description="e.g. A=0.5, B=0.5" value={split} onChange={setSplit} placeholder="even split" isOptional />
-        </>}
-        {tool === 'did' && <>
-          <Pick label="Outcome" value={outcome} options={measures} onChange={setOutcome} />
-          <Pick label="Unit" value={unit} options={groups} onChange={setUnit} />
-          <TextInput label="Changed units" description="Comma-separated; the rest are the comparison" value={treated} onChange={setTreated} placeholder="S01, S02" />
-          <label>Change started <small className="muted">(first day of a month)</small>
-            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
-          </label>
-        </>}
-        {tool === 'codebook' && <>
-          <Pick label="Text column" value={text} options={texts} onChange={(v) => { setText(v); setDraft(null) }} />
-          <Button label="Draft themes with the local model" isDisabled={!!busy || !text} onClick={propose}>{busy === 'draft' ? <Busy activity="draft" inline /> : undefined}</Button>
-          {draft && <p className="muted">Drafted by {draft.envelope.model} on this computer from {draft.sample_size} masked answers. Edit before you approve.{draft.dropped_keywords.length > 0 && ` Dropped because no answer contains them: ${draft.dropped_keywords.join('; ')}.`}</p>}
-          <TextArea label="Themes" description="One a line: Name: keyword, keyword" rows={6} value={codes} onChange={setCodes} placeholder={'Delivery: late, delivery\nPrice: price, cheap'} />
-        </>}
+        {steps.length > 1 && <ol className="tool-steps" aria-label={`Question ${at + 1} of ${steps.length}`}>{steps.map((s, i) => <li key={s.ask} data-done={i <= at || undefined} />)}</ol>}
+        <p className="ask-one" ref={question} tabIndex={-1}>{step.ask}</p>
+        <p className="muted">{step.help}</p>
+        {step.body}
         <div className="row">
-          <Button type="submit" variant="primary" label={tool === 'codebook' ? 'Approve and count' : 'Run'} isDisabled={!!busy || !ready}>{busy === 'calc' ? <Busy activity="calc" inline /> : undefined}</Button>
-          {!ready && !busy && <small className="muted">Fill in every field to run.</small>}
+          {at > 0 && <Button label="Back" isDisabled={!!busy} onClick={() => setAt(at - 1)} />}
+          <Button type="submit" variant="primary" label={!last ? 'Next' : tool === 'codebook' ? 'Approve and count' : 'Run'} isDisabled={!!busy || !step.ok}>{busy === 'calc' ? <Busy activity="calc" inline /> : undefined}</Button>
           {onClose && <Button variant="ghost" label="Close tools" onClick={onClose} />}
         </div>
       </form>

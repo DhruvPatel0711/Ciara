@@ -1,7 +1,7 @@
 import type { CSSProperties, KeyboardEvent } from 'react'
 import { SCREENS, type Screen } from './route'
 
-// One nav, two shapes in CSS: a sidebar from 64rem, a bar at the bottom below it. Labels always show; the pill slides by transform.
+// Floating pill nav at the bottom of every screen. Labels always show; the pill slides by transform.
 const ICONS: Record<Screen, string> = {
   chat: 'M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4 3v-3H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z',
   files: 'M4 7a1 1 0 0 1 1-1h4l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z',
