@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -26,7 +27,7 @@ async def lifespan(_: FastAPI):
     stop_kaleido()
 
 
-app = FastAPI(title="Ciara", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="Ciara", lifespan=lifespan, docs_url=None, openapi_url="/api/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 app.include_router(datasets.router)
 app.include_router(analyses.router)
@@ -41,6 +42,11 @@ app.include_router(newdata.router)
 app.include_router(watch.router)
 app.include_router(sources.router)
 app.include_router(work.router)
+
+
+@app.get("/api/docs", include_in_schema=False)
+def docs():
+    return get_swagger_ui_html(openapi_url="/api/openapi.json", title="Ciara API", swagger_favicon_url="/favicon.svg?v=2")
 
 
 @app.get("/api/health")

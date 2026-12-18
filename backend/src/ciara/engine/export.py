@@ -12,9 +12,11 @@ import json
 import threading
 import warnings
 from pathlib import Path
+from urllib.parse import quote
 
 import plotly.graph_objects as go
 
+from ..config import ROOT
 from .evidence import fmt
 
 STYLE_FMT = {"inr": "inr", "num": "num", "int": "num", "pct": "pct", "pct100": "pct100"}
@@ -28,6 +30,12 @@ def cell_text(value, style: str) -> str:
 
 
 # ---------- HTML ----------
+
+def tab_icon() -> str:
+    """Ciara's mark inside the page, so a saved or mailed report keeps it."""
+    icon = ROOT / "frontend" / "public" / "favicon.svg"
+    return f'<link rel="icon" href="data:image/svg+xml,{quote(icon.read_text(encoding="utf-8").strip())}">' if icon.exists() else ""
+
 
 def render_html(rep: dict) -> str:
     e = html.escape
@@ -49,7 +57,7 @@ def render_html(rep: dict) -> str:
     checks = "".join(f"<li>{e(k)}: {'pass' if v else 'FAIL'}</li>" for k, v in rep["checks"].items())
     lims = "".join(f"<li>{e(a)}</li>" for a in rep["assumptions"])
     return f"""<!DOCTYPE html>
-<html lang="en-IN"><head><meta charset="utf-8"><title>{e(rep['title'])}</title>
+<html lang="en-IN"><head><meta charset="utf-8">{tab_icon()}<title>{e(rep['title'])}</title>
 <style>
 body{{font-family:Inter,system-ui,sans-serif;color:#14161C;max-width:880px;margin:40px auto;padding:0 20px;line-height:1.5}}
 h1{{font-size:24px}} h2{{font-size:17px;margin-top:32px;border-bottom:1px solid #E3E6EC;padding-bottom:4px}}
