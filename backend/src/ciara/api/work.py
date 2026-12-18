@@ -64,7 +64,7 @@ def asked(db: Session) -> list[dict]:
     out = []
     for r in db.scalars(select(AnalysisRun).order_by(AnalysisRun.started_at.desc()).limit(KEEP)):
         p = r.plan_json or {}
-        if p.get("tile") or r.id in refreshes:
+        if p.get("tile") or p.get("extra_of") or r.id in refreshes:
             continue
         state = {"complete": "checked", "failed": "failed", "waiting_for_user": "waiting"}.get(r.status)
         if r.status == "approved" and not p.get("run_id") and r.id in problems:

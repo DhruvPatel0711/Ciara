@@ -47,6 +47,8 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
   const [peek, setPeek] = useState<string | null>(null), ready = suggestions.slice(0, 3)
   const open = msgs.findLast((m) => m.role === 'plan' && m.state === 'open') as Extract<Msg, { role: 'plan' }> | undefined
+  const last = msgs.findLast((m) => m.role === 'plan' || m.role === 'run')
+  const after = last?.role === 'run' ? last.run.run_id : last?.role === 'plan' ? last.plan.plan_id : undefined  // what 'now by city' changes
   const asked = msgs.findLast((m) => m.role === 'user')?.text ?? question
 
   const add = (...ms: New<Msg>[]) => {
@@ -75,11 +77,11 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
     setEditing(null)
     add({ role: 'user', text: q })
     if (askFirst) {
-      const p = await step('planning', () => api.plan(datasetId, q))
+      const p = await step('planning', () => api.plan(datasetId, q, after))
       if (p) add({ role: 'plan', plan: p, state: 'open' })
       return
     }
-    const r = await step('running', () => api.ask(datasetId, q))
+    const r = await step('running', () => api.ask(datasetId, q, after))
     if (r && r.kind === 'plan') add({ role: 'plan', plan: r, state: 'open' })  // personal data read by the AI: the server always stops at the plan
     else if (r) add({ role: 'run', run: r })
   }

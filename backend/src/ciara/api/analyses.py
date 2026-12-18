@@ -26,10 +26,11 @@ from ..engine.forecast import build_forecast, forecast_claim, forecast_result, f
 from ..engine.export import render_docx, render_html, render_pdf, render_xlsx
 from ..engine.change import build_change, change_claim, compute_change, is_change
 from ..engine.pii import is_personal, mask
-from ..engine.planner import plan_question, refuse_question
+from ..engine.planner import more_calculations, plan_question, refuse_question, shared_result
 from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
+from ..engine.understand import PERIOD, default_calculation, in_words, read_question, tokens
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
 from .runs import current_run, emit, step
@@ -43,6 +44,7 @@ class AnalysisRequest(BaseModel):
     dataset_id: str
     question: str = Field(min_length=3, max_length=300)
     as_of: date | None = None  # defaults to today; tests pin it
+    after: str | None = Field(None, max_length=36)  # the plan or run just before this question in the chat, so 'now by city' has something to change
 
 
 def run_dir(run_id: str) -> Path:
@@ -124,7 +126,8 @@ def aggregate_core(db: Session, ds: Dataset, question: str, as_of: date, planner
     }
 
 
-def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, question: str | None = None, planner: dict | None = None) -> dict:
+def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, question: str | None = None, planner: dict | None = None,
+                   notes: list[str] | None = None) -> dict:
     """X4a: one checked calculation on any file. Answers in the aggregate shape, so the Board, exports and Chat read it as they are."""
     related = related_for(db, ds)
     joined = next((c for c in (args.group_by, *(f.column for f in args.filters)) if c in related), "")  # one related column a question
@@ -132,7 +135,7 @@ def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, q
     step("computing", "Calculating over every row")
     result = calculate(args, ds.profile_json, columns, opener, as_of)
     meta, (key, mid, _) = result["metadata"], result["columns"]
-    assumptions = [f"{meta['metric']} = {meta['definition']} (working definition, not certified).", *([note] if note else []), *result.pop("notes")]
+    assumptions = [*(notes or []), f"{meta['metric']} = {meta['definition']} (working definition, not certified).", *([note] if note else []), *result.pop("notes")]
     if result["join"]:
         assumptions.append(f"{result['join']['unmatched']:,} row(s) had no match in the related file and are shown as '(not matched)'.")
     claim, derived = calculate_claim(result)
@@ -149,7 +152,7 @@ def calculate_core(db: Session, ds: Dataset, args: CalculateArgs, as_of: date, q
     run_id, question = str(uuid.uuid4()), question or f"{title}, {meta['scope']}"
     db.add(AnalysisRun(id=run_id, question=question, plan_json={
         "tool": "calculate", "planner": planner,
-        "replay": action_replay(ds, {"action": "calculate", "args": args.model_dump(), "question": question}, as_of, planner)},
+        "replay": action_replay(ds, {"action": "calculate", "args": args.model_dump(), "question": question, "notes": notes}, as_of, planner)},
         model_id=planner["envelope"]["model"] if planner else "rules", temperature=0, status="failed" if errors else "complete"))
     save_artifact(db, run_id, "result_table", "result.json", json.dumps(evidence, default=str))
     db.add(Claim(id=str(uuid.uuid4()), run_id=run_id, text_template=claim["text_template"], evidence_json={"claim": claim, "spans": spans},
@@ -484,10 +487,10 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     ds = dataset_or_404(db, req.dataset_id)
     as_of = req.as_of or date.today()
     try:
-        p = plan_or_broad(db, ds, req.question, as_of)
+        p = plan_or_broad(db, ds, req.question, as_of, req.after)
         if p["planner"] and ds.profile_json.get("data_class") in ("personal", "sensitive"):
             return {"kind": "plan", **save_plan(db, ds, req.question, as_of, p)}  # AI-read question on personal data: user approves first
-        return said_broad(execute(db, ds, p["action"], as_of, p["planner"]), p)
+        return finish(db, ds, req.question, execute(db, ds, p["action"], as_of, p["planner"]), p, as_of)
     except (AnalysisError, StatsError) as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
 
@@ -498,7 +501,7 @@ def plan_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     ds = dataset_or_404(db, req.dataset_id)
     as_of = req.as_of or date.today()
     try:
-        p = plan_or_broad(db, ds, req.question, as_of)
+        p = plan_or_broad(db, ds, req.question, as_of, req.after)
     except AnalysisError as e:
         raise HTTPException(422, {"code": e.code, "message": e.message})
     return save_plan(db, ds, req.question, as_of, p)
@@ -531,7 +534,8 @@ def approve_plan(plan_id: str, db: Session = Depends(get_session)):
     emit(plan_id, "running", "Calculating in the engine")
     token = current_run.set(plan_id)
     try:
-        out = said_broad(execute(db, dataset_or_404(db, p["dataset_id"]), p["action"], date.fromisoformat(p["as_of"]), p["planner"]), p)
+        ds, as_of = dataset_or_404(db, p["dataset_id"]), date.fromisoformat(p["as_of"])
+        out = finish(db, ds, row.question, execute(db, ds, p["action"], as_of, p["planner"]), p, as_of)
     except (AnalysisError, StatsError) as e:
         emit(plan_id, "failed", f"{e.code}: {e.message}")
         raise HTTPException(422, {"code": e.code, "message": e.message})
@@ -561,12 +565,12 @@ def edit_plan(plan_id: str, req: PlanEdit, db: Session = Depends(get_session)):
     if req.sql is not None and p["action"]["action"] == "sql":
         note = "You edited the SQL; the SQL gate checks it again before it runs."
         question = row.question
-        new = {"action": {**{k: v for k, v in p["action"].items() if k != "template"}, "sql": req.sql}, "planner": p["planner"], "steps": p["steps"],
+        new = {"action": {**{k: v for k, v in p["action"].items() if k != "template"}, "sql": req.sql}, "planner": p["planner"], "steps": p["steps"], "after": p.get("after"),
                "assumptions": p["assumptions"] + ([note] if note not in p["assumptions"] else [])}
     elif req.question is not None and req.sql is None:
         question = req.question
         try:
-            new = plan_or_broad(db, ds, question, as_of)
+            new = plan_or_broad(db, ds, question, as_of, p.get("after"))
         except AnalysisError as e:
             raise HTTPException(422, {"code": e.code, "message": e.message})
     else:
@@ -593,11 +597,41 @@ def plan_card_for(card: dict, related: dict) -> dict:
 CODE_NAME = re.compile(r"(type|id|code|class|category|kind|status|segment|channel|region)$", re.I)
 
 
-def plan_or_broad(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
+class Unread(AnalysisError):
+    """The rules could not read these words and the AI is not there to: answered with a default that says so."""
+
+    def __init__(self, words: list[str]):
+        super().__init__("NEEDS_CLARIFICATION", "The question was not clear.")
+        self.words = [w for w in words if w not in BROAD_WORDS]
+
+
+BROAD_WORDS = set("run full scale analysis analyse analyze analytic overview summary summarise summarize explore insight everything "
+                  "report complete detailed detail help understand explain simply important interesting know something anything".split())
+
+
+def plan_or_broad(db: Session, ds: Dataset, question: str, as_of: date, after: str | None = None) -> dict:
+    return {**broad_or_plan(db, ds, question, as_of, after), "after": after}
+
+
+def missing_note(db: Session, ds: Dataset, words: list[str], by_ai: bool = False) -> str:
+    """'This file has nothing called review', plus the uploaded file that does. Only for words no column carries."""
+    known = {t for n in [ds.filename, *(c["name"] for c in ds.profile_json["columns"])] for t in tokens(n)}
+    words = [w for w in dict.fromkeys(words) if not set(tokens(w)) <= known]
+    if not words:
+        return ""
+    has = {d.filename: None for d in db.scalars(select(Dataset)) if d.id != ds.id and d.filename != ds.filename
+           and any(set(tokens(w)) & {t for n in [d.filename, *(c["name"] for c in (d.profile_json or {}).get("columns", []))] for t in tokens(n)} for w in words)}
+    found = f" Your file {' and '.join(list(has)[:2])} may have it." if has else ""
+    if len(words) > 1 and not by_ai:  # often another language or a longer wish, not missing data
+        return f"Without the AI, Ciara could not read {', '.join(repr(w) for w in words[:4])}.{found}"
+    return f"This file has nothing called {' or '.join(repr(w) for w in words[:3])}.{found}"
+
+
+def broad_or_plan(db: Session, ds: Dataset, question: str, as_of: date, after: str | None) -> dict:
     """A question too broad to read ("all analysis") still gets an answer: a default the file supports, said up front.
     Only NEEDS_CLARIFICATION falls back; a metric the file cannot give (METRIC_UNDEFINED) stays an honest refusal."""
     try:
-        return plan_core(db, ds, question, as_of)
+        return plan_core(db, ds, question, as_of, after)
     except AnalysisError as e:
         if e.code != "NEEDS_CLARIFICATION":
             raise
@@ -611,14 +645,21 @@ def plan_or_broad(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
         measures = sorted((c for c in cols if c.get("role") == "measure" and not few(c)), key=lambda c: c.get("semantic_type") != "currency")
         groups = sorted((c for c in cols if few(c) and (c.get("role") == "dimension" or c.get("role") == "measure")),
                         key=lambda c: (c["distinct"] < 3, not CODE_NAME.search(c["name"]), c["distinct"]))  # a named code with 3+ values first
-        if not (measures and groups):
-            raise asked
-        outcome, group = measures[0]["name"], groups[0]["name"]
-        guard_group(db, ds, group, related)
-        p = {"action": {"action": "compare", "outcome": outcome, "group": group}, "planner": None,
-             "assumptions": ["This shows an association, not a cause."], "steps": compare_steps(outcome, group)}
-        picked = f"{outcome.replace('_', ' ')} across {group.replace('_', ' ')}"
-    p["broad"] = f"Your question was broad ({asked.message}), so Ciara answered: {picked}. Ask for something narrower to change it."
+        if not (measures and groups and measures[0].get("semantic_type") == "currency"):  # customers, places, reviews: any file has rows to count by something
+            args = default_calculation(card)
+            p = calculate_plan(db, ds, args, [], None, related, as_of)
+            picked = in_words(args, card, {c["name"] for c in card["columns"]}, as_of)
+        else:
+            outcome, group = measures[0]["name"], groups[0]["name"]
+            guard_group(db, ds, group, related)
+            p = {"action": {"action": "compare", "outcome": outcome, "group": group}, "planner": None,
+                 "assumptions": ["This shows an association, not a cause."], "steps": compare_steps(outcome, group)}
+            picked = f"{outcome.replace('_', ' ')} across {group.replace('_', ' ')}"
+    if isinstance(asked, Unread):
+        lead = missing_note(db, ds, asked.words) or "Your question was broad."
+        p["broad"] = f"{lead} Ciara answered: {picked}. Ask for something narrower to change it."
+    else:
+        p["broad"] = f"Your question was broad ({asked.message}), so Ciara answered: {picked}. Ask for something narrower to change it."
     p["assumptions"] = [p["broad"], *p["assumptions"]]
     return p
 
@@ -630,7 +671,104 @@ def said_broad(out: dict, p: dict) -> dict:
     return out
 
 
-def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
+def finish(db: Session, ds: Dataset, question: str, out: dict, p: dict, as_of: date) -> dict:
+    """What a chat answer carries besides its result: the note on what was picked, the calculations the AI asked for after seeing
+    the totals, and what the next question needs to change this one."""
+    row = db.get(AnalysisRun, out["run_id"])
+    row.plan_json = {**row.plan_json, "asked": question, "after": p.get("after")}
+    db.commit()
+    out["more"] = look_again(db, ds, question, out, p, as_of)
+    return said_broad(out, p)
+
+
+WHY = re.compile(r"\b(why|reasons?|explain)\b")
+
+
+def look_again(db: Session, ds: Dataset, question: str, out: dict, p: dict, as_of: date) -> list[dict]:
+    """Up to two more checked calculations. Not for a file with personal data (the user approved one calculation, not these), and not
+    with the local model (slow, and the benchmark shows it plans poorly). A failure here never costs the answer."""
+    planner, card = p["planner"], ds.profile_json
+    by_cloud = bool(planner) and planner["envelope"]["provider"] != "ollama"
+    if out["kind"] != "aggregate" or out["errors"] or out["result"]["metadata"].get("model") or card.get("data_class") in ("personal", "sensitive"):
+        return []
+    if not (by_cloud or (not planner and WHY.search(question.lower()))) or not (shown := shared_result(out, card)):
+        return []
+    step("computing", "Looking at the totals again")
+    more = []
+    try:
+        calcs, envelope = more_calculations(question, p["action"].get("args") or {"question": p["action"].get("question")}, shown, card,
+                                              lambda s, u, sc: plan_json(s, u, sc, quick=True))
+        log_consent(db, envelope, "choose more calculations from the totals (no rows)")
+    except (AnalysisError, PlannerUnavailable):
+        return []
+    for calc in calcs:
+        try:
+            got = execute(db, ds, {"action": "calculate", "args": calc}, as_of, {"action": "calculate", "envelope": envelope, "rules_said": "SECOND_LOOK"})
+        except AnalysisError:
+            continue
+        row = db.get(AnalysisRun, got["run_id"])
+        row.plan_json = {**row.plan_json, "extra_of": out["run_id"]}
+        db.commit()
+        more.append(got)
+    return more
+
+
+def log_consent(db: Session, envelope: dict, purpose: str) -> None:
+    if envelope["provider"] == "ollama":
+        return
+    db.add(ConsentLog(id=str(uuid.uuid4()), provider=envelope["provider"], model=envelope["model"], data_class="summaries_and_groups",
+                      fields_sent=envelope["sent"]["columns"], purpose=purpose, user_decision="policy: summaries + group names, no rows (user, 2026-12-18)"))
+    db.commit()
+
+
+def ran_before(db: Session, ds: Dataset, after: str | None, as_of: date) -> list[dict]:
+    """The last three questions of this chat on this file, newest first: {question, action, args when it was one calculation}."""
+    out = []
+    while after and len(out) < 3:
+        row = db.get(AnalysisRun, after)
+        p = (row.plan_json if row else None) or {}
+        replay = p.get("replay") or {}
+        if (p.get("dataset_id") or replay.get("dataset_id")) != ds.id:
+            break
+        action = p.get("action") or replay.get("action") or ({"action": "compare", **replay["args"]} if replay.get("kind") == "compare" else {})
+        out.append({"question": p.get("asked") or row.question, "action": action, "args": action_args(action, ds.profile_json, as_of)})
+        after = p.get("after")
+    return out
+
+
+def action_args(action: dict, card: dict, as_of: date) -> CalculateArgs | None:
+    """An earlier answer as one calculation, so a follow-up can change part of it."""
+    if action.get("action") == "calculate":
+        return CalculateArgs.model_validate(action["args"])
+    if action.get("action") == "aggregate":
+        try:
+            a = build_plan(action["question"], card, as_of)[0].steps[0].args
+        except AnalysisError:  # grouped by a related file's column, or the card changed since
+            return None
+        period = PERIOD.search(re.sub(r"[^a-z0-9]+", " ", action["question"].lower())) if a["period"] else None
+        return CalculateArgs(metric=a["metric"], group_by=a["group_by"][0], period=period.group() if period else None)
+    if action.get("action") == "compare":
+        if any(m["id"] == action["outcome"] for m in card.get("candidate_metrics", [])):
+            return CalculateArgs(metric=action["outcome"], group_by=action["group"])
+        c = next((c for c in card["columns"] if c["name"] == action["outcome"]), None)
+        return CalculateArgs(how="avg", column=c["name"], group_by=action["group"]) if c and c["role"] == "measure" else None
+    return None
+
+
+def calculate_plan(db: Session, ds: Dataset, args: CalculateArgs, notes: list[str], question: str | None, related: dict, as_of: date,
+                   planner: dict | None = None) -> dict:
+    for c in (args.group_by, *(f.column for f in args.filters)):
+        if c:
+            guard_group(db, ds, c, related)
+    words = in_words(args, ds.profile_json, {c["name"] for c in ds.profile_json["columns"]} | set(related), as_of)
+    if planner:
+        notes = [*notes, f"The AI read your question as: {words}."]
+    return {"action": {"action": "calculate", "args": args.model_dump(), "question": question, "notes": notes}, "planner": planner, "assumptions": notes,
+            "steps": [f"Work out {words}.", "Check that every row is counted once and that totals agree with an independent total.",
+                      "Draw the chart from the same table and write one sentence; every number in it must point to a table cell."]}
+
+
+def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str | None = None) -> dict:
     """Rules first (fast, deterministic). If they cannot read the question, the LLM planner picks one engine action."""
     refuse_question(question, ds.profile_json)  # skill S1.4: before the rules, so nothing reads a refused question
     related = related_for(db, ds)
@@ -645,8 +783,14 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
                           "against the same month last year.",
                           f"Show a model's forecast for the next {spec['horizon']} month(s) only if it beat that baseline; otherwise show "
                           "the baseline, labelled as untested."]}
+    spec = None
     if is_change(question):  # period-over-period: rules only, the planner has no change action
-        spec = build_change(question, ds.profile_json, as_of)
+        try:
+            spec = build_change(question, ds.profile_json, as_of)
+        except AnalysisError as e:
+            if e.code != "METRIC_UNDEFINED":  # 'which region is weak compared to others' names no metric: read on
+                raise
+    if spec:
         m = spec["metric"]
         return {"action": {"action": "change", "question": question}, "planner": None,
                 "assumptions": [f"{m['name']} = {m['definition']} (working definition, not certified)."],
@@ -676,42 +820,55 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date) -> dict:
         rules_error = e
     if tpl:
         return template_plan(db, ds, tpl, related)
+    before = ran_before(db, ds, after, as_of)
+    read = read_question(question, card, as_of, before[0]["args"] if before else None, ds.filename)  # X4b: near names, defaults and follow-ups, by rules
+    if read["args"]:
+        return calculate_plan(db, ds, read["args"], read["notes"], None if read["follow"] else question, related, as_of)
+    if not (rules_error.code != "NEEDS_CLARIFICATION" and read["unread"] and re.search(r"\b(by|per|each|how many)\b", question.lower())):  # 'churn by region' names its measure: refused, not swapped
+        rules_error = Unread(read["unread"])
     # Policy (plan: Privacy): a file with personal or sensitive columns is planned by the local model only.
     data_class = ds.profile_json.get("data_class", "internal")
-    cloud_ok = data_class not in ("personal", "sensitive") or settings.cloud_with_personal
+    personal = data_class in ("personal", "sensitive")
+    cloud_ok = not personal or settings.cloud_with_personal
+    said = [{"question": b["question"], "ran": b["args"].model_dump(exclude_none=True) if b["args"] else b["action"]} for b in reversed(before)]
     try:
-        plan, envelope = plan_question(question, ds.profile_json, related, lambda s, u, sc: plan_json(s, u, sc, allow_cloud=cloud_ok))
+        plan, envelope = plan_question(question, ds.profile_json, related, lambda s, u, sc: plan_json(s, u, sc, allow_cloud=cloud_ok),
+                                       said, groups=not (personal and cloud_ok))  # a personal file's group names stay on this computer
+    except AnalysisError as e:
+        if e.code == "PLAN_SCHEMA_INVALID" and isinstance(rules_error, Unread):  # an unusable plan is no plan: the default answers, and says so
+            raise rules_error
+        raise
     except PlannerUnavailable:
+        if isinstance(rules_error, Unread):
+            raise rules_error
         if not cloud_ok:
             raise AnalysisError("PII_CLOUD_BLOCKED", rules_error.message + " This file has personal data, so only the local model may plan it, "
                                 "and it is not running. Start Ollama, or ask in words the rules understand.")
         raise AnalysisError(rules_error.code, rules_error.message + " (The AI planner is unavailable.)")
     if envelope["provider"] != "ollama" and not cloud_ok:  # defence in depth: the router must not have gone to the cloud
         raise AnalysisError("PII_CLOUD_BLOCKED", "This file has personal data; a cloud model may not plan it.")
-    if envelope["provider"] != "ollama":
-        db.add(ConsentLog(id=str(uuid.uuid4()), provider=envelope["provider"], model=envelope["model"], data_class="schema_only",
-                          fields_sent=envelope["sent"]["columns"], purpose="plan a question (no cell values)",
-                          user_decision="policy: names + stats only (user, 2026-12-10)"))
-        db.commit()
+    log_consent(db, envelope, "plan a question (no rows)")
     planner = {"action": plan["action"], "plan": plan, "envelope": envelope, "rules_said": rules_error.code}
-    if plan["action"] in ("aggregate", "compare"):
-        guard_group(db, ds, plan["group_by"] if plan["action"] == "aggregate" else plan["group"], related)
-    if plan["action"] == "aggregate":
-        say = next(m for m in ds.profile_json["candidate_metrics"] if m["id"] == plan["metric"])["say"][0]
-        canonical = f"{say} by {plan['group_by']}" + (" last quarter" if plan["period"] == "last_quarter" else "")
-        agg, metric, assumptions = build_plan(canonical, plan_card_for(ds.profile_json, related), as_of)
-        assumptions.insert(0, f"The AI read your question as {metric['name']} ({metric['definition']}). Check this is what you meant before you run it.")
-        action, steps = {"action": "aggregate", "question": canonical}, aggregate_steps(metric, agg.steps[0].args)
-    elif plan["action"] == "compare":
+    if plan["action"] == "compare":
+        guard_group(db, ds, plan["group"], related)
         assumptions = []
         action = {"action": "compare", "outcome": plan["outcome"], "group": plan["group"]}
         steps = compare_steps(plan["outcome"], plan["group"])
+    elif plan["action"] == "calculate":
+        p = calculate_plan(db, ds, CalculateArgs.model_validate(plan["calc"]), [], question, related, as_of, planner)
+        action, assumptions, steps = p["action"], p["assumptions"], p["steps"]
     else:
         assumptions = []
         action = {"action": "sql", "sql": plan["sql"], "purpose": plan.get("purpose") or question}
         steps = ["Run a read-only query that the AI drafted (shown below); the SQL gate checks it first.",
                  "Show the table with its SQL. No sentence: the engine does not narrate a query it did not build."]
-    return {"action": action, "planner": planner, "assumptions": assumptions, "steps": steps}
+    if planner["envelope"]["provider"] != "ollama" and not personal and action["action"] == "calculate":
+        steps.append("Let the AI look at the totals and ask for up to two more calculations; each is checked the same way.")
+    p = {"action": action, "planner": planner, "assumptions": assumptions, "steps": steps}
+    if note := missing_note(db, ds, [str(w)[:40] for w in plan.get("missing") or [] if set(tokens(str(w))) & set(tokens(question))], by_ai=True):  # the engine, not the AI, confirms that it is missing
+        p["broad"] = f"{note} Ciara answered the closest question this file can."
+        p["assumptions"] = [p["broad"], *assumptions]
+    return p
 
 
 def template_plan(db: Session, ds: Dataset, tpl: dict, related: dict) -> dict:
@@ -751,7 +908,7 @@ def run_action(db: Session, ds: Dataset, action: dict, as_of: date, planner: dic
     if action["action"] == "compare":
         return compare_core(db, ds, action["outcome"], action["group"], planner)
     if action["action"] == "calculate":
-        return calculate_core(db, ds, CalculateArgs.model_validate(action["args"]), as_of, action.get("question"), planner)
+        return calculate_core(db, ds, CalculateArgs.model_validate(action["args"]), as_of, action.get("question"), planner, action.get("notes"))
     if action["action"] == "change":
         return change_core(db, ds, action["question"], as_of)
     if action["action"] == "forecast":

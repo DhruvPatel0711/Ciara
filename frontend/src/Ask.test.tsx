@@ -87,13 +87,13 @@ test('renders a compare result with method, rejected method and planner badge', 
     result: { n: 3000, n_dropped_missing_or_suppressed: 0, sampled: false, test: { name: 'Mann–Whitney U', p: 0.005 },
       effect: { kind: 'median_difference', value: 472, ci_low: 55, ci_high: 961 }, describe: [{ channel: 'Store', n: 1200, mean: 1, median: 2, q1: 1, q3: 3 }] },
     sentence: 'The median net sales for Store is ₹472 higher than for Online.', chart: null, warnings: [], errors: [], report_url: null,
-    planner: { action: 'compare', rules_said: 'METRIC_UNDEFINED', envelope: { provider: 'groq', model: 'openai/gpt-oss-120b', sent: { columns: ['channel'], cell_values: false } } },
+    planner: { action: 'compare', rules_said: 'METRIC_UNDEFINED', envelope: { provider: 'groq', model: 'openai/gpt-oss-120b', sent: { columns: ['channel'], groups: ['channel'], cell_values: true } } },
   }
   vi.stubGlobal('fetch', routed(cmp))
   render(<Ask datasetId="d1" suggestions={['do channels differ?']} />)
   await askAndRun()
   expect(await screen.findByText(cmp.sentence)).toBeTruthy()
-  expect(screen.getByText(/no cell values/)).toBeTruthy()
+  expect(screen.getByText(/sent column names, statistics, group names and totals, no rows/)).toBeTruthy()
   expect(screen.getByText(/not Welch t-test/)).toBeTruthy()
 })
 
@@ -142,6 +142,20 @@ test('the thread lives outside Ask, so it survives leaving the screen', async ()
   render(<Ask datasetId="d1" suggestions={['net sales by region']} thread={kept} onThread={onThread} />)
   expect(screen.getByText(/net sales by region$/, { selector: 'p' })).toBeTruthy()
   expect(screen.getByRole('region', { name: 'Plan to approve' })).toBeTruthy()
+})
+
+test('a follow-up names the answer before it, and the AI\'s extra calculations are drawn under the answer', async () => {
+  const withMore = { ...run, more: [{ ...run, run_id: 'extra1', sentence: 'South fell the most.' }] }
+  const fetchMock = vi.fn((url: string) => Promise.resolve(ok(url.endsWith('/plan') ? plan : withMore)))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Ask datasetId="d1" suggestions={['net sales by region']} />)
+  await askAndRun()
+  expect(await screen.findByText('South fell the most.')).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'The AI also checked' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))  // the same words again
+  await waitFor(() => expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/analyses/plan')).toHaveLength(2))
+  const sent = fetchMock.mock.calls.filter((c) => c[0] === '/api/analyses/plan').map((c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string).after)
+  expect(sent).toEqual([undefined, run.run_id])
 })
 
 test('a tool from the Run a tool menu opens its form in the thread, and the run comes back as a message', async () => {

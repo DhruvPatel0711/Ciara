@@ -31,10 +31,10 @@ const RECOVER: Record<string, string> = {
 
 export function PlannerBadge({ planner }: { planner: Planner }) {
   if (!planner) return null
-  const e = planner.envelope
+  const e = planner.envelope, groups = e.sent.groups ?? []
   return (
-    <p className="planner" title={`Columns sent: ${e.sent.columns.join(', ')}`}>
-      Planned by AI ({e.provider} · {e.model}) · sent column names and statistics only, no cell values
+    <p className="planner" title={`Columns sent: ${e.sent.columns.join(', ')}${groups.length ? `. With group names: ${groups.join(', ')}` : ''}`}>
+      Planned by AI ({e.provider} · {e.model}) · {e.provider === 'ollama' ? 'read on this computer' : `sent column names, statistics${groups.length ? ', group names and totals' : ''}, no rows`}
     </p>
   )
 }
@@ -360,6 +360,13 @@ export function Result({ run, pinned, onPinned }: { run: Run; pinned?: boolean; 
       {run.kind === 'compare' ? <CompareView run={run} /> : run.kind === 'sql' ? <SqlView run={run} />
         : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} />
         : run.kind === 'report' ? <ReportView run={run} /> : <AggregateView run={run} />}
+      {run.kind === 'aggregate' && run.more?.map((m) => (
+        <section key={m.run_id} className="stack" aria-label={`Also checked: ${m.result.metadata.metric}`}>
+          <h3 className="sub">The AI also checked</h3>
+          <AggregateView run={m} />
+          <Pin runId={m.run_id} />
+        </section>
+      ))}
       <Route key={`route ${run.run_id}`} runId={run.run_id} />
       {!blocked && run.kind !== 'report' && <Pin key={run.run_id} runId={run.run_id} pinned={pinned} onPinned={onPinned} />}
     </div>

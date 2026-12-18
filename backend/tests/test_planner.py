@@ -38,12 +38,14 @@ def test_rules_answer_without_the_planner(ds, monkeypatch):
 
 def test_planner_aggregate_and_what_was_sent(ds, monkeypatch):
     c, i = ds
-    monkeypatch.setattr(analyses, "plan_json", fake({"action": "aggregate", "metric": "net_sales", "group_by": "channel", "period": "all"}))
+    monkeypatch.setattr(analyses, "plan_json", fake({"action": "calculate", "calc": {"metric": "net_sales", "group_by": "channel"}}))
     r = ask(c, i, "how much did each sales channel bring in overall?").json()
-    assert r["kind"] == "aggregate" and r["planner"]["action"] == "aggregate" and r["result"]["columns"][0] == "channel"
+    assert r["kind"] == "aggregate" and r["planner"]["action"] == "calculate" and r["result"]["columns"][0] == "channel"
     sent = SENT[-1]
-    assert '"top_values"' not in sent and "preview" not in sent and "North" not in sent and "INV0" not in sent
-    assert '"invoice_date"' in sent and r["planner"]["envelope"]["sent"]["cell_values"] is False
+    assert '"top_values"' not in sent and "preview" not in sent and "INV0" not in sent and "CUST" not in sent.upper().replace("CUSTOMER", "")
+    assert '"North": 953' in sent  # group names and their counts go (user, 2026-12-18); rows and ids never
+    said = r["planner"]["envelope"]["sent"]
+    assert '"invoice_date"' in sent and said["rows"] is False and said["cell_values"] is True and "region" in said["groups"]
 
 
 def test_planner_compare(ds, monkeypatch):
@@ -56,7 +58,7 @@ def test_planner_compare(ds, monkeypatch):
 def test_planner_sql_is_gated_and_runs(ds, monkeypatch):
     c, i = ds
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "sql", "sql": "SELECT city, count(*) AS invoices FROM t GROUP BY city ORDER BY 2 DESC", "purpose": "invoices per city"}))
-    r = ask(c, i, "which cities have the most invoices?").json()
+    r = ask(c, i, "which cities keep getting invoices?").json()
     assert r["kind"] == "sql" and r["sentence"] is None and len(r["result"]["rows"]) == 12
     monkeypatch.setattr(analyses, "plan_json", fake({"action": "sql", "sql": "SELECT * FROM read_csv('C:/secret.csv')"}))
     bad = ask(c, i, "show me everything in the secret file")
@@ -83,8 +85,8 @@ def test_planner_down_keeps_rules_message(ds):
 
 def test_aggregate_of_count_metric_runs_as_that_metric(ds, monkeypatch):
     c, i = ds
-    monkeypatch.setattr(analyses, "plan_json", fake({"action": "aggregate", "metric": "order_count", "group_by": "city", "period": "all"}))
-    r = ask(c, i, "which cities had the most invoices?").json()
+    monkeypatch.setattr(analyses, "plan_json", fake({"action": "calculate", "calc": {"metric": "order_count", "group_by": "city"}}))
+    r = ask(c, i, "which cities kept getting invoices?").json()
     assert r["result"]["metadata"]["metric_id"] == "order_count"  # never silently answered as net sales
     assert not r["result"]["metadata"]["additive"] and all(r["checks"].values())
 
@@ -101,7 +103,7 @@ def test_ratio_metric_cannot_be_compared_per_row(ds, monkeypatch):
 
 def test_undefined_money_word_is_refused_not_swapped(ds, monkeypatch):
     c, i = ds  # P6 benchmark: the cloud planner answered 'profit by region' with net sales
-    monkeypatch.setattr(analyses, "plan_json", fake({"action": "aggregate", "metric": "net_sales", "group_by": "city", "period": "all"}))
+    monkeypatch.setattr(analyses, "plan_json", fake({"action": "calculate", "calc": {"metric": "net_sales", "group_by": "city"}}))
     r = ask(c, i, "what's our profit in each city").json()
     assert r["detail"]["code"] == "METRIC_UNDEFINED" and "profit" in r["detail"]["message"]
 

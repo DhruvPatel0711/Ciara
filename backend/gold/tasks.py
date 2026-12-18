@@ -5,6 +5,7 @@ known gap rather than a failure. Run: `uv run python -m gold` (from backend/).""
 
 import json
 import random
+from statistics import median
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -761,15 +762,18 @@ def t42(env: Env):
     metric = ds["profile"]["candidate_metrics"][0]
 
     def local(system, user, schema, allow_cloud=True):  # a weak local model reads 'median' as the sum metric
-        return ({k: None for k in schema["required"]} | {"action": "aggregate", "metric": metric["id"], "group_by": "city", "period": None},
+        return ({k: None for k in schema["required"]} | {"action": "calculate", "calc": {"metric": metric["id"], "group_by": "city"}},
                 {"provider": "ollama", "model": "fake-local", "sent": {"columns": [], "cell_values": False}})
     real = analyses.plan_json
     analyses.plan_json = local
     try:
-        r = env.ask(ds["id"], "what is the median bill per city?")
+        r = env.ask(ds["id"], "what is the typical bill per city?")
+        med = env.ask(ds["id"], "what is the median bill per city?").json()  # X4b: the rules read this one, as a real median
     finally:
         analyses.plan_json = real
     assert r.status_code == 200, r.text[:300]
+    for x in med["result"]["rows"]:
+        assert x["median_bill_inr"] == median(y["bill_inr"] for y in rows if y["city"] == x["city"]), med["result"]["rows"]
     body = r.json()
     assert body.get("kind") == "plan" and body.get("plan_id") and "run_id" not in body, list(body)
     assert any(metric["name"] in a for a in body["assumptions"]), body["assumptions"]

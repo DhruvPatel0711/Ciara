@@ -7,7 +7,7 @@ evidence-linked reports (HTML / PDF / XLSX). First domain: India retail / e-comm
   Plotly + kaleido · ReportLab/openpyxl/python-docx · SQLAlchemy metadata in Postgres (`DATABASE_URL`, required; tests make throwaway `ciara_*` DBs).
 - `frontend/`: React + Vite + TypeScript, plotly.js. The backend serves the built `frontend/dist`.
 - LLMs routed in `llm/router.py`: the planner tries Groq, then Gemini, then local Ollama (llama3.2).
-  The planner gets column names, types, roles, counts and ranges only: no cell values, no PII-looking columns.
+  The planner gets column names, types, roles, counts, ranges, names of small groups and totals: never a row, no PII-looking columns.
 - Plan and phase list: `task_plan.md`. Research: `findings.md`, `gap_research.md`. These are local only.
 
 ## Rules

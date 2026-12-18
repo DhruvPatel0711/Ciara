@@ -51,7 +51,7 @@ export type Profile = {
   workbook?: { tables: WorkbookTable[]; selected: string }
 }
 export type DatasetSummary = { id: string; filename: string; row_count: number }
-export type Planner = { action: string; rules_said: string; envelope: { provider: string; model: string; latency_s?: number; sent: { columns: string[]; cell_values: boolean } } } | null
+export type Planner = { action: string; rules_said: string; envelope: { provider: string; model: string; latency_s?: number; sent: { columns: string[]; groups?: string[]; cell_values: boolean } } } | null
 export type Effect = { kind: string; value: number | null; ci_low?: number; ci_high?: number; ci_method?: string; standardized?: { name: string; value: number | null } }
 export type CompareRun = {
   kind: 'compare'
@@ -125,13 +125,14 @@ export type Code = { name: string; keywords: string[] }
 export type CodebookDraft = { profile: { answered: number; missing: number; distinct: number }; sample_size: number; draft: { codes: Code[] }; dropped_keywords: string[]; envelope: { provider: string; model: string } }
 export type DidArgs = { outcome: string; unit: string; treated: string[]; start: string }
 export type Run = Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun | ReportRun
-export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string }
+export type PlanAction = { action: 'aggregate'; question: string } | { action: 'compare'; outcome: string; group: string } | { action: 'sql'; sql: string; purpose: string } | { action: 'calculate'; args: Record<string, unknown>; question: string | null }
 export type Plan = { plan_id: string; action: PlanAction; steps: string[]; assumptions: string[]; planner: Planner }
 export type Analysis = {
   kind: 'aggregate'
   planner: Planner
   run_id: string
   assumptions: string[]
+  more?: Analysis[]  // up to two calculations the AI asked for after seeing the totals
   result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; format?: string; unit?: string | null; rows_in_scope?: number; shares?: Record<string, number> | null } }
   warnings?: Guard[]  // period change: PERIOD_INCOMPLETE, NO_SEASONAL_BASELINE
   chart: { spec: { title: string; alt_text: string }; figure: { data: Trace[]; layout: Layout } } | null  // a single number has none
@@ -224,8 +225,8 @@ export const api = {
   removeOld: (days: number) => call<Retention>('/api/retention', json({ days })),
   datasets: () => call<DatasetSummary[]>('/api/datasets'),
   profile: (id: string) => call<Profile>(`/api/datasets/${id}/profile`),
-  plan: (dataset_id: string, question: string) => call<Plan>('/api/analyses/plan', json({ dataset_id, question })),
-  ask: (dataset_id: string, question: string) => call<Run | ({ kind: 'plan' } & Plan)>('/api/analyses', json({ dataset_id, question })),
+  plan: (dataset_id: string, question: string, after?: string) => call<Plan>('/api/analyses/plan', json({ dataset_id, question, after })),
+  ask: (dataset_id: string, question: string, after?: string) => call<Run | ({ kind: 'plan' } & Plan)>('/api/analyses', json({ dataset_id, question, after })),
   edit: (planId: string, change: { question: string } | { sql: string }) => call<Plan>(`/api/analyses/plans/${planId}/edit`, json(change)),
   approve: (planId: string) => call<Run>(`/api/analyses/plans/${planId}/approve`, { method: 'POST' }),
   cancel: (planId: string) => call<{ status: string }>(`/api/analyses/plans/${planId}/cancel`, { method: 'POST' }),
