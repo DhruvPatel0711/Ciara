@@ -7,7 +7,7 @@ import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { api } from './api'
 import { Busy } from './Busy'
-import { Chart } from './Chart'
+import { Chart, toModel } from './Chart'
 import { Count, Reveal } from './motion'
 import { Scroll } from './Scroll'
 import { BatteryColumns, ChatSheet, IconCapsules, OverlapBlocks, RouteMap, SegmentRing, StepFunnel, money, type Cell } from './viz'
@@ -99,7 +99,7 @@ function AggregateView({ run }: { run: Analysis }) {
   // a forecast's total is its forecast months only; an overall average or distinct count is no sum of rows, so it points at none
   const whole = meta.rows_in_scope == null || rows.reduce((n, r) => n + Number(r.row_count ?? 0), 0) === meta.rows_in_scope  // a top 5 does not add up to the total
   const total = meta.additive === false || !whole ? [] : rows.flatMap((r, i) => (!forecast || r.kind === 'forecast' ? [i] : []))
-  const values = rows.map((r) => Number(r[metricId])), few = !change && !forecast && rows.length >= 2 && rows.length <= 6 && values.every((x) => x > 0)
+  const values = rows.map((r) => Number(r[metricId])), few = !change && !forecast && toModel(run.chart?.figure.data ?? [])?.kind !== 'line' && rows.length >= 2 && rows.length <= 6 && values.every((x) => x > 0)
   const pie = meta.chart === 'pie' && meta.shares ? meta.shares : null  // the engine says when the groups are parts of a whole
   const led = run.spans?.find((s) => s.token === 'top_value')?.value, title = run.chart?.spec.title ?? meta.metric
   return (
@@ -111,7 +111,7 @@ function AggregateView({ run }: { run: Analysis }) {
       {pie && <div className="viz"><SegmentRing label={`${title}, share of the total`} start="Percent" rest={{ name: meta.metric, text: money(meta.total ?? 0, style) }}
         parts={rows.map((r) => ({ name: String(r[group]), text: money(Number(r[metricId]), style), share: pie[String(r[group])] ?? 0 }))} /></div>}
       {few && !pie && <IconCapsules label={title} format={style} rows={rows.map((r, i) => ({ name: String(r[group] ?? '—'), value: values[i] }))} />}
-      {run.chart && !pie && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
+      {run.chart && !pie && !few && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
       <Checks items={Object.entries(run.checks)} />
       {run.assumptions.length > 0 && <ul className="muted">{run.assumptions.map((a) => <li key={a}>{a}</li>)}</ul>}
       <Exports url={run.report_url} errors={run.errors} />
@@ -129,6 +129,7 @@ function CompareView({ run }: { run: CompareRun }) {
   return (
     <>
       <p className="answer"><Reveal text={run.sentence} /></p>
+      {run.plain && <p>{run.plain}</p>}
       {medians && <div><h3 className="sub">Median by {groupKey}</h3><BatteryColumns label={`Median by ${groupKey}`} rows={medians} gaps={r.gaps!} format={run.unit === 'INR' ? 'inr' : 'num'} /></div>}
       {run.chart && <Chart data={run.chart.figure.data} layout={run.chart.figure.layout} alt={run.chart.spec.alt_text} />}
       <Method title="How this was tested" open>
@@ -384,10 +385,10 @@ export function Result({ run, pinned, onPinned, onAsk, onTool }: { run: Run; pin
         : run.kind === 'cohort' ? <CohortView run={run} /> : run.kind === 'decomposition' ? <DecompositionView run={run} />
         : run.kind === 'report' ? <ReportView run={run} /> : <AggregateView run={run} />}
       {run.kind === 'aggregate' && run.more?.map((m) => (
-        <section key={m.run_id} className="stack" aria-label={`Also checked: ${m.result.metadata.metric}`}>
-          <h3 className="sub">{run.more_by === 'rules' ? 'Also in this file' : 'The AI also checked'}</h3>
+        <section key={m.run_id} className="stack" aria-label={m.answers ?? (m.kind === 'compare' ? 'Also checked' : `Also checked: ${m.result.metadata.metric}`)}>
+          <h3 className="sub">{m.answers ?? (run.more_by === 'rules' ? 'Also in this file' : 'The AI also checked')}</h3>
           <Pin runId={m.run_id} />
-          <AggregateView run={m} />
+          {m.kind === 'compare' ? <CompareView run={m} /> : <AggregateView run={m} />}
         </section>
       ))}
       <Route key={`route ${run.run_id}`} runId={run.run_id} />

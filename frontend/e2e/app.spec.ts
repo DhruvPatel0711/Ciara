@@ -294,7 +294,7 @@ test('a chat in plain words: a pie, a follow-up, a question back to press; kept 
   await expect(ask.locator('.answer')).toHaveCount(3, { timeout: 60_000 })
   await say('analyse this file')
   await expect(ask.getByRole('heading', { name: 'About this file' })).toBeVisible({ timeout: 60_000 })
-  await expect(ask.getByRole('heading', { name: 'Also in this file' }).first()).toBeVisible()
+  for (const name of ['How it changes over time', 'How the whole is split']) await expect(ask.getByRole('heading', { name })).toBeVisible()
   await axe(page, 'full analysis')
 
   await page.waitForLoadState('networkidle')

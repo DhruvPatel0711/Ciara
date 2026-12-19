@@ -30,7 +30,8 @@ from ..engine.pii import is_personal, mask
 from ..engine.planner import more_calculations, plan_question, refuse_question, shared_result
 from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
-from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
+from ..engine.stats import SRM_NAME, StatsError, fifths, run as stats_run, segment_reversal, srm_check
+from ..engine.together import plain_words
 from ..engine.understand import PERIOD, PIE, PLAIN, asks_time_without_dates, default_calculation, group_names, in_words, offered, read_question, tokens, versus
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
@@ -411,6 +412,8 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
         srm = srm_check(df["g"].dropna().value_counts().to_dict(), expected_split)  # raises before any effect is computed
     res = stats_run(df[["y", "g"]], "y", "g", {"y": outcome_kind, "g": group_kind})
     res["srm"] = srm
+    if res["method"] == "correlation" and (steps := fifths(df[["y", "g"]], "y", "g")):
+        res["describe"] = steps  # two numbers: the outcome in five steps of the other, for the chart
     if segment and outcome_kind == "numeric":
         res["segments"], reversal = segment_reversal(df.dropna(), "y", "g", "s")
         if reversal:
@@ -419,12 +422,14 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
     for r in res.get("describe", []):
         r[req.group] = r.pop("g")
     meds = {str(r[req.group]): r["median"] for r in res.get("describe", [])}
-    res["gaps"] = {a: {b: meds[b] - meds[a] for b in meds} for a in meds}  # gaps[a][b]: how far median b is above median a
+    if res["method"] != "correlation":
+        res["gaps"] = {a: {b: meds[b] - meds[a] for b in meds} for a in meds}  # gaps[a][b]: how far median b is above median a
     claim, derived = stats_claim(res, req.outcome, req.group, unit)
     evidence = {"stats": res, "derived": derived}
     step("validating", "Checking the chart and every number in the sentence")
     sentence, spans = render_claim(claim, evidence)
     errors = validate_claim(sentence, spans, claim, evidence)
+    plain = plain_words(res, req.outcome, req.group)
     chart = None
     if "describe" in res:
         spec, fig = box_figure(res, req.group, req.outcome, unit)
@@ -439,14 +444,14 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
                  validation_status="failed" if errors else "valid"))
     report_url = None
     if not errors:
-        report_url = save_report(db, run_id, compare_report(ds, run_id, req, res, sentence, chart, unit))
+        report_url = save_report(db, run_id, compare_report(ds, run_id, req, res, sentence, chart, unit, plain))
     db.commit()
     return {"kind": "compare", "run_id": run_id, "method": res["method"], "rejected": res["rejected"], "result": res,
-            "sentence": sentence, "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors,
+            "sentence": sentence, "plain": plain, "claim": claim, "chart": chart, "warnings": res["warnings"], "errors": errors,
             "planner": planner, "report_url": report_url, "unit": unit}  # the UI shows ₹ only on money outcomes
 
 
-def compare_report(ds: Dataset, run_id: str, req: CompareRequest, res: dict, sentence: str, chart: dict | None, unit: str | None) -> dict:
+def compare_report(ds: Dataset, run_id: str, req: CompareRequest, res: dict, sentence: str, chart: dict | None, unit: str | None, plain: str) -> dict:
     money = "inr" if unit == "INR" else "num"
     e = res["effect"]
     test_rows = [{"item": "Method", "value": res["method"].replace("_", " ")},
@@ -483,7 +488,7 @@ def compare_report(ds: Dataset, run_id: str, req: CompareRequest, res: dict, sen
         "method": {"lines": [f"Method chosen by the engine: {res['method'].replace('_', ' ')}."]
                    + [f"Not {x['method'].replace('_', ' ')}: {x['why']}." for x in res["rejected"]]},
         "checks": checks,
-        "assumptions": [w["message"] for w in res["warnings"]] + ["Association only: no cause is implied."]}
+        "assumptions": [plain] + [w["message"] for w in res["warnings"]] + ["Association only: no cause is implied."]}
 
 
 def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
@@ -644,7 +649,7 @@ class Unread(AnalysisError):
 
 
 BROAD_WORDS = set("run full scale analysis analyse analyze analytic overview summary summarise summarize explore insight everything "
-                  "report complete detailed detail help understand explain simply important interesting know something anything".split())
+                  "report reports comprehensive thorough deep dive indepth create make prepare generate write give complete detailed detail help understand explain simply important interesting know something anything".split())
 
 
 def plan_or_broad(db: Session, ds: Dataset, question: str, as_of: date, after: str | None = None) -> dict:

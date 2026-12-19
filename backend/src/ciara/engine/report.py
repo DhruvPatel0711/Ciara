@@ -122,7 +122,7 @@ def check_forecast_matches_table(figure: dict, result: dict) -> list[dict]:
 
 def box_figure(res: dict, group: str, outcome: str, unit: str | None) -> tuple[dict, dict]:
     """Box plot drawn from the engine's group summary (quartiles), so the chart can be checked against that table."""
-    rows = sorted(res["describe"], key=lambda r: -r["median"])
+    rows = res["describe"] if res["method"] == "correlation" else sorted(res["describe"], key=lambda r: -r["median"])  # steps of a number keep their order
     label = outcome.replace("_", " ") + (" (₹)" if unit == "INR" else "")
     spec = {"mark": "boxplot", "title": f"{label} by {group.replace('_', ' ')}", "y_zero": False,
             "encoding": {"x": {"column": group, "type": "nominal"}, "y": {"column": outcome, "type": "quantitative", "unit": unit}},

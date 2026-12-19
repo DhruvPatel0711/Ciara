@@ -16,7 +16,7 @@ import { DbImport } from './DbImport'
 import { NewData } from './NewData'
 import { Links } from './Links'
 import { RunProgress } from './RunProgress'
-import { TOOLS, Tools, type Tool } from './Tools'
+import { TOOLS, Tools, whyNot, type Tool } from './Tools'
 import { Settings } from './Settings'
 import { Count, CountUp } from './motion'
 import { Overview } from './Overview'
@@ -280,7 +280,7 @@ export default function App() {
                     </div>
                     <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.ready_questions ?? full.candidate_questions} onDelete={() => deleteChat(active.id)} filename={active.filename}
                       thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}
-                      tools={TOOLS.map(([k, label]) => [k, label])}
+                      tools={TOOLS.map(([k, label]) => [k, label, whyNot(k, full)])}
                       tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />
                   </div>
                     {wide ? <aside className="card-pane" aria-labelledby="pane-h"><h2 id="pane-h">Data card</h2><Scroll label="Data card details"><DataCard profile={full} /></Scroll></aside>

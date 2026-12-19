@@ -30,6 +30,7 @@ def fmt(value, style: str) -> str:
     if style == "pct0":
         return f"{value * 100:.0f}%"
     if style == "num":
+        value = round(value, 2)  # before it is split: 1.999 was shown as 1.00
         whole = indian_group(int(abs(value)))
         frac = f"{abs(value):.2f}".split(".")[1]
         return ("-" if value < 0 else "") + (whole if float(value).is_integer() else f"{whole}.{frac}")

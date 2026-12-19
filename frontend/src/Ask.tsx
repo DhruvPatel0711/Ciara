@@ -33,7 +33,7 @@ const msg = (m: New<Msg>) => ({ ...m, id: `${Date.now().toString(36)}-${nextId++
 // through `done` as a message.
 type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
 export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [string, string][]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void }) {
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [key: string, label: string, whyNot?: string | null][]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
@@ -201,7 +201,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
           {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
           {tool && tools.length > 0 && (
             <DropdownMenu button={{ label: 'Run a tool', size: 'sm', variant: 'secondary' }} hasChevron
-              items={tools.map(([k, label]) => ({ id: k, label,
+              items={tools.map(([k, label, whyNot]) => ({ id: k, label, isDisabled: !!whyNot, description: whyNot ?? undefined,
                 onClick: () => openTool(k) }))} />
           )}
           <Switch label="Ask me first" description="Always show the plan before anything runs" size="sm" value={askFirst} onChange={toggleAskFirst} />

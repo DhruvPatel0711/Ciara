@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { Profile } from './api'
-import { parseCodes, parseSplit, Tools } from './Tools'
+import { parseCodes, parseSplit, Tools, whyNot } from './Tools'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const pick = (label: string | RegExp, option: string) => {  // Astryx Selector: open the combobox, then choose
@@ -60,6 +60,24 @@ test('price and volume needs both periods before it runs', () => {
   expect(screen.getByRole('button', { name: 'Run' }).getAttribute('aria-disabled')).not.toBe('true')
   fireEvent.click(screen.getByRole('button', { name: 'Back' }))
   expect((screen.getByLabelText('Current period from') as HTMLInputElement).value).toBe('2026-04-01')  // going back keeps the answer
+})
+
+test('a tool the file cannot run says why; a customer the file does not make clear is asked for', () => {
+  const text = { columns: [col('review_no', 'VARCHAR', 'identifier', 'primary_key'), col('feedback', 'VARCHAR', 'free_text')], candidate_metrics: [] } as unknown as Profile
+  expect(whyNot('compare', text)).toBe('This file has no column of numbers')
+  expect(whyNot('cohort', text)).toBe('This file has no date column')
+  expect(whyNot('codebook', text)).toBeNull()
+  expect(whyNot('codebook', { columns: [{ ...col('variant', 'VARCHAR', 'category'), distinct: 2 }], candidate_metrics: [] } as unknown as Profile)).toBe('This file has no column of written answers')
+  expect(whyNot('bayes', profile)).toBe('This file has no yes/no column')
+  expect((['compare', 'cohort', 'decompose', 'did', 'codebook'] as const).map((k) => whyNot(k, profile))).toEqual([null, null, null, null, null])
+
+  const unsure = { ...profile, columns: [col('paid_on', 'DATE', 'date', 'timestamp'), col('sent_on', 'DATE', 'date', 'timestamp'), col('visit_ref', 'VARCHAR', 'identifier', 'foreign_key')] } as unknown as Profile
+  render(<Tools datasetId="d1" profile={unsure} initial="cohort" />)
+  expect(screen.getByText('Which column tells your customers apart?')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Next' }).getAttribute('aria-disabled')).toBe('true')
+  pick('Customer column', 'visit_ref')
+  fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+  expect(screen.getByText('Which date should I go by?')).toBeTruthy()
 })
 
 test('parseCodes reads one theme a line and rejects a line without keywords', () => {

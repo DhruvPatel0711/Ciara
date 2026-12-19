@@ -58,6 +58,21 @@ def describe(df: pd.DataFrame, outcome: str, group: str) -> list[dict]:
     return [{k: (v.item() if hasattr(v, "item") else v) for k, v in r.items()} for r in out.to_dict(orient="records")]
 
 
+def fifths(df: pd.DataFrame, outcome: str, x: str) -> list[dict]:
+    """The outcome within up to five equal-sized steps of x, so a link between two numbers can be drawn and read. Empty when x has too few
+    different values or a step too few rows."""
+    from .evidence import fmt
+
+    df = df.dropna().astype(float)
+    df = df.assign(step=pd.qcut(df[x], 5, duplicates="drop"))
+    if df["step"].nunique() < 3 or df["step"].value_counts().loc[lambda n: n > 0].min() < MIN_CELL:
+        return []
+    ends = df.groupby("step", observed=True)[x].agg(["min", "max"])
+    names = [fmt(lo, "num") if lo == hi else f"{fmt(lo, 'num')} to {fmt(hi, 'num')}" for lo, hi in ends.itertuples(index=False)]
+    rows = describe(df[[outcome, "step"]], outcome, "step")
+    return [{"g": n, **{k: v for k, v in r.items() if k != "step"}} for r, n in zip(rows, names)] if len(set(names)) == len(names) else []
+
+
 def boot_ci(a: np.ndarray, b: np.ndarray, fn) -> tuple[float, float]:
     rng = np.random.default_rng(SEED)
     d = [fn(rng.choice(a, len(a))) - fn(rng.choice(b, len(b))) for _ in range(BOOT)]

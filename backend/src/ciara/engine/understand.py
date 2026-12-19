@@ -199,6 +199,17 @@ def first_look(card: dict) -> list[CalculateArgs]:
     return [a for i, a in enumerate(out) if a not in out[:i]][:5]
 
 
+def full_look(card: dict) -> list[tuple[str | None, CalculateArgs]]:
+    """A full analysis: each figure answers its own question, so no two are drawn alike. A ranking, then a trend, then parts of a whole."""
+    main, *rest = first_look(card)
+    trend = next((a for a in rest if a.grain == "month"), None)
+    part = next((a for a in rest if a.group_by and a.group_by != main.group_by), None)
+    kind = next((m.get("kind", "sum") for m in card.get("candidate_metrics", []) if m["id"] == main.metric), None)
+    whole = kind != "ratio" if main.metric else main.how in ("count", "sum")  # an average has no parts
+    return [(None, main), *([("How it changes over time", trend)] if trend else []),
+            *([("How the whole is split", part.model_copy(update={"chart": "pie"}))] if part and whole else [])]
+
+
 def said(args: CalculateArgs, card: dict) -> str | None:
     """A calculation as a question in words, or None when the rules would read those words as something else."""
     metric = next((m for m in card.get("candidate_metrics", []) if m["id"] == args.metric), None)

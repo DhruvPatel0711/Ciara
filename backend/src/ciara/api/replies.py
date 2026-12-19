@@ -5,6 +5,7 @@ Read by rules, so they work with the AI off. Every figure comes from the engine;
 import re
 import uuid
 
+import duckdb
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -15,7 +16,9 @@ from ..engine.overview import quality
 from ..engine.pii import is_personal
 from ..engine.profile import qi
 from ..engine.semantics import ends_in_id
-from ..engine.understand import first_look, offered, title_of
+from ..engine.stats import StatsError
+from ..engine.together import finding, numbers
+from ..engine.understand import first_look, full_look, offered, title_of
 from ..tools.schemas import CalculateArgs
 from .runs import step
 
@@ -31,7 +34,7 @@ ASKS = [
     ("match", re.compile(r"\b(match|join|link|connect|combine|merge)\b.{0,40}\b(with|to)\b")),
     ("themes", re.compile(r"\b(complain|complaining|complaints? about|themes?|topics)\b|\bwhat (do|are|did) .{0,24}\b(say|saying|talk|talking|write)\b")),
     ("help", re.compile(r"\bwhat (can|could|should) (i|you|we)\b.{0,12}\b(ask|do|answer)\b|^help$")),
-    ("full", re.compile(r"\b(analy[sz]e|analysis|overview|summary|summari[sz]e|insights?)\b|\btell me (everything|about (this|the|my) (file|data))\b|\bwhat is (in )?this (file|data)\b")),
+    ("full", re.compile(r"\b(analy[sz]e|analysis|overview|summary|summari[sz]e|insights?|reports?|comprehensive|deep dive|in depth|in detail|detailed)\b|\btell me (everything|about (this|the|my) (file|data))\b|\bwhat is (in )?this (file|data)\b")),
 ]
 SPLIT = re.compile(r"\b(by|per|each)\b")
 EXT = [("xlsx", "Excel", r"excel|xlsx|spreadsheet"), ("pdf", "PDF", r"pdf"), ("docx", "Word", r"word|docx")]
@@ -54,7 +57,7 @@ def read_request(question: str, last: AnalysisRun | None) -> dict | None:
 
 
 STEPS = {
-    "full": "Look at the whole file: how complete it is, its main figure, that figure over time and by its best groups.",
+    "full": "Look at the whole file: how complete it is, its main figure, how that changes over time, how the whole is split, and what moves together.",
     "dashboard": "Pick the figures that say most about this file, calculate each one and pin them to the Board.",
     "pin": "Pin your last answer to the Board, where it follows this file.",
     "export": "Give you the file for your last answer.", "explain": "Say your last answer in simpler words.",
@@ -110,18 +113,39 @@ def full(db, ds, action, as_of):
 
     step("computing", "Looking at the whole file")
     runs, facts = [], about(db, ds)
-    for args in first_look(ds.profile_json):
+    for answers, args in full_look(ds.profile_json):
         try:
-            runs.append(execute(db, ds, {"action": "calculate", "args": args.model_dump(), "question": None}, as_of, None))
+            runs.append({"answers": answers} | execute(db, ds, {"action": "calculate", "args": args.model_dump(), "question": None}, as_of, None))
         except AnalysisError:  # a figure this file cannot give is left out of the overview
             continue
     if not runs:
         return note(db, ds, "About this file", facts)
+    runs += together(db, ds, full_look(ds.profile_json)[0][1].group_by)
+    if len(numbers(ds.profile_json)) > 1 and "kind" in runs[-1] and runs[-1]["kind"] != "compare":
+        facts.append("No two numbers in this file clearly move together, so no statistical chart is shown.")
     for extra in runs[1:]:
         row = db.get(AnalysisRun, extra["run_id"])
         row.plan_json = {**row.plan_json, "extra_of": runs[0]["run_id"]}
     db.commit()
     return {**runs[0], "about": facts, "more": runs[1:], "more_by": "rules"}
+
+
+def together(db: Session, ds: Dataset, group: str | None) -> list[dict]:
+    """The one statistical chart, only when the data supports it."""
+    from .analyses import compare_core, table_opener
+
+    step("computing", "Looking for numbers that move together")
+    opener, _, _ = table_opener(db, ds, "", {})
+    with duckdb.connect() as con:
+        opener(con)
+        found = finding(con, ds.profile_json, group)
+    if not found:
+        return []
+    try:
+        out = compare_core(db, ds, *found)
+    except (AnalysisError, StatsError):
+        return []
+    return [{"answers": "What moves together" if out["method"] == "correlation" else "Where the groups really differ"} | out]
 
 
 def dashboard(db, ds, action, as_of):

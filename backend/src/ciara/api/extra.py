@@ -27,15 +27,17 @@ def fail(e: AnalysisError):
 
 
 def column_of(card: dict, name: str | None, roles: tuple[str, ...], pattern: str = "") -> str:
+    """The named column, or the one the file makes clear. An unsure one is asked for in plain words, never guessed: an order number is not a customer."""
     cols = card["columns"]
     if name:
         if name not in {c["name"] for c in cols}:
             raise AnalysisError("COLUMN_NOT_FOUND", f"No column {name}")
         return name
-    hit = next((c["name"] for c in cols if c["role"] in roles and pattern in c["name"].lower()), None) or \
-        next((c["name"] for c in cols if c["role"] in roles), None)
+    people = next((m["columns"][0] for m in card.get("candidate_metrics", []) if m["id"] == "customers"), None) if pattern == "cust" else None
+    hit = people or next((c["name"] for c in cols if c["role"] in roles and pattern in c["name"].lower()), None)
     if not hit:
-        raise AnalysisError("NEEDS_CLARIFICATION", f"Which column is the {'/'.join(roles)}?")
+        raise AnalysisError("NEEDS_CLARIFICATION", "This file has no date column, and following anything over time needs one." if "timestamp" in roles
+                            else "Ciara could not tell which column names your customers. Pick it under Run a tool, Cohort retention.")
     return hit
 
 

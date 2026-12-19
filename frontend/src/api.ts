@@ -56,6 +56,8 @@ export type Planner = { action: string; rules_said: string; envelope: { provider
 export type Effect = { kind: string; value: number | null; ci_low?: number; ci_high?: number; ci_method?: string; standardized?: { name: string; value: number | null } }
 export type CompareRun = {
   kind: 'compare'
+  answers?: string  // in a full analysis: the question this part answers
+  plain?: string  // the result in words, without a number
   run_id: string
   method: string
   rejected: { method: string; why: string }[]
@@ -110,7 +112,7 @@ export type DecompositionRun = {
 export type UnionEntry = { column: string; target: string; status: 'same' | 'renamed' | 'suggested' | 'extra'; why?: string }
 export type UnionPreview = { base: string; files: { dataset_id: string; filename: string; columns: UnionEntry[]; missing: string[] }[] }
 export type CompareArgs = { outcome: string; group: string; segment?: string; expected_split?: Record<string, number> }
-export type DecomposeArgs = { item: string; qty: string; revenue: string; base: [string, string]; current: [string, string] }
+export type DecomposeArgs = { item: string; qty: string; revenue: string; base: [string, string]; current: [string, string]; date?: string }
 export type ReportTable = { caption: string; columns: { key: string; label: string; style: string }[]; rows: Record<string, string | number | null>[] }
 /** A3 tools (Bayesian A/B, difference-in-differences, codebook): engine tables plus a sentence with no number in it. */
 export type ReportRun = {
@@ -124,7 +126,7 @@ export type ReportRun = {
 }
 export type Code = { name: string; keywords: string[] }
 export type CodebookDraft = { profile: { answered: number; missing: number; distinct: number }; sample_size: number; draft: { codes: Code[] }; dropped_keywords: string[]; envelope: { provider: string; model: string } }
-export type DidArgs = { outcome: string; unit: string; treated: string[]; start: string }
+export type DidArgs = { outcome: string; unit: string; treated: string[]; start: string; date?: string }
 /** A reply in words: what was found or done, with links, a screen or tool to open, or questions to press. */
 export type NoteRun = { kind: 'note'; run_id: string; title: string; lines: string[]; links: { label: string; url: string }[]; options: string[]; go: string | null; planner?: null }
 export type Run = NoteRun | Analysis | CompareRun | SqlRun | CohortRun | DecompositionRun | ReportRun
@@ -135,7 +137,8 @@ export type Analysis = {
   planner: Planner
   run_id: string
   assumptions: string[]
-  more?: Analysis[]  // further calculations: the AI's after seeing the totals, or the rest of a full analysis
+  answers?: string | null  // in a full analysis: the question this part answers
+  more?: (Analysis | CompareRun)[]  // further calculations: the AI's after seeing the totals, or the rest of a full analysis
   more_by?: 'ai' | 'rules'
   about?: string[]  // a full analysis: size, gaps and what looks unusual, in the engine's words
   result: { columns: string[]; rows: Record<string, string | number | null>[]; metadata: { metric: string; metric_id: string; pct_change?: Record<string, number | null>; model?: string; additive?: boolean; chart?: 'pie'; total?: number; format?: string; unit?: string | null; rows_in_scope?: number; shares?: Record<string, number> | null } }
@@ -266,7 +269,7 @@ export const api = {
   previewJoin: (id: string) => call<JoinPreview>(`/api/relationships/${id}/preview`, { method: 'POST' }),
   approveRelationship: (id: string, overrides: string[]) => call<Relationship>(`/api/relationships/${id}/approve`, json({ overrides })),
   compare: (dataset_id: string, args: CompareArgs) => call<CompareRun>('/api/analyses/compare', json({ dataset_id, ...args })),
-  cohort: (dataset_id: string, max_months: number) => call<CohortRun>('/api/analyses/cohort', json({ dataset_id, max_months })),
+  cohort: (dataset_id: string, args: { max_months: number; customer?: string; date?: string }) => call<CohortRun>('/api/analyses/cohort', json({ dataset_id, ...args })),
   decompose: (dataset_id: string, args: DecomposeArgs) => call<DecompositionRun>('/api/analyses/decompose', json({ dataset_id, ...args })),
   bayesAb: (dataset_id: string, args: { outcome: string; group: string; expected_split?: Record<string, number> }) =>
     call<ReportRun>('/api/analyses/bayes_ab', json({ dataset_id, ...args })),

@@ -72,7 +72,12 @@ def test_1_does_not_know_what_to_ask(api):
         out = ask(api, file, "analyse this")
         assert out["kind"] == "aggregate" and f"{len({'sales': SALES, 'people': PEOPLE, 'reviews': REVIEWS}[file]):,}"[-3:] in out["about"][0], out["about"]
     out = ask(api, "sales", "run full scale analysis")
-    assert table(out) == total("city") and out["more_by"] == "rules" and len(out["more"]) == 4  # over time, weekday, channel, average rating
+    assert table(out) == total("city") and out["more_by"] == "rules"
+    for q in ("report", "give me a comprehensive report", "prepare a detailed report of this file", "create a report"):
+        assert table(ask(api, "sales", q)) == total("city"), q
+    assert [m["answers"] for m in out["more"]] == ["How it changes over time", "How the whole is split"]
+    assert [m["chart"]["spec"]["mark"] for m in (out, *out["more"])] == ["bar", "line", "bar"] and out["more"][1]["result"]["metadata"]["chart"] == "pie"  # no shape twice
+    assert any("No two numbers" in x for x in out["about"])  # nothing here moves together, and it says so
     assert all(m["errors"] == [] and all(m["checks"].values()) for m in out["more"])
     helped = ask(api, "people", "what can I ask you?")
     assert helped["kind"] == "note" and len(helped["options"]) >= 3
