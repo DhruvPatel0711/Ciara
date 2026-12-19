@@ -3,11 +3,14 @@ the current period is not complete (gold 23). The engine computes every value an
 
 import re
 from datetime import date, timedelta
+from statistics import mean, stdev
 
 import duckdb
 
 from .analysis import AnalysisError, find_metric, metric_contract, refuse_forecast, sql_expr
 from .periods import CHANGE_RE, PeriodError, kind_of, parse_period, shift, window
+
+USUAL_MOST, USUAL_FEWEST = 8, 4  # periods before this one that say what is normal
 
 
 def is_change(question: str) -> bool:
@@ -67,6 +70,12 @@ def compute_change(spec: dict, columns: set[str], open_view) -> dict:
         for key, w in windows.items():
             v, n = con.execute(sql, [w.start, w.end]).fetchone()
             rows.append({"period": w.label, "key": key, "start": w.start, "end": w.end, metric["id"]: None if v is None else float(v), "row_count": int(n)})
+        months, past = {"month": 1, "quarter": 3, "year": 12}[kind_of(cur)], []
+        for k in range(1, USUAL_MOST + 1):  # the same number of days of each, like the periods above
+            w = window(shift(cur, -k * months), days)
+            if date.fromisoformat(w.start) < lo:
+                break
+            past.append(con.execute(sql, [w.start, w.end]).fetchone()[0])
     finally:
         con.close()
     by = {r["key"]: r[metric["id"]] for r in rows}
@@ -77,9 +86,19 @@ def compute_change(spec: dict, columns: set[str], open_view) -> dict:
         "kind": "result_table", "columns": ["period", metric["id"], "row_count"], "rows": rows, "warnings": warnings,
         "metadata": {"metric": metric["name"], "metric_id": metric["id"], "definition": metric["definition"], "unit": metric["unit"],
                      "format": metric["format"], "kind": metric["kind"], "additive": False, "period": windows["current"].model_dump(),
-                     "pct_change": pct, "sql": sql, "data_range": [str(lo), str(hi)], "reconciled": None,
+                     "pct_change": pct, "usual": usual_range([float(v) for v in past if v is not None], by["current"]), "sql": sql, "data_range": [str(lo), str(hi)], "reconciled": None,
                      "rows_in_scope": sum(r["row_count"] for r in rows), "total": by["current"]},
     }
+
+
+def usual_range(past: list[float], current: float) -> dict | None:
+    """Mean of the periods before, plus and minus 2 standard deviations. None with too few of them, or when they never vary."""
+    if len(past) < USUAL_FEWEST or not (sd := stdev(past)):
+        return None
+    low, high = mean(past) - 2 * sd, mean(past) + 2 * sd
+    if min(past) >= 0:
+        low = max(low, 0.0)
+    return {"low": low, "high": high, "n": len(past), "margin": min(current - low, high - current)}
 
 
 def change_claim(result: dict) -> tuple[dict, dict]:
@@ -109,4 +128,10 @@ def change_claim(result: dict) -> tuple[dict, dict]:
         text += leads[key]
     if "last_year" not in have:
         text += " There is no same period last year to check for seasonality."
+    if usual := meta.get("usual"):
+        inside = usual["margin"] >= 0
+        d.update(usual_low=usual["low"], usual_high=usual["high"], usual_n=usual["n"], usual_margin=usual["margin"])
+        text += (" That is inside" if inside else " That is outside") + " its usual range of {{usual_low}} to {{usual_high}}, read from the {{usual_n}} periods before it."
+        binds += [{"token": t, "pointer": f"/derived/{t}", "format": f} for t, f in (("usual_low", style), ("usual_high", style), ("usual_n", "num"))]
+        asserts.append({"op": "gt", "a": "/derived/usual_margin", "b": -1e-9} if inside else {"op": "lt", "a": "/derived/usual_margin", "b": 0})
     return {"text_template": text, "bindings": binds, "assertions": asserts, "allowed_interpretation": "descriptive"}, d

@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from ..db import AnalysisRun, DashboardTile, Dataset, Relationship
 from ..engine.analysis import AnalysisError
 from ..engine.calculate import indian_group, label_of
-from ..engine.overview import quality
+from ..engine.overview import odd_values, quality
 from ..engine.pii import is_personal
 from ..engine.profile import qi
 from ..engine.semantics import ends_in_id
@@ -95,7 +95,7 @@ def helped(db, ds, action, as_of):
                 options=["full analysis", *offered(ds.profile_json, as_of), "is anything missing or wrong?"])
 
 
-def about(db: Session, ds: Dataset) -> list[str]:
+def about(db: Session, ds: Dataset, as_of) -> list[str]:
     """Size, gaps and what looks unusual. Each check is fixed here and counted over every row."""
     from .work import on_table  # work.py reads this module's neighbours
 
@@ -105,6 +105,8 @@ def about(db: Session, ds: Dataset) -> list[str]:
         out[0] = out[0][:-1] + ("; every cell is filled in." if q["filled_share"] == 1 else f"; {q['filled_share']:.1%} of the cells are filled in.")
     out += [f"{label_of(c['name'])} is empty in {indian_group(q['rows'] - c['filled'])} rows ({1 - c['share']:.1%})." for c in q["columns"] if c["share"] < 0.95][:3]
     out += [w["message"] for w in card["warnings"] if w["code"] in ("DUPLICATE_ROWS", "ROWS_REJECTED", "NUMBERS_AS_TEXT", "DATE_AMBIGUOUS")][:4]
+    odd = on_table(db, ds, lambda con, card: odd_values(con, card, as_of))
+    out += [f"{label_of(o['column'])}: {indian_group(o['rows'])} row(s) {o['text']}." for o in sorted(odd, key=lambda o: -o["rows"])[:8]]
     return out
 
 
@@ -112,7 +114,7 @@ def full(db, ds, action, as_of):
     from .analyses import execute
 
     step("computing", "Looking at the whole file")
-    runs, facts = [], about(db, ds)
+    runs, facts = [], about(db, ds, as_of)
     for answers, args in full_look(ds.profile_json):
         try:
             runs.append({"answers": answers} | execute(db, ds, {"action": "calculate", "args": args.model_dump(), "question": None}, as_of, None))
@@ -215,7 +217,7 @@ def explain(db, ds, action, as_of):
 
 
 def checkup(db, ds, action, as_of):
-    facts = about(db, ds)
+    facts = about(db, ds, as_of)
     if not any(w["code"] == "DUPLICATE_ROWS" for w in ds.profile_json["warnings"]):
         facts.append("No row is an exact copy of another.")
     return note(db, ds, "What is missing or wrong in this file", facts, go="files")

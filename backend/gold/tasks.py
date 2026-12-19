@@ -1,4 +1,4 @@
-"""Gold pack: 59 tasks (research 1-10, gap_research §9 11-40). Each task builds its own seeded data, runs the real
+"""Gold pack: 60 tasks (research 1-10, gap_research §9 11-40). Each task builds its own seeded data, runs the real
 app (API through TestClient, or the engine for pieces the API does not expose) and checks against gold computed in
 gold/synth.py. A task marked `gap` covers a feature not built yet: it is run when it has a check, and reported as a
 known gap rather than a failure. Run: `uv run python -m gold` (from backend/)."""
@@ -1336,6 +1336,28 @@ def t59(env: Env):
     quotes = [q for c in res["codes"] for q in c["quotes"]]
     assert quotes and not any(re.search(r"\d{10}", q) for q in quotes) and len(next(c for c in res["codes"] if c["code"] == "Refund")["quotes"]) == 1, quotes
     return f"{len(answered)} answers, coverage {res['coverage']:.0%}; {', '.join(f'{k} {v}' for k, v in got.items())}; phone masked in quotes"
+
+
+@task(60, "'why did net sales change': the change splits by group and into orders x value; both add up and match a Python recount")
+def t60(env: Env):
+    rows = synth.daily_sales(date(2025, 6, 1), date(2026, 11, 30), seed=60)
+    ds = env.upload("g60_why.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    out = env.ask(ds["id"], "why did net sales change last month?").json()
+    made, where = out["more"]
+    col = where["result"]["columns"][0]
+    # the sentence leads with the same month last year, so the split is against it
+    now, then = ([r for r in rows if str(r["invoice_date"])[:7] == m] for m in ("2026-11", "2025-11"))
+    net = lambda rs: sum(float(r["gross_amount_inr"] or 0) - float(r["discount_inr"] or 0) - float(r["return_amount_inr"] or 0) for r in rs)  # noqa: E731
+    gold = {g: net([r for r in now if r[col] == g]) - net([r for r in then if r[col] == g]) for g in {r[col] for r in now + then}}
+    got = {r[col]: r["change"] for r in where["result"]["rows"]}
+    assert got.keys() == gold.keys() and all(abs(got[g] - gold[g]) < 0.01 for g in gold), (got, gold)
+    n1, n0 = (len({r["invoice_no"] for r in rs}) for rs in (now, then))
+    v1, v0 = net(now) / n1, net(then) / n0
+    parts = {r["part"]: r["change"] for r in made["result"]["rows"]}
+    assert abs(parts["Number of orders"] - (n1 - n0) * (v0 + v1) / 2) < 0.01 and abs(parts["Average order value"] - (v1 - v0) * (n0 + n1) / 2) < 0.01, parts
+    assert abs(sum(parts.values()) - (net(now) - net(then))) < 0.01
+    assert all(not m["errors"] and all(m["checks"].values()) and "cause" not in m["sentence"].lower() for m in out["more"])
+    return f"by {col}: {len(gold)} groups; orders and order value add up to the change"
 
 
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")

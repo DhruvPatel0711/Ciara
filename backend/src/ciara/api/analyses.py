@@ -30,6 +30,7 @@ from ..engine.pii import is_personal, mask
 from ..engine.planner import more_calculations, plan_question, refuse_question, shared_result
 from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
+from ..engine.sqltraps import sql_risks
 from ..engine.stats import SRM_NAME, StatsError, fifths, run as stats_run, segment_reversal, srm_check
 from ..engine.together import plain_words
 from ..engine.understand import PERIOD, PIE, PLAIN, asks_time_without_dates, default_calculation, group_names, in_words, offered, read_question, tokens, versus
@@ -752,7 +753,7 @@ def finish(db: Session, ds: Dataset, question: str, out: dict, p: dict, as_of: d
     return said_broad(out, p)
 
 
-WHY = re.compile(r"\b(why|reasons?|explain)\b")
+WHY = re.compile(r"\b(why|reasons?|explain|what (drove|moved|made|caused|is behind|was behind))\b")
 
 
 def look_again(db: Session, ds: Dataset, question: str, out: dict, p: dict, as_of: date) -> list[dict]:
@@ -1042,7 +1043,21 @@ def run_action(db: Session, ds: Dataset, action: dict, as_of: date, planner: dic
         return calculate_core(db, ds, CalculateArgs.model_validate(action["args"]), as_of, action.get("question"), planner, action.get("notes"))
     if action["action"] == "change":
         out = change_core(db, ds, action["question"], date.fromisoformat(action["as_of"]) if action.get("as_of") else as_of)
-        return {**out, "assumptions": [*(action.get("notes") or []), *out["assumptions"]]}
+        out = {**out, "assumptions": [*(action.get("notes") or []), *out["assumptions"]]}
+        if WHY.search(action["question"].lower()) and not out["errors"]:
+            from .drivers import split_runs
+
+            if more := split_runs(db, ds, action["question"], date.fromisoformat(action["as_of"]) if action.get("as_of") else as_of):
+                for m in more:  # part of this answer, not a question of its own
+                    row = db.get(AnalysisRun, m["run_id"])
+                    row.plan_json = {**row.plan_json, "extra_of": out["run_id"]}
+                db.commit()
+                out |= {"more": more, "more_by": "rules"}
+        return out
+    if action["action"] == "drivers":
+        from .drivers import split_runs
+
+        return split_runs(db, ds, action["question"], as_of, action["part"], action["group"])[0]
     if action["action"] == "forecast":
         return forecast_core(db, ds, action["question"], as_of)
     if action["action"] != "sql":
@@ -1071,7 +1086,8 @@ def sql_core(db: Session, ds: Dataset, sql: str, purpose: str, planner: dict | N
     warning = ({"code": "RULES_TEMPLATE_SQL", "message": "This table comes from a fixed query template the rules filled in; the SQL is shown."} if template
                else {"code": "MODEL_WRITTEN_SQL", "message": "This table comes from a query the AI drafted; check the SQL before relying on it."} if planner
                else {"code": "EDITED_SQL", "message": "This table comes from SQL you edited; check it before relying on it."})
-    return {"kind": "sql", "run_id": run_id, "result": result, "sentence": None, "planner": planner, "errors": [], "warnings": [warning]}
+    doubts = [] if template else [{"code": "SQL_TRAP", "message": m} for m in sql_risks(result["sql"], ds.profile_json)]
+    return {"kind": "sql", "run_id": run_id, "result": result, "sentence": None, "planner": planner, "errors": [], "warnings": [warning, *doubts]}
 
 
 def related_for(db: Session, ds: Dataset) -> dict:

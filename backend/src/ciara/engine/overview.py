@@ -1,12 +1,16 @@
 """A file at a glance: its main metric by day, month, weekday and group, and how completely its rows are filled.
 Every figure the overview shows, hover states included, is computed here; the UI only draws and formats it."""
 
+import re
+from datetime import date
+
 import duckdb
 
 from ..tools.schemas import CalculateArgs
 from .analysis import AnalysisError, metric_contract, sql_expr
 from .pii import is_personal
 from .profile import qi
+from .semantics import is_numeric_type, words_of
 from .understand import said
 
 DAYS, MONTHS, TOP = 60, 8, 5
@@ -102,3 +106,52 @@ def quality(con: duckdb.DuckDBPyConnection, card: dict) -> dict:
     worst = sorted((c for c in zip(cols, per_col) if c[1] < total), key=lambda c: c[1])[:4]
     return {"rows": total, "filled_share": sum(per_col) / (total * len(cols)), "zones": zones,
             "columns": [{"name": c, "filled": n, "share": n / total} for c, n in worst]}
+
+
+PLACEHOLDER_DAYS = ("1900-01-01", "1970-01-01", "9999-12-31")
+PLACEHOLDER_NUMBERS = (999, 9999, 99999, 999999)
+EARLIER = re.compile(r"\b(order|ordered|invoice|created|start|purchase|booked|opened|pickup)\b")
+LATER = re.compile(r"\b(ship|shipped|deliver|delivered|delivery|end|closed|resolved|returned|dropoff|completed)\b")
+
+
+def odd_values(con: duckdb.DuckDBPyConnection, card: dict, today: date) -> list[dict]:
+    """Values that are filled in but cannot be right, or stand for 'unknown'. Counted over every row, only reported: nothing is changed."""
+    cols = [c for c in card["columns"] if not is_personal(c)]
+    dates = [c["name"] for c in cols if c["role"] == "timestamp" and c["physical_type"].upper().startswith(("DATE", "TIMESTAMP"))
+             and not any(w["code"] == "DATE_AMBIGUOUS" for w in c.get("warnings", []))]
+    out = []
+
+    def count(cond: str, *params) -> int:
+        return con.execute(f"SELECT count(*) FILTER (WHERE {cond}) FROM t", list(params)).fetchone()[0]
+
+    def add(code: str, column: str, n: int, text: str) -> None:
+        if n:
+            out.append({"code": code, "column": column, "rows": n, "text": text})
+    for c in dates:
+        d = f"{qi(c)}::DATE"
+        add("PLACEHOLDER_DATE", c, count(f"{d} IN (?::DATE, ?::DATE, ?::DATE)", *PLACEHOLDER_DAYS), "hold a date that usually means 'unknown', such as 1 Jan 1900")
+        if not EARLIER.search(words_of(c)) and len(dates) > 1:
+            continue  # a due or delivery date may lie ahead
+        add("FUTURE_DATE", c, count(f"{d} > ?::DATE AND {d} <> ?::DATE", today.isoformat(), PLACEHOLDER_DAYS[2]), "are dated after today")
+    first = [c for c in dates if EARLIER.search(words_of(c)) and not LATER.search(words_of(c))]
+    last = [c for c in dates if LATER.search(words_of(c)) and not EARLIER.search(words_of(c))]
+    if len(first) == 1:
+        for c in last:
+            add("DATES_REVERSED", c, count(f"{qi(c)} < {qi(first[0])}"), f"come before {first[0].replace('_', ' ')}")
+    for c in cols:
+        if c["role"] != "measure" or not is_numeric_type(c["physical_type"]):
+            continue
+        q, rows = qi(c["name"]), card["row_count"]
+        negative = count(f"{q} < 0")
+        if negative * 20 < rows:  # more than that is how the file records refunds
+            add("NEGATIVE", c["name"], negative, "are below zero: refunds, or a slip")
+        for v in PLACEHOLDER_NUMBERS:
+            n, top, under = con.execute(f"SELECT count(*) FILTER (WHERE {q} = {v}), max({q}), max({q}) FILTER (WHERE {q} < {v}) FROM t").fetchone()
+            if n > 1 and top == v and under is not None and under * 2 < v:
+                add("PLACEHOLDER_NUMBER", c["name"], n, f"are exactly {v}, far above every other value: often a stand-in for 'unknown'")
+    for c in cols:
+        if c["role"] == "dimension" and c["semantic_type"] == "category" and "VARCHAR" in c["physical_type"].upper():
+            q = qi(c["name"])
+            n = con.execute(f"SELECT coalesce(sum(k), 0) FROM (SELECT sum(k) - max(k) AS k FROM (SELECT {q} AS v, count(*) AS k FROM t WHERE {q} IS NOT NULL GROUP BY 1) GROUP BY lower(trim(v)))").fetchone()[0]
+            add("SPELLINGS", c["name"], int(n), "write a name another way (capitals or spaces), so one group is split in two")
+    return out
