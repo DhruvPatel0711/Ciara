@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
-from .api import advanced, analyses, chats, dashboards, datasets, extra, newdata, relationships, retention, runs, sources, transforms, watch, work
+from .api import advanced, analyses, chats, dashboards, datasets, extra, newdata, relationships, remove, retention, runs, sources, transforms, watch, work
 from .config import ROOT, settings
 from .db import engine, init_db
 from .engine.export import stop_kaleido
@@ -30,6 +30,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Ciara", lifespan=lifespan, docs_url=None, openapi_url="/api/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 app.include_router(datasets.router)
+app.include_router(remove.router)
 app.include_router(analyses.router)
 app.include_router(transforms.router)
 app.include_router(relationships.router)

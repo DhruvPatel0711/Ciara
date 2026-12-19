@@ -38,6 +38,7 @@ test('the components in their screens', async ({ page }) => {
   await upload(page, 'india_sales.csv')
 
   await test.step('Files: range meter and tick gauges', async () => {
+    await page.getByRole('button', { name: /^Data quality/ }).click()
     const quality = page.getByRole('region', { name: 'How complete the rows are' })
     await quality.getByRole('button', { name: /^Good, 75 to 100%/ }).click()
     await expect(quality.getByRole('region', { name: 'Good rows' }).getByRole('listitem').first()).toContainText('Row ')
@@ -213,6 +214,47 @@ test('Chat takes a file, asks about one you already have, and folds the data car
   expect(one).toBeLessThan(50)
   await box.fill('one\ntwo\nthree')
   expect(await tall()).toBeGreaterThan(one + 20)
+})
+
+test('Files: find by name, delete for good after a confirmation, and the form for a database', async ({ page }) => {
+  await page.goto('/')
+  const files = page.getByRole('region', { name: 'Files' }), list = page.getByRole('list', { name: 'Your files' })
+  await upload(page, 'customers.csv')  // one that stays: with no file left, the first-run screen comes back
+  for (const name of ['gone_one.csv', 'gone_two.csv']) {
+    await nav(page, 'Files')
+    await files.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(`id,city,made\n1,Pune,${name}${Date.now()}\n2,Agra,x\n`) })
+    await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name}`) })).toBeVisible({ timeout: 30_000 })
+  }
+  await files.getByRole('searchbox', { name: 'Find a file' }).fill('gone_')
+  await expect(list.getByRole('listitem')).toHaveCount(2)
+  await axe(page, 'file list')
+  await shot(page, 'files-find')
+  for (const name of ['gone_one.csv', 'gone_two.csv']) await list.getByRole('checkbox', { name: `Tick ${name}` }).check()
+  await files.getByRole('button', { name: 'Delete ticked' }).click()
+  const ask = page.getByRole('alertdialog')
+  await expect(ask).toContainText('This cannot be undone')
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(2)  // nothing went
+  await files.getByRole('button', { name: 'Delete ticked' }).click()
+  await ask.getByRole('button', { name: 'Delete for good' }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(0)
+  await files.getByRole('searchbox', { name: 'Find a file' }).fill('')
+  await expect(list).not.toContainText('gone_')
+
+  await files.getByRole('button', { name: 'Connect a database' }).click()
+  const form = files.getByRole('form', { name: 'New connection' })
+  const another = files.getByRole('button', { name: 'New connection' })  // only where a connection is already set up (DB_SOURCES)
+  await expect(form.or(another)).toBeVisible()
+  if (await another.isVisible()) await another.click()
+  await form.getByLabel(/^Name/).fill('nowhere')
+  await form.getByLabel(/^Database/).fill('x')
+  await form.getByLabel(/^User/).fill('reader')
+  await form.getByLabel(/^Password/).fill('made-up-for-this-test')
+  await form.getByRole('spinbutton', { name: 'Port' }).fill('1')  // nothing listens there
+  await form.getByRole('button', { name: 'Test connection' }).click()
+  await expect(files.getByText(/nothing is listening|did not answer/)).toBeVisible({ timeout: 30_000 })
+  await axe(page, 'database form')
+  await shot(page, 'files-database')
 })
 
 test('the page never grows past the window while numbers count up', async ({ page }) => {

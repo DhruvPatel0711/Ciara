@@ -221,6 +221,7 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
   await toFiles(page)
+  await page.getByRole('button', { name: /^New data/ }).click()  // folded until you need it
   await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
   await page.getByRole('radio', { name: /Append/ }).check()
   await page.getByRole('button', { name: 'Preview' }).click()
@@ -249,6 +250,7 @@ test('watched folder: dropping this month\'s export updates the open dashboard w
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
   await toFiles(page)
+  await page.getByRole('button', { name: /^New data/ }).click()  // folded until you need it
   await page.getByLabel('Full path of a file or folder').fill(folder)
   await page.getByRole('radio', { name: /Add each new file/ }).check()
   await page.getByRole('button', { name: 'Start watching' }).click()

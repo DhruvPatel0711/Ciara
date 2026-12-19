@@ -207,6 +207,19 @@ class DashboardTile(Base):
     created_at: Mapped[datetime] = mapped_column(default=now)
 
 
+class Connection(Base):
+    """A database the user connected in the app. Never the password: that is in Windows Credential Manager, see connections.py."""
+
+    __tablename__ = "connections"
+    name: Mapped[str] = mapped_column(String(40), primary_key=True)
+    host: Mapped[str] = mapped_column(String(255))
+    port: Mapped[int] = mapped_column(Integer)
+    database: Mapped[str] = mapped_column(String(128))
+    user: Mapped[str] = mapped_column(String(128))
+    encrypted: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(default=now)
+
+
 class Watch(Base):
     """A dataset follows a local file or folder (plan D3). The mode is the user's one-time answer to replace or append."""
 

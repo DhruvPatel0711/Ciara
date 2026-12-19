@@ -20,7 +20,7 @@ function Range({ c }: { c: ColumnProfile }) {
 
 /** The read-only part of a full data card: suggested metrics and the column profile. Three columns that fit a narrow pane, so
  *  nothing is cut off. Files shows it under cleaning and new data; Chat shows it beside the thread or in a sheet. */
-export function DataCard({ profile }: { profile: Profile }) {
+export function DataCard({ profile, ownScroll }: { profile: Profile; ownScroll?: boolean }) {  // ownScroll: the column list scrolls by itself
   const gaps = profile.columns.filter((c) => c.null_pct > 0).length
   return (
     <div className="viz data-card">
@@ -34,7 +34,7 @@ export function DataCard({ profile }: { profile: Profile }) {
       )}
       <section aria-label="Columns">
         <h3>Columns <small>{gaps ? `${gaps} of ${profile.columns.length} have gaps` : 'no missing values'}</small></h3>
-        <Scroll axis="x">
+        <Scroll axis={ownScroll ? 'both' : 'x'} className={ownScroll ? 'column-box' : undefined} label={ownScroll ? 'Columns, scrolls' : undefined}>
           <table className="columns" aria-label="Column profile">
             <thead><tr><th scope="col">Column</th><th scope="col">Filled</th><th scope="col">Values</th></tr></thead>
             <tbody>

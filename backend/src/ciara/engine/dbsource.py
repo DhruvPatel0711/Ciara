@@ -1,12 +1,13 @@
 """Read-only database source (plan D4): Postgres for now; MySQL waits for a server to test on (user decision 2026-12-11).
 
-Connection strings live in `.env` as DB_SOURCES={"name": "postgresql://..."}; the metadata DB and the browser only ever
-see the name. The user picks a table (no free SQL): the name is checked against information_schema, the SELECT is built
+A source is a connection saved in the app (connections.py) or one in `.env` as DB_SOURCES={"name": "postgresql://..."}; watches and
+snapshots only ever hold its name. The user picks a table (no free SQL): the name is checked against information_schema, the SELECT is built
 here from quoted identifiers and passes the sqlglot gate. The session is read-only with a statement timeout, and the
 pull streams through COPY with the upload byte cap. Each pull is a Parquet snapshot with column types taken from the
 database, so analysis never runs on the live DB and types do not drift between polls."""
 
 import hashlib
+import re
 from pathlib import Path
 
 import duckdb
@@ -34,21 +35,39 @@ class SourceError(Exception):
 def url(source: str) -> str:
     """Trust boundary: only a name from settings.db_sources is accepted. The URL never leaves this module."""
     if source not in settings.db_sources:
-        raise SourceError("SOURCE_NOT_FOUND", f"No database source named '{source}'. Add it to DB_SOURCES in .env.")
+        raise SourceError("SOURCE_NOT_FOUND", f"No database connection named '{source}'. Add it under Connect a database.")
     return settings.db_sources[source].replace("postgresql+psycopg://", "postgresql://", 1)
 
 
-def connect(source: str) -> psycopg.Connection:
+def login_of(source: str) -> dict:
+    from ..connections import saved
+
+    return (None if source in settings.db_sources else saved(source)) or {"conninfo": url(source)}
+
+
+# what the server said, in fixed words: its own text can name the host, the user and the database
+REASONS = [(r"password authentication failed|no password supplied", "the user or the password was not accepted"), (r'database ".*" does not exist', "there is no database with that name"),
+           (r"does not support SSL|SSL was required|server does not support", "the server does not offer an encrypted connection"),
+           (r"timeout|timed out", "the server did not answer in time"), (r"resolve|getaddrinfo|Name or service", "no server with that name was found"),
+           (r"refused", "nothing is listening at that server and port"), (r"no pg_hba\.conf entry", "the server does not allow this computer to connect")]
+
+
+def reason(e: psycopg.Error) -> str:
+    return next((said for rx, said in REASONS if re.search(rx, str(e), re.I)), e.__class__.__name__)
+
+
+def connect(source: str, login: dict | None = None) -> psycopg.Connection:
+    """Read-only for the whole session. `login` is a connection being tried before it is saved."""
     try:
-        con = psycopg.connect(url(source), connect_timeout=10, options=f"-c default_transaction_read_only=on -c statement_timeout={STATEMENT_TIMEOUT_MS} -c TimeZone=UTC -c DateStyle=ISO")
-    except psycopg.Error as e:  # the message can name host and user: keep only the class
-        raise SourceError("SOURCE_UNREACHABLE", f"Cannot connect to '{source}' ({e.__class__.__name__}).")
+        con = psycopg.connect(**(login or login_of(source)), connect_timeout=10, options=f"-c default_transaction_read_only=on -c statement_timeout={STATEMENT_TIMEOUT_MS} -c TimeZone=UTC -c DateStyle=ISO")
+    except psycopg.Error as e:
+        raise SourceError("SOURCE_UNREACHABLE", f"Cannot connect to '{source}': {reason(e)}.") from None
     con.read_only = True
     return con
 
 
-def tables(source: str) -> list[str]:
-    with connect(source) as con:
+def tables(source: str, login: dict | None = None) -> list[str]:
+    with connect(source, login) as con:
         rows = con.execute("SELECT table_schema, table_name FROM information_schema.tables WHERE table_schema <> ALL(%s) "
                            "AND table_type IN ('BASE TABLE', 'VIEW') ORDER BY 1, 2 LIMIT 500", [list(SYSTEM_SCHEMAS)]).fetchall()
     return [f"{s}.{t}" for s, t in rows]

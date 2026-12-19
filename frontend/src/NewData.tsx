@@ -6,6 +6,7 @@ import { FileInput } from '@astryxdesign/core/FileInput'
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
+import { Fold } from './Fold'
 import { Count } from './motion'
 import { RunProgress } from './RunProgress'
 
@@ -13,7 +14,8 @@ const n = (x: number) => x.toLocaleString('en-IN')
 
 /** New data for this dataset: preview replace or append (duplicate rows dropped), then apply. Cleaning steps replay
  * on the new version and dashboard tiles refresh, unless something needs you first. */
-export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile: (p: Profile) => void }) {
+export function NewData({ datasetId, onProfile, open, onOpen }: { datasetId: string; onProfile: (p: Profile) => void; open?: boolean; onOpen?: (open: boolean) => void }) {
+  const [follows, setFollows] = useState<Watch | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [mode, setMode] = useState<NewDataMode>('append')
   const [preview, setPreview] = useState<NewDataPreview | null>(null)
@@ -29,7 +31,7 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
   const reset = () => { setPreview(null); setDone(null) }
 
   return (
-    <section className="newdata" aria-labelledby="newdata-h">
+    <Fold title="New data" summary={follows ? `follows ${follows.path}` : 'add rows, or follow a file or folder'} open={open} onOpen={onOpen}><section className="newdata" aria-labelledby="newdata-h">
       <h3 id="newdata-h">Add new data</h3>
       <FileInput label="New file for this dataset" accept=".csv,.tsv,.txt,.parquet,.json" value={file}
         onChange={(f) => { setFile(Array.isArray(f) ? f[0] ?? null : f); reset() }} />
@@ -80,19 +82,20 @@ export function NewData({ datasetId, onProfile }: { datasetId: string; onProfile
       )}
       {done?.refresh && <RunProgress runId={done.refresh} />}
       {error && <Banner status="error" title="Could not add the data" description={error} collapsible={false} />}
-      <WatchSource datasetId={datasetId} onProfile={onProfile} />
-    </section>
+      <WatchSource datasetId={datasetId} onProfile={onProfile} onWatch={setFollows} />
+    </section></Fold>
   )
 }
 
 const POLL_MS = 5000 // shortcut: polls the watch status; the watcher itself runs in the backend whether or not this page is open
 
 /** Follow a local file or a folder where new exports land. The mode is asked once here, so a dropped file needs no click. */
-export function WatchSource({ datasetId, onProfile }: { datasetId: string; onProfile: (p: Profile) => void }) {
+export function WatchSource({ datasetId, onProfile, onWatch }: { datasetId: string; onProfile: (p: Profile) => void; onWatch?: (w: Watch | null) => void }) {
   const [watch, setWatch] = useState<Watch | null>(null)
   const [path, setPath] = useState('')
   const [mode, setMode] = useState<NewDataMode>('append')
   const [error, setError] = useState<string | null>(null)
+  useEffect(() => onWatch?.(watch), [watch])
   const changed = useRef<string | null | undefined>(undefined)
   const profileCb = useRef(onProfile)
   profileCb.current = onProfile

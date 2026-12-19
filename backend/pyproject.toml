@@ -11,6 +11,7 @@ dependencies = [
     "duckdb>=2.0.1",
     "fastapi>=0.166.0",
     "kaleido>=1.5.2",
+    "keyring>=25",
     "langchain-core>=1.9.3",
     "langchain-google-genai>=4.6.0",
     "langchain-groq>=1.2.1",

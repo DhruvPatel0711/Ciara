@@ -51,7 +51,9 @@ export type Profile = {
   reader: { kind: string; read_path: string }
   workbook?: { tables: WorkbookTable[]; selected: string }
 }
-export type DatasetSummary = { id: string; filename: string; row_count: number }
+export type DatasetSummary = { id: string; filename: string; row_count: number; duplicate?: boolean }  // duplicate: another file has the same contents
+/** A database connected in the app. Its password is never sent back. */
+export type DbConnection = { name: string; host: string; port: number; database: string; user: string; encrypted: boolean }
 export type Planner = { action: string; rules_said: string; envelope: { provider: string; model: string; latency_s?: number; sent: { columns: string[]; groups?: string[]; cell_values: boolean } } } | null
 export type Effect = { kind: string; value: number | null; ci_low?: number; ci_high?: number; ci_method?: string; standardized?: { name: string; value: number | null } }
 export type CompareRun = {
@@ -298,6 +300,11 @@ export const api = {
   startWatch: (id: string, path: string, mode: NewDataMode) => call<Watch>(`/api/datasets/${id}/watch`, { ...json({ path, mode }), method: 'PUT' }),
   stopWatch: (id: string) => call<{ stopped: boolean }>(`/api/datasets/${id}/watch`, { method: 'DELETE' }),
   checkWatch: (id: string) => call<Watch>(`/api/datasets/${id}/watch/check`, { method: 'POST' }),
+  deleteDataset: (id: string) => call<{ deleted: string }>(`/api/datasets/${id}`, { method: 'DELETE' }),
+  connections: () => call<DbConnection[]>('/api/sources/saved'),
+  testConnection: (c: DbConnection & { password: string }) => call<{ ok: true; tables: number }>('/api/sources/test', json(c)),
+  saveConnection: (c: DbConnection & { password: string }) => call<DbConnection>(`/api/sources/saved/${encodeURIComponent(c.name)}`, { ...json(c), method: 'PUT' }),
+  removeConnection: (name: string) => call<{ removed: string; stopped: number }>(`/api/sources/saved/${encodeURIComponent(name)}`, { method: 'DELETE' }),
   sources: () => call<string[]>('/api/sources'),
   tables: (source: string) => call<string[]>(`/api/sources/${encodeURIComponent(source)}/tables`),
   importTable: (source: string, table: string, mode: NewDataMode) =>

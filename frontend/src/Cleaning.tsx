@@ -4,6 +4,7 @@ import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
 import { Table, TableBody, TableCell as Td, TableRow as Tr } from '@astryxdesign/core/Table'
 import { Busy } from './Busy'
+import { Fold } from './Fold'
 import { cellText } from './format'
 import { api, type Fix, type Profile, type TransformPreview, type TransformStep } from './api'
 import { Count } from './motion'
@@ -86,8 +87,9 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
   const issues = profile.warnings.filter((w) => !INFO.has(w.code))
   const cancel = () => { setFix(null); setPreview(null) }
 
+  const summary = [issues.length ? `${issues.length} thing${issues.length === 1 ? '' : 's'} to check` : 'nothing to fix', applied.length && `${applied.length} step${applied.length === 1 ? '' : 's'} done`].filter(Boolean).join(', ')
   return (
-    <section className="cleaning" aria-label="Data checks and cleaning">
+    <Fold title="Cleaning" summary={summary} defaultOpen={issues.length > 0}><section className="cleaning" aria-label="Data checks and cleaning">
       {issues.length > 0 && (
         <Banner status="warning" collapsible={false} title={`${issues.length} thing${issues.length === 1 ? '' : 's'} to check in this file`}>
           <ul className="plain warning-list" aria-label="Data warnings">
@@ -166,6 +168,6 @@ export function Cleaning({ datasetId, profile, onProfile }: Props) {
           {replay && <p className="muted">{replay}</p>}
         </div>
       )}
-    </section>
+    </section></Fold>
   )
 }

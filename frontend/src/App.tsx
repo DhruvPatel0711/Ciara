@@ -25,7 +25,7 @@ import { RowQuality } from './RowQuality'
 import { Bar, Scroll } from './Scroll'
 import { YourWork } from './YourWork'
 import { Figure } from './Figure'
-import { FileIcon } from './FileIcon'
+import { FileList } from './FileList'
 import { BottomNav } from './BottomNav'
 import { parseHash, type Screen } from './route'
 import { TopBar } from './TopBar'
@@ -66,6 +66,7 @@ export default function App() {
   const [draft, setDraft] = useState('')  // a question sent back from the Board
   const [stamp, setStamp] = useState(0)  // bumped when the Board's tiles refresh, so the figures around them do too
   const [boardPick, setBoardPick] = useState<string | null>(null)
+  const [newData, setNewData] = useState(false)  // the New data part on Files is open
   const [toWatch, setToWatch] = useState(false)  // the Board's callout asked for the watch form
   const pane = useRef<HTMLElement>(null)
   const wide = useWide()
@@ -99,6 +100,7 @@ export default function App() {
 
   function added(d: DatasetSummary & { profile: Profile }) {
     setDatasets((ds) => [d, ...ds])
+    api.datasets().then(setDatasets).catch(() => {})  // which files are now copies of each other
     setActive(d)
     setError(null)
     setProfile(d.profile)
@@ -138,6 +140,15 @@ export default function App() {
     <FileInput label={label} mode="dropzone" accept={ACCEPT} value={null} isLoading={busy}
       description="CSV, TSV, Excel, Parquet or JSON, or a zip of them" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
   )
+  /** A deleted file leaves every screen; the labels of its copies are read again. */
+  function gone(id: string) {
+    setDatasets((ds) => ds.filter((d) => d.id !== id))
+    setThreads(({ [id]: _, ...rest }) => rest)
+    loaded.current.delete(id)
+    if (active?.id === id) { setActive(null); setProfile(null); setError(null) }
+    if (boardPick === id) setBoardPick(null)
+    api.datasets().then(setDatasets).catch(() => {})
+  }
   const asksAgain = twin && <SameFile twin={twin} busy={busy} onOpen={() => { setTwin(null); open(twin.existing, screen) }} onUpdate={() => update(twin)}
     onKeep={() => adding(async () => added(await api.keepBoth(twin.upload_sha256, twin.filename)))} onCancel={() => setTwin(null)} />
   const failed = error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>
@@ -168,11 +179,12 @@ export default function App() {
 
   useEffect(() => {  // the form is on the page only once the file's card is
     if (!toWatch || screen !== 'files' || !full) return
+    if (!newData) return setNewData(true)  // opened first: a folded form takes no focus
     const h = document.getElementById('watch-h')
     h?.scrollIntoView?.({ block: 'center' })
     h?.parentElement?.querySelector<HTMLElement>('input, button')?.focus({ preventScroll: true })
     setToWatch(false)
-  }, [toWatch, screen, full])
+  }, [toWatch, screen, full, newData])
 
   return (
     <div className="app">
@@ -213,16 +225,7 @@ export default function App() {
               {busy && <p className="working"><Busy activity="upload" /></p>}
               {asksAgain}
               {datasets.length > 0 && (
-                <ul className="file-list plain" aria-label="Your files">
-                  {datasets.map((d) => (
-                    <li key={d.id}>
-                      <button type="button" aria-current={active?.id === d.id ? 'true' : undefined} onClick={() => open(d)}
-                        title="Open in Chat">
-                        <FileIcon filename={d.filename} /><span>{d.filename}</span> <small>{d.row_count != null ? <><Count>{d.row_count.toLocaleString('en-IN')}</Count> rows</> : 'rows not counted yet'}</small>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
+                <FileList datasets={datasets} activeId={active?.id} onOpen={open} onDeleted={gone} />
               )}
               {failed}
               </div>
@@ -262,12 +265,12 @@ export default function App() {
                     </p>
                   )}
                   <Cleaning key={`${active.id}:${version}`} datasetId={active.id} profile={full} onProfile={setProfile} />
-                  <NewData key={'n' + active.id} datasetId={active.id} onProfile={(p) => {
+                  <NewData key={'n' + active.id} datasetId={active.id} open={newData} onOpen={setNewData} onProfile={(p) => {
                     setProfile(p)
                     setVersion((v) => v + 1)
                     setDatasets((ds) => ds.map((d) => (d.id === active.id ? { ...d, row_count: p.row_count } : d)))
                   }} />
-                  <DataCard profile={full} />
+                  <DataCard profile={full} ownScroll />
                 </div>
               )}
               </div>

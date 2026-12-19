@@ -1,4 +1,5 @@
 import uuid
+from collections import Counter
 from datetime import date
 from pathlib import Path
 
@@ -109,7 +110,8 @@ def add_dataset(stored: dict, background: BackgroundTasks, db: Session) -> dict:
 @router.get("")
 def list_datasets(db: Session = Depends(get_session)):
     rows = db.scalars(select(Dataset).order_by(Dataset.created_at.desc())).all()
-    return [{"id": d.id, "filename": d.filename, "row_count": d.row_count, "created_at": d.created_at} for d in rows]
+    copies = Counter(d.sha256 for d in rows)
+    return [{"id": d.id, "filename": d.filename, "row_count": d.row_count, "created_at": d.created_at, "duplicate": copies[d.sha256] > 1} for d in rows]
 
 
 @router.get("/{dataset_id}/profile")

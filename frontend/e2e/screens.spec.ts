@@ -39,7 +39,7 @@ test('every screen', async ({ page }, info) => {
   await shot(page, '01-shell-empty')
 
   await nav(page, 'Files')
-  await page.getByText('From a database').click()
+  await page.getByText('Connect a database').click()
   await shot(page, '02-dbimport')
 
   await upload(page, 'customers.csv')
@@ -84,6 +84,7 @@ test('every screen', async ({ page }, info) => {
   await shot(page, '08-tools-compare')
 
   await nav(page, 'Files')
+  await page.getByRole('button', { name: /^New data/ }).click()  // folded until you need it
   await page.getByRole('region', { name: 'Add new data' }).locator('input[type=file]').setInputFiles(more)
   await page.getByRole('radio', { name: /Append/ }).check()
   await page.getByRole('button', { name: 'Preview' }).click()
