@@ -15,6 +15,7 @@ from ..engine.calculate import indian_group, label_of
 from ..engine.overview import odd_values, quality
 from ..engine.pii import is_personal
 from ..engine.profile import qi
+from ..engine.segments import needs
 from ..engine.semantics import ends_in_id
 from ..engine.stats import StatsError
 from ..engine.together import finding, numbers
@@ -31,6 +32,9 @@ ASKS = [
     ("quality", re.compile(r"\b(anything|something|what s|what is|is there|are there|any|how much)\b.{0,16}\b(missing|wrong|empty|blank|duplicates?)\b|"
                            r"\bduplicate (rows|records)\b|\bcan i trust\b|\b(data|file) quality\b")),
     ("repeat", re.compile(r"\bwho\b.{0,16}\b(again|back|repeatedly)\b|\b(buy|buys|order|orders|come|comes|came) (again|back)\b|\brepeat (customers?|buyers?)\b")),
+    ("segments", re.compile(r"\b(customer|buyer|shopper|client) (groups?|segments?|types?)\b|\brfm\b|\b(segment|group) (my |our |the )?(customers|buyers|shoppers|clients)\b|"
+                            r"\b(best|lost|risky) (customers|buyers|shoppers|clients)\b|\b(customers|buyers|shoppers|clients)\b.{0,16}\b(at risk|losing|lost|gone quiet)\b|"
+                            r"\b(losing|lost)\b.{0,12}\b(customers|buyers|shoppers|clients)\b")),
     ("match", re.compile(r"\b(match|join|link|connect|combine|merge)\b.{0,40}\b(with|to)\b")),
     ("themes", re.compile(r"\b(complain|complaining|complaints? about|themes?|topics)\b|\bwhat (do|are|did) .{0,24}\b(say|saying|talk|talking|write)\b")),
     ("help", re.compile(r"\bwhat (can|could|should) (i|you|we)\b.{0,12}\b(ask|do|answer)\b|^help$")),
@@ -44,7 +48,7 @@ def read_request(question: str, last: AnalysisRun | None) -> dict | None:
     """The action a request names, or None. A question with its own split ('complaints by borough') stays a question."""
     q = " ".join(re.findall(r"[a-z0-9]+", question.lower()))
     for kind, rx in ASKS:
-        if not rx.search(q) or (kind in ("repeat", "full", "quality", "help") and SPLIT.search(q)):
+        if not rx.search(q) or (kind in ("repeat", "full", "quality", "help", "segments") and SPLIT.search(q)):
             continue
         if kind == "themes" and SPLIT.search(q):
             continue
@@ -63,6 +67,7 @@ STEPS = {
     "export": "Give you the file for your last answer.", "explain": "Say your last answer in simpler words.",
     "quality": "Count empty cells, unreadable rows and exact copies in this file.",
     "repeat": "Follow each customer from the first purchase and count who comes back.",
+    "segments": "Score every customer on how recently, how often and how much they bought, and count who is best, regular, new, at risk or lost.",
     "match": "Look for columns this file shares with your other files.", "themes": "Find the column that holds what people wrote.",
     "help": "List questions this file can answer.", "note": "Tell you what is needed first.",
 }
@@ -82,7 +87,7 @@ def note(db: Session, ds: Dataset, title: str, lines: list[str], links: list[dic
 
 
 def reply(db: Session, ds: Dataset, action: dict, as_of) -> dict:
-    return {"full": full, "dashboard": dashboard, "pin": pin, "export": export, "explain": explain, "quality": checkup, "repeat": repeat,
+    return {"full": full, "dashboard": dashboard, "pin": pin, "export": export, "explain": explain, "quality": checkup, "repeat": repeat, "segments": groups_of,
             "match": match, "themes": themes, "help": helped, "note": said}[action["action"]](db, ds, action, as_of)
 
 
@@ -92,7 +97,7 @@ def said(db, ds, action, as_of):
 
 def helped(db, ds, action, as_of):
     return note(db, ds, "Questions this file can answer", ["Press one, or type your own. You can change an answer afterwards: 'now by …', 'only 2026', 'as a pie'."],
-                options=["full analysis", *offered(ds.profile_json, as_of), "is anything missing or wrong?"])
+                options=["full analysis", *offered(ds.profile_json, as_of), *(["customer groups"] if not lacking(ds.profile_json) else []), "is anything missing or wrong?"])
 
 
 def about(db: Session, ds: Dataset, as_of) -> list[str]:
@@ -235,6 +240,22 @@ def repeat(db, ds, action, as_of):
             and any(m["id"] == "customers" for m in d.profile_json["candidate_metrics"]) and any(c["role"] == "timestamp" for c in d.profile_json["columns"])]
     more = [f"Your file {able[0]} has both."] if able else []
     return note(db, ds, "Who buys again cannot be read from this file", [f"It has no {lacks}. A customer and a date are both needed to see a second purchase.", *more], options=offered(ds.profile_json, as_of))
+
+
+def lacking(card: dict) -> list[str]:
+    """What customer groups need and this file does not have, in words."""
+    n = needs(card)
+    return [w for w, k in (("customer column", "customer"), ("date column", "date"), ("money column", "money")) if not n[k]]
+
+
+def groups_of(db, ds, action, as_of):
+    from .drivers import segments
+
+    if lacks := lacking(ds.profile_json):
+        return note(db, ds, "Customer groups cannot be read from this file", [f"It has no {' and no '.join(lacks)}. Groups need who bought, when and for how much."],
+                    options=offered(ds.profile_json, as_of))
+    step("computing", "Scoring every customer")
+    return segments(db, ds, action, as_of)
 
 
 def match(db, ds, action, as_of):

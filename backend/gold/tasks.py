@@ -1,4 +1,4 @@
-"""Gold pack: 60 tasks (research 1-10, gap_research §9 11-40). Each task builds its own seeded data, runs the real
+"""Gold pack: 61 tasks (research 1-10, gap_research §9 11-40). Each task builds its own seeded data, runs the real
 app (API through TestClient, or the engine for pieces the API does not expose) and checks against gold computed in
 gold/synth.py. A task marked `gap` covers a feature not built yet: it is run when it has a check, and reported as a
 known gap rather than a failure. Run: `uv run python -m gold` (from backend/)."""
@@ -1358,6 +1358,39 @@ def t60(env: Env):
     assert abs(sum(parts.values()) - (net(now) - net(then))) < 0.01
     assert all(not m["errors"] and all(m["checks"].values()) and "cause" not in m["sentence"].lower() for m in out["more"])
     return f"by {col}: {len(gold)} groups; orders and order value add up to the change"
+
+
+@task(61, "customer groups: sizes and sales per group match a Python recount of the recency, frequency and money scores")
+def t61(env: Env):
+    rows = synth.daily_sales(date(2025, 6, 1), date(2026, 11, 30), seed=61)
+    ds = env.upload("g61_groups.csv", synth.to_csv(rows, synth.SALES_COLUMNS))
+    out = env.ask(ds["id"], "customer groups").json()
+    who: dict = {}
+    for r in rows:
+        who.setdefault(r["customer_id"], []).append(r)
+    day = lambda r: date.fromisoformat(str(r["invoice_date"])[:10])  # noqa: E731
+    people = {c: {"first": min(map(day, rs)), "last": max(map(day, rs)), "days": len(set(map(day, rs))), "times": len({r["invoice_no"] for r in rs}),
+                  "spent": sum(map(synth.net, rs))} for c, rs in who.items()}
+
+    def score(key: str) -> dict:
+        vals = [round(p[key], 6) if key == "spent" else p[key] for p in people.values()]
+        return {c: min(5, int(sum(v < (round(p[key], 6) if key == "spent" else p[key]) for v in vals) / (len(vals) - 1) * 5) + 1) for c, p in people.items()}
+    r, f, m = score("last"), score("times"), score("spent")
+    end = max(p["last"] for p in people.values())
+    wait = median([(p["last"] - p["first"]).days / (p["days"] - 1) for p in people.values() if p["days"] > 1])
+    recent = min(p["last"] for c, p in people.items() if r[c] >= 4)
+    gold: dict = {}
+    for c, p in people.items():
+        g = ("Best" if r[c] >= 4 and f[c] >= 4 and m[c] >= 4 else "New" if r[c] >= 4 and p["first"] >= recent else
+             "Regular" if r[c] >= 3 or (end - p["last"]).days <= wait else "At risk" if f[c] >= 4 or m[c] >= 4 else "Lost")
+        n, s = gold.get(g, (0, 0.0))
+        gold[g] = (n + 1, s + p["spent"])
+    sizes = {x["customer_group"]: x["customers"] for x in out["result"]["rows"]}
+    money = {x["customer_group"]: x["spent"] for x in out["more"][0]["result"]["rows"]}
+    assert sizes == {g: n for g, (n, _) in gold.items()}, (sizes, gold)
+    assert all(abs(money[g] - s) < 0.01 for g, (_, s) in gold.items()), (money, gold)
+    assert not out["errors"] and all(out["checks"].values())
+    return f"{len(people)} customers in {len(gold)} groups"
 
 
 @task(40, "large CSV (GOLD_BIG_MB, 2048 for the 2 GB run) → DuckDB path, profile time, totals match, no OOM")
