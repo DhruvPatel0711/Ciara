@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { Drawer, DrawerHeader } from '@astryxdesign/core/Drawer'
@@ -144,18 +145,21 @@ export default function App() {
     <FileInput label={label} mode="dropzone" accept={ACCEPT} value={null} isLoading={busy}
       description="CSV, TSV, Excel, Parquet or JSON, or a zip of them" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
   )
+  const shut = () => { setActive(null); setProfile(null); setError(null) }
+  /** Take the file out of the question box. The file and its chat are kept; the words typed wait for the next file. */
+  const removeFromChat = (typed: string) => { flushSync(() => { setDraft(typed); shut() }); early.current?.focus(); early.current?.setSelectionRange(typed.length, typed.length) }
   /** A deleted file leaves every screen; the labels of its copies are read again. */
   function gone(id: string) {
     setDatasets((ds) => ds.filter((d) => d.id !== id))
     setThreads(({ [id]: _, ...rest }) => rest)
     loaded.current.delete(id)
-    if (active?.id === id) { setActive(null); setProfile(null); setError(null) }
+    if (active?.id === id) shut()
     if (boardPick === id) setBoardPick(null)
     api.datasets().then(setDatasets).catch(() => {})
   }
   const picker = <input ref={chooser} type="file" accept={ACCEPT} hidden aria-label="Add a file to ask about" onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = '' }} />
   /** The question box before there is a file to ask: what is typed waits in the box. */
-  const typeAhead = (hint: string) => <>{picker}<Composer value={draft} onChange={(v) => setDraft(v.slice(0, MAX))} placeholder={hint} max={MAX} box={early} filename={active?.filename} onAdd={() => chooser.current?.click()} onFile={onUpload} adding={busy} /></>
+  const typeAhead = (hint: string) => <>{picker}<Composer value={draft} onChange={(v) => setDraft(v.slice(0, MAX))} placeholder={hint} max={MAX} box={early} filename={active?.filename} onRemove={removeFromChat} onAdd={() => chooser.current?.click()} onFile={onUpload} adding={busy} /></>
   const connect = <Button label="Connect a database" icon={<Icon name="base" />} onClick={() => setDbOpen(true)} />
   /** A file may be dropped anywhere on the Files and Chat screens. */
   const drop = { 'data-over': over || undefined,
@@ -320,7 +324,7 @@ export default function App() {
                     {picker}
                     {busy && <p className="working"><Busy activity="upload" /></p>}
                     {asksAgain}{failed}
-                    <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.ready_questions ?? full.candidate_questions} onDelete={() => deleteChat(active.id)} filename={active.filename}
+                    <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.ready_questions ?? full.candidate_questions} onDelete={() => deleteChat(active.id)} filename={active.filename} onRemove={removeFromChat}
                       heading={<><h2>{active.filename} · <Count>{rowsText(full.row_count)}</Count> rows</h2>{!(wide && cardOpen) && <Button size="sm" label="Data card" onClick={() => (wide ? foldCard(true) : setSheet(true))} />}</>}
                       onAdd={() => chooser.current?.click()} onFile={onUpload} adding={busy}
                       thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}

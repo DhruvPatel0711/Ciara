@@ -28,12 +28,12 @@ type Props = {
   waiting?: string[]; onUnqueue?: (i: number) => void  // questions sent while one is worked on
   suggestions?: string[]; past?: string[]; placeholder?: string; max: number; box: Box
   tools?: ToolItem[]; onTool?: (key: string) => void
-  filename?: string; onAdd: () => void; onFile: (f: File) => void; adding?: boolean
+  filename?: string; onRemove?: (typed: string) => void; onAdd: () => void; onFile: (f: File) => void; adding?: boolean
   askFirst?: boolean; onAskFirst?: (on: boolean) => void
 }
 /** The question box. Enter sends, Shift+Enter adds a line, / lists the tools, up and down bring back earlier questions, Esc stops.
  *  It stays open for typing while Ciara works: what you send then waits its turn. */
-export function Composer({ value, onChange, onSend, busy = false, onStop, waiting = [], onUnqueue, suggestions = [], past = [], placeholder, max, box, tools = [], onTool, filename, onAdd, onFile, adding, askFirst, onAskFirst }: Props) {
+export function Composer({ value, onChange, onSend, busy = false, onStop, waiting = [], onUnqueue, suggestions = [], past = [], placeholder, max, box, tools = [], onTool, filename, onRemove, onAdd, onFile, adding, askFirst, onAskFirst }: Props) {
   const id = useId(), [at, setAt] = useState(0), [shut, setShut] = useState(false), [back, setBack] = useState(-1)  // back: how many questions ago, -1 for your own words
   // the mic adds what it hears to the words already in the box; it runs on this computer or not at all
   const [mic, setMic] = useState<'off' | 'on' | 'pack'>('off'), [note, setNote] = useState<string | null>(null), hush = useRef<(() => void) | null>(null)
@@ -84,7 +84,8 @@ export function Composer({ value, onChange, onSend, busy = false, onStop, waitin
           <button type="button" className="mini" aria-label="Add a file" title="Add a file" disabled={adding} onClick={onAdd}><Icon name="plus" /></button>
           {tools.length > 0 && <DropdownMenu button={{ label: 'Run a tool', size: 'sm', variant: 'ghost' }} hasChevron
             items={tools.map(([k, label, whyNot]) => ({ id: k, label, isDisabled: !!whyNot, description: whyNot ?? undefined, onClick: () => onTool?.(k) }))} />}
-          {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
+          {filename && <span className="file-chip" title="The file this chat asks about"><span>{filename}</span>
+            {onRemove && <button type="button" aria-label={`Remove ${filename} from this chat`} title="Remove from this chat. The file stays in Files." onClick={() => onRemove(value)}>✕</button>}</span>}
           <span className="end">
             {onAskFirst && <Switch label="Ask me first" size="sm" value={!!askFirst} onChange={onAskFirst} />}
             <button type="button" className="mini mic" aria-label={mic === 'on' ? 'Stop listening' : 'Speak your question'} title={mic === 'on' ? 'Stop listening' : 'Speak your question'} aria-pressed={mic === 'on'} onClick={speak}><Icon name="mic" /></button>

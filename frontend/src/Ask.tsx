@@ -30,8 +30,8 @@ const msg = (m: New<Msg>) => ({ ...m, id: `${Date.now().toString(36)}-${nextId++
 // V6: the analysis tools are composer actions; `tool` draws one tool's form inline in the thread, and its run returns
 // through `done` as a message.
 type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
-export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete, heading, onAdd, onFile, adding }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: ToolItem[]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void; heading?: ReactNode; onAdd?: () => void; onFile?: (f: File) => void; adding?: boolean }) {
+export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete, heading, onRemove, onAdd, onFile, adding }:
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: ToolItem[]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void; heading?: ReactNode; onRemove?: (typed: string) => void; onAdd?: () => void; onFile?: (f: File) => void; adding?: boolean }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
@@ -230,7 +230,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       <div ref={end} />
 
       <Composer value={question} onChange={(v) => setQuestion(short(v))} onSend={send} busy={busy !== null} onStop={stop} waiting={waiting} onUnqueue={(i) => setWaiting(waiting.filter((_, k) => k !== i))}
-        suggestions={ready} past={past} placeholder={peek ?? undefined} max={MAX} box={box} tools={tool ? tools : []} onTool={openTool} filename={filename}
+        suggestions={ready} past={past} placeholder={peek ?? undefined} max={MAX} box={box} tools={tool ? tools : []} onTool={openTool} filename={filename} onRemove={onRemove}
         onAdd={() => onAdd?.()} onFile={(f) => onFile?.(f)} adding={adding} askFirst={askFirst} onAskFirst={toggleAskFirst} />
     </section>
   )

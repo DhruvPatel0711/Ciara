@@ -430,8 +430,10 @@
 .composer .prompt textarea { display: block; min-height: 34px; max-height: min(9rem, 25dvh); padding: 6px 8px; field-sizing: content; }
 .composer .prompt footer { gap: 8px; margin-top: 6px; }
 .composer .prompt footer .end { flex: none; gap: 12px; margin-left: auto; }
-.composer .file-chip { display: block; flex: 0 1 auto; min-width: 0; }
-.composer .file-chip::before { display: inline-block; }
+.composer .file-chip { flex: 0 1 auto; min-width: 0; }
+.composer .prompt footer .file-chip span { min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; }
+.composer .prompt footer .file-chip button { display: grid; place-items: center; flex: none; width: 24px; height: 24px; margin: 0 -6px 0 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--color-text-secondary); font-size: 12px; }
+.composer .prompt footer .file-chip button:hover { background: var(--color-background-muted); color: var(--color-text-primary); }
 .composer .prompt footer .send { width: 36px; height: 36px; margin: 0; }
 .composer .prompt footer .send b { width: 12px; height: 12px; border-radius: 3px; background: currentColor; }
 .composer .prompt footer .mini { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--color-border-control); background: none; color: var(--color-text-primary); }
@@ -448,7 +450,7 @@
 .composer .commands li[aria-selected=true] { background: var(--color-accent-muted); }
 .composer .commands li[aria-disabled=true] { cursor: not-allowed; }
 .composer .commands li[aria-disabled=true] b, .composer .commands small { color: var(--color-text-secondary); font-weight: 400; }
-@media (max-width: 32rem) { .composer .file-chip, .composer footer [aria-haspopup] svg { display: none; } .composer .prompt footer, .composer .prompt footer .end { gap: 6px; } .composer footer [aria-haspopup] { flex: none; padding-inline: 4px; } }  /* the heading and the path at the top name the file */
+@media (max-width: 32rem) { .composer footer [aria-haspopup] svg { display: none; } .composer .prompt footer { display: grid; grid-template-columns: auto auto 1fr; } .composer .file-chip { order: -1; grid-column: 1 / -1; justify-self: start; max-width: 100%; } .composer .prompt footer .end { grid-column-end: -1; justify-self: end; } .composer .prompt footer, .composer .prompt footer .end { gap: 6px; } .composer footer [aria-haspopup] { flex: none; padding-inline: 4px; } }  /* the file has a line of its own above the buttons */
 .scrub .keys b { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
 
 /* The line at the top: logo, screen, file */
