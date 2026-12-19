@@ -10,6 +10,7 @@ import { Busy } from './Busy'
 import type { AskChat } from './Overview'
 import { RunProgress } from './RunProgress'
 import { Count, CountUp } from './motion'
+import { Scroll } from './Scroll'
 import { SegmentRing } from './viz'
 import { Figure } from './Figure'
 import { Chart, toModel } from './Chart'
@@ -70,7 +71,7 @@ function TileView({ tile, onRemove, onAsk }: { tile: Tile; onRemove: () => void;
   const state = tileState(tile)
   const ranked = last?.status === 'complete' ? rankedParts(tile) : null
   const table = last?.status === 'complete' && (
-        <Table density="compact">
+        <Scroll axis="x" label={`${tile.title}, every value`}><Table density="compact">
           <caption>{last.changes ? 'Changed since last run' : 'Values'}</caption>
           <TableHeader><Tr><Th>Value</Th>{last.changes && <Th className="n">Before{last.period_moved?.from ? ` (${last.period_moved.from})` : ''}</Th>}<Th className="n">Now{last.period_moved?.to ? ` (${last.period_moved.to})` : ''}</Th>{last.changes && <Th className="n">Change</Th>}</Tr></TableHeader>
           <TableBody>
@@ -81,7 +82,7 @@ function TileView({ tile, onRemove, onAsk }: { tile: Tile; onRemove: () => void;
               </Tr>
             ))}
           </TableBody>
-        </Table>
+        </Table></Scroll>
   )
   return (
     <article className="tile" aria-labelledby={`tile-${tile.id}`}>

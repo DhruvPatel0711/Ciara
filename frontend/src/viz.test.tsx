@@ -20,7 +20,7 @@ test('a number counts up in its own format and ends on the exact text; dates and
     const { container } = render(<><p><Count>₹16,53,115</Count></p><p><Count>2026-11-18</Count></p><p><Count>INV0042</Count></p></>)
     const [amount, date, code] = container.querySelectorAll('p')
     expect(amount.querySelector('.counting')!.textContent).toBe('₹0')
-    expect(amount.querySelector('.sr-only')!.textContent).toBe('₹16,53,115')  // a screen reader never hears the steps
+    expect(amount.querySelector('.hold > :not([aria-hidden])')!.textContent).toBe('₹16,53,115')  // a screen reader never hears the steps
     expect([date.textContent, code.textContent]).toEqual(['2026-11-18', 'INV0042'])
     act(() => { vi.advanceTimersByTime(1000) })
     expect(amount.innerHTML).toBe('₹16,53,115')

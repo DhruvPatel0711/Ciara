@@ -22,7 +22,9 @@
 .viz :is(button, summary, td, tr, i, em, svg, svg *, .fill, .flip, .slide, .bar, .keys li) { transition: opacity 160ms ease-out, transform 160ms ease-out, color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, stroke 160ms ease-out, stroke-width 160ms ease-out, box-shadow 160ms ease-out, scale 140ms ease-out; }
 @media (hover: hover) { .viz :where(button:hover:not(:disabled), summary:hover) { box-shadow: inset 0 0 0 99px color-mix(in oklab, currentColor 7%, transparent); } }
 .viz :where(button, summary):where(:focus-visible) { box-shadow: inset 0 0 0 99px color-mix(in oklab, currentColor 7%, transparent); }
-.viz :where(button[data-pick][aria-pressed=true]) { box-shadow: inset 0 0 0 2px var(--color-text-primary); font-weight: 600; }
+.viz :where(button[data-pick][aria-pressed=true]) { box-shadow: inset 0 0 0 2px var(--color-text-primary); }
+/* a picked or lit word looks bolder without getting wider, so nothing beside it moves */
+.viz :is(button[data-pick][aria-pressed=true]:not(.keys button), .folder th[aria-sort] button, .overlap .keys li[data-lit], .drop-menu li[aria-selected=true], .route [data-kept] text, .sheet td[aria-selected=true], .sheet td[data-from]) { -webkit-text-stroke: 0.4px currentColor; }
 .viz button:disabled { cursor: not-allowed; }
 /* Every button moves: up a little on hover or focus, down on press, and a short pop when it becomes the picked one.
    `scale` is its own property, so it adds to the transforms the components already use. */
@@ -45,7 +47,7 @@
 
 /* The ruler: i = every tick, b = the same ticks lit where you are (clipped, so it never drifts), u = a marker */
 .scroller { position: relative; min-width: 0; }
-.scroller > .view { overflow: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.scroller > .view { position: relative; overflow: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
 .scroller[data-axis=y] > .view, .scroller[data-axis=both] > .view { padding-right: 22px; }
 .scroller:not(:has(> .scrollbar[data-axis=y]:not([hidden]))) > .view { padding-right: 0; }  /* no ruler, no gutter */
 .scrollbar { position: absolute; cursor: grab; touch-action: none; }
@@ -112,17 +114,20 @@
 :where(.viz) .folder .tabs { display: flex; }
 .viz .tabs button { position: relative; padding: 10px 18px; border-radius: 14px 14px 0 0; color: var(--color-text-secondary); }
 .viz .tabs button[aria-pressed=false]:is(:hover, :focus-visible) { transform: translateY(-2px); color: var(--color-text-primary); }
-.viz .tabs button[aria-pressed=true] { background: var(--color-background-muted); color: var(--color-text-primary); font-weight: 600; box-shadow: none; }
+.viz .tabs button[aria-pressed=true] { background: var(--color-background-muted); color: var(--color-text-primary); box-shadow: none; }
 .viz .tabs button[aria-pressed=true]:not(:first-child)::before { content: ''; position: absolute; right: 100%; bottom: 0; width: 14px; height: 14px; background: radial-gradient(circle at 0 0, transparent 13.5px, var(--color-background-muted) 14px); }
-.viz .folder:has(.tabs button:first-child[aria-pressed=true]) table { border-top-left-radius: 0; }
+.viz .folder:has(.tabs button:first-child[aria-pressed=true]) .scroller { border-top-left-radius: 0; }
 :where(.viz) .tabs button[aria-pressed=true]::after { content: ''; position: absolute; left: 100%; bottom: 0; width: 14px; height: 14px; background: radial-gradient(circle at 100% 0, transparent 13.5px, var(--color-background-muted) 14px); }
 .viz .folder th { padding: 4px; }
 .viz .folder th button { padding: 5px 8px; border-radius: 8px; font-family: var(--font-family-body); font-weight: inherit; white-space: nowrap; }
 :where(.viz) .folder th span { display: inline-block; width: 1.2em; margin-left: 2px; text-align: center; }
-.viz .folder th[aria-sort] button { color: var(--color-text-primary); font-weight: 600; }
+.viz .folder th[aria-sort] button { color: var(--color-text-primary); }
 :where(.viz) .folder tbody tr:is(:hover, [data-lit]) { background: color-mix(in oklab, var(--color-accent) 14%, transparent); }
 :where(.viz) .folder tr:focus-visible { outline-offset: -2px; }
-:where(.viz) .folder table { border-radius: 14px; overflow: hidden; background: var(--color-background-muted); }
+/* every tab has the height of the longest one, up to 8 rows; more rows scroll inside, so a tab change moves nothing */
+:where(.viz) .folder .scroller { border-radius: 14px; overflow: hidden; background: var(--color-background-muted); }
+.folder .view { height: calc(2.9rem + var(--rows) * 2.36rem); }
+:where(.viz) .folder table { background: none; }
 :where(.viz) .folder tr:last-child td { border: 0; }
 :where(.viz) .records { display: grid; gap: 4px; }
 :where(.viz) .rec { position: relative; min-width: 0; }
@@ -154,7 +159,6 @@
 :where(.viz) .overlap button + button { margin-left: -22px; }
 .viz .overlap button[data-lit] { z-index: 2; transform: translateY(-3px); box-shadow: 0 6px 18px rgb(0 0 0 / 0.28); }
 .viz .overlap button[aria-pressed=true] { box-shadow: 0 0 0 3px var(--color-background-surface), 0 0 0 5px var(--color-text-primary); }
-:where(.viz) .overlap .keys li[data-lit] { font-weight: 700; }
 .viz .overlap .hatch { width: 100%; border: 1px solid #fff9; border-radius: 13px; background-image: repeating-linear-gradient(-45deg, #fff6 0 2px, transparent 2px 7px); }
 :where(.viz) .overlap button b { position: absolute; top: 8px; left: 8px; z-index: 1; padding: 5px 9px; border-radius: 10px; background: var(--color-background-surface); color: var(--color-text-primary); }
 :where(.viz) .ring { display: grid; gap: 16px; }
@@ -193,7 +197,6 @@
 .viz .drop-menu[data-open] ul { opacity: 1; transform: none; }
 :where(.viz) .drop-menu li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 0 10px; border-radius: 10px; color: var(--color-text-primary); cursor: pointer; transition: background-color 120ms ease-out; }
 :where(.viz) .drop-menu li[data-mark] { background: var(--color-background-muted); }
-:where(.viz) .drop-menu li[aria-selected=true] { font-weight: 600; }
 :where(.viz) .drop-menu li[aria-selected=false] svg { opacity: 0; }
 
 :where(.viz) .lolly { position: relative; display: flex; height: 280px; }
@@ -274,7 +277,6 @@
 :where(.viz) .route [data-path=off] text { fill: var(--color-text-secondary); }
 :where(.viz) .route path[data-path=on] { stroke: var(--color-accent); }
 .viz .route button[aria-pressed=true] { box-shadow: none; }
-:where(.viz) .route [data-kept] text { font-weight: 700; }
 :where(.viz) .route [data-kept] :is(circle, rect) { stroke: var(--color-text-primary); stroke-width: 6; }
 .viz .stop-card { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-top: 10px; padding: 12px 16px; border-radius: 12px; background: var(--color-background-muted); animation: fade-in 160ms ease-out; }
 :where(.viz) .stop-card dt { font-weight: 600; }
@@ -352,7 +354,7 @@
 :where(.viz) .sheet th { transition: background-color 160ms ease-out; }
 :where(.viz) .sheet th[data-lit] { background: var(--color-accent); color: var(--color-on-accent); }
 :where(.viz) .sheet td:focus-visible { outline-offset: -2px; }
-:where(.viz) .sheet td:is([aria-selected=true], [data-from]) { box-shadow: inset 0 0 0 2px var(--color-text-primary); font-weight: 600; }
+:where(.viz) .sheet td:is([aria-selected=true], [data-from]) { box-shadow: inset 0 0 0 2px var(--color-text-primary); }
 :where(.viz) .sheet td[data-from] { background: color-mix(in oklab, var(--color-accent) 22%, transparent); animation: flash 200ms ease-out 3; }
 @keyframes flash { from { background: var(--color-accent); } }
 @media (max-width: 44rem) {
@@ -375,6 +377,9 @@
 .viz .tally .ticks { min-height: 48px; }
 .viz .series:nth-of-type(3) path { stroke-dasharray: 6 5; }  /* two counts often run together: the dashes let the line below show */
 .counting { font-variant-numeric: tabular-nums; }
+.hold { display: inline-grid; }
+.hold > * { grid-area: 1 / 1; }
+.hold > :first-child { opacity: 0; }
 .centre { scrollbar-width: none; }  /* the ruler on the right shows the position */
 @media (min-width: 44.01rem) { .centre { padding-right: calc(var(--spacing-6) + 24px); } }  /* room for the ruler */
 .board-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-8); min-width: 0; }
@@ -394,7 +399,7 @@
 .glance-card h3, .sub { margin: 0; font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
 .sub { margin-bottom: var(--spacing-2); }
 .watch > * { max-width: 100%; }
-.glance-card > :last-child { flex: 1; align-content: center; }
+.glance-card > :last-child { flex: 1; align-content: start; }
 .row-quality { display: grid; gap: var(--spacing-5); }
 .viz .ring-plot b[data-long] { font-size: 19px; line-height: 1.5; }
 .viz .ring-rows .tile-chip { margin-right: 8px; font-weight: 400; }

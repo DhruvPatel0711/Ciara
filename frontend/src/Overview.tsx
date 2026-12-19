@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent
 import { api, type Overview as Data } from './api'
 import { Busy } from './Busy'
 import { Count } from './motion'
+import { Scroll } from './Scroll'
 import { HOVER_MS, Seg, Sr, arrows, money, num, on, short, usePick, vars } from './viz'
 
 type Metric = Data['metrics'][number]
@@ -16,11 +17,11 @@ export const Tile = ({ title, wide, ask, onAsk, children }: { title: string; wid
 function SidePanelBars({ metrics, months, averages }: { metrics: Metric[]; months: Data['months']; averages: Data['averages'] }) {
   const p = usePick(), [tab, setTab] = useState(metrics[0].name), m = metrics.find((x) => x.name === tab) ?? metrics[0]
   const values = months.map((x) => x.values[m.id]), max = Math.max(...values, 1), top = [...values].sort((a, b) => b - a).slice(0, Math.min(3, months.length - 1))
-  // The button goes away when pressed, so focus moves to the measure switch instead of being lost
+  // The button keeps its place while hidden, so picking a month moves nothing. It goes away when pressed, so focus moves to the measure switch instead of being lost
   const back = (e: MouseEvent) => { e.currentTarget.closest('.sidebars')!.querySelector<HTMLElement>('.seg [aria-pressed=true]')!.focus(); p.clear() }
   return <div className="sidebars">
     <aside><em>{p.at === null ? 'Monthly average' : monthText(months[p.at].month, true)}</em><dl>{metrics.map((x) => <div key={x.id}><dt>{x.name}</dt><dd><Count ms={p.at === null ? undefined : HOVER_MS}>{short(p.at === null ? averages[x.id] : months[p.at].values[x.id], x.format)}</Count></dd></div>)}</dl></aside>
-    <div><div className="bar-top">{p.kept !== null && <button type="button" className="chip" onClick={back}>Back to average</button>}<Seg className="seg" label="Measure" options={metrics.map((x) => [x.name] as const)} value={m.name} onPick={setTab} /></div>
+    <div><div className="bar-top"><button type="button" className="chip" style={{ visibility: p.kept === null ? 'hidden' : undefined }} onClick={back}>Back to average</button><Seg className="seg" label="Measure" options={metrics.map((x) => [x.name] as const)} value={m.name} onPick={setTab} /></div>
       <div className="tagged" role="group" aria-label="Months" data-picks="">{months.map((x, i) => { const n = values[i], best = top.includes(n)
         return <button key={x.month} {...p.item(i)}><span className="area" aria-hidden="true"><span key={m.id} className={best ? 'bar hatch' : 'bar'} style={{ height: `${Math.max(0, (n / max) * 84)}%` }}>{best && <b><Count>{short(n, m.format)}</Count></b>}</span></span><span aria-hidden="true">{monthText(x.month)}</span><Sr>{monthText(x.month, true)}, {m.name} {money(n, m.format)}</Sr></button> })}</div></div>
   </div>
@@ -56,9 +57,9 @@ function FolderTabs({ groups, metric, at, onTab }: { groups: Data['groups']; met
   const press = (col: number) => setSort(sort?.col !== col ? { col, dir: first(col) } : sort.dir === first(col) ? { col, dir: -first(col) } : null)
   const rows = sort ? [...group.rows].sort((a, b) => sort.dir * (sort.col ? Number(a[keys[sort.col]]) - Number(b[keys[sort.col]]) : a.name.localeCompare(b.name))) : group.rows
   return <div className="folder"><Seg className="tabs" label="Group by" options={groups.map((g) => [label(g.column)] as const)} value={tab} onPick={(k) => { onTab(groups.findIndex((g) => label(g.column) === k)); setSort(null) }} />
-    <table aria-label={`${metric.name} by ${group.column}`}><thead><tr data-picks="">{[tab, 'Rows', metric.name].map((h, c) => <th key={c} className={c ? 'n' : undefined} aria-sort={sort?.col === c ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
+    <div style={vars({ '--rows': Math.min(8, Math.max(...groups.map((g) => g.rows.length))) })}><Scroll key={group.column}><table aria-label={`${metric.name} by ${group.column}`}><thead><tr data-picks="">{[tab, 'Rows', metric.name].map((h, c) => <th key={c} className={c ? 'n' : undefined} aria-sort={sort?.col === c ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}>
       <button type="button" data-pick="" tabIndex={c === (sort?.col ?? 0) ? 0 : -1} onClick={() => press(c)} onKeyDown={(e) => { if (e.key === 'Escape') setSort(null); else arrows(e) }}>{h}<span aria-hidden="true">{sort?.col !== c ? '↕' : sort.dir === 1 ? '↑' : '↓'}</span></button></th>)}</tr></thead>
-      <tbody data-picks="">{rows.map((r, i) => <tr key={group.column + r.name} {...p.nav(i)}><td>{r.name}</td><td className="n"><Count>{num(r.rows)}</Count></td><td className="n"><Count>{money(r.value, metric.format)}</Count></td></tr>)}</tbody></table></div>
+      <tbody data-picks="">{rows.map((r, i) => <tr key={group.column + r.name} {...p.nav(i)}><td>{r.name}</td><td className="n"><Count>{num(r.rows)}</Count></td><td className="n"><Count>{money(r.value, metric.format)}</Count></td></tr>)}</tbody></table></Scroll></div></div>
 }
 
 /** 10. Pick a day of the week, see its total. One day is always picked: letting go returns to the best one. */

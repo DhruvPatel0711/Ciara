@@ -63,7 +63,8 @@ h1 { display: inline-flex; align-items: center; gap: var(--spacing-2); }
 
 /* the floating nav sits over the bottom of the screen; --nav-space is its height plus its offset, so the screen scrolls clear of it */
 .app { --top: 56px; --nav-space: calc(52px + 2 * var(--spacing-1-5) + 2px + var(--spacing-4)); }
-.centre { padding: var(--spacing-6) var(--spacing-6) calc(var(--spacing-6) + var(--nav-space) + env(safe-area-inset-bottom)); padding-top: var(--spacing-3); overflow: auto; }
+/* positioned, so hidden screen-reader text scrolls inside it. Without this it made the document taller than the window and the browser drew its own bar */
+.centre { position: relative; padding: var(--spacing-6) var(--spacing-6) calc(var(--spacing-6) + var(--nav-space) + env(safe-area-inset-bottom)); padding-top: var(--spacing-3); overflow: auto; }
 
 
 h2 { font-size: var(--font-size-2xl, 1.5rem); font-weight: var(--font-weight-medium); letter-spacing: -0.01em; line-height: 1.2; margin: 0 0 var(--spacing-4); overflow-wrap: anywhere; }
@@ -189,7 +190,7 @@ tr.bad td { color: var(--color-text-error); font-weight: var(--font-weight-semib
 .picks { list-style: none; padding: 0; margin: var(--spacing-2) 0 var(--spacing-3); }
 .picks li { padding: var(--spacing-1) 0; }
 
-.tile { display: grid; align-content: start; gap: var(--spacing-4); padding: var(--spacing-5); background: var(--color-background-surface); border-radius: var(--radius-container); }
+.tile { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--spacing-4); padding: var(--spacing-5); background: var(--color-background-surface); border-radius: var(--radius-container); }
 .tile > * { margin: 0; }
 .tile tr.changed td { background: var(--color-accent-muted); }
 .pin { margin: var(--spacing-1) 0 var(--spacing-2); }

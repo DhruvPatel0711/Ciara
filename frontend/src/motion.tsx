@@ -60,7 +60,8 @@ export function Count({ children, ms = ENTRANCE_MS, delay = 0 }: { children: Rea
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
   }, [text, still, ms, delay])
-  // While moving, screen readers get only the final value; once settled it is plain text
+  // While moving, screen readers get only the final value; once settled it is plain text. A lone number also holds its final width.
+  if (moving && !/\s/.test(text)) return <span className="hold"><span>{text}</span><span aria-hidden="true" className="counting" ref={(n) => { el.current = n; if (n) n.textContent = countAt(text, shown.current, 0) }} /></span>
   return moving
     ? <><span aria-hidden="true" className="counting" ref={(n) => { el.current = n; if (n) n.textContent = countAt(text, shown.current, 0) }} /><span className="sr-only">{text}</span></>
     : <>{text}</>

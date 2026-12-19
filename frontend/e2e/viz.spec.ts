@@ -165,8 +165,27 @@ test('the components in their screens', async ({ page }) => {
     await axe(page, 'settings')
     await shot(page, '12-settings')
     await dark.click()
+    await settled(page)
+    await page.evaluate("document.querySelector('[role=switch][aria-label=\"Dark mode\"]').click()")  // twice in a row: this used to crash the page
+    await page.waitForTimeout(200)
+    await page.evaluate("document.querySelector('[role=switch][aria-label=\"Dark mode\"]').click()")
+    await expect(dark).toHaveAttribute('aria-checked', String(was))
   })
   expect(problems).toEqual([])
+})
+
+test('the page never grows past the window while numbers count up', async ({ page }) => {
+  // counted in every frame: the browser's own bar used to flash and push everything sideways
+  await page.addInitScript(`window.__tall = []; (function tick() { const d = document.documentElement, m = document.getElementById('main'), gap = (e) => e.scrollWidth - e.clientWidth
+    if (d && m && (d.scrollHeight > innerHeight + 1 || gap(d) > 1 || gap(m) > 1)) window.__tall.push(location.hash + ' ' + d.scrollHeight + ' ' + gap(d) + ' ' + gap(m)); requestAnimationFrame(tick) })()`)
+  await page.goto('/')
+  await upload(page, 'india_sales.csv')
+  for (const screen of ['Chat', 'Files', 'Board', 'Links', 'Settings']) {
+    await nav(page, screen)
+    await page.waitForLoadState('networkidle')
+    await settled(page)
+  }
+  expect(await page.evaluate('[...new Set(window.__tall)]')).toEqual([])
 })
 
 for (const [width, height] of [[1440, 900], [1280, 600], [1024, 700], [800, 600], [390, 640]]) {
