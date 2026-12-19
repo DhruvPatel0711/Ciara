@@ -269,14 +269,21 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 
 /* V5 Chat (21st "Message Thread", "AI Suggestions", "Assistant Composer"): your questions right, Ciara's replies left,
    the composer closes the thread */
-.chat { max-width: 60rem; margin-inline: auto; }
+.chat { max-width: 76rem; margin-inline: auto; }
+.chat[data-over] { outline: 2px dashed var(--color-accent); outline-offset: 8px; border-radius: var(--radius-container); }
+.chat-start { max-width: 40rem; margin-inline: auto; }
+.same-file { padding: var(--spacing-4); border: 1px solid var(--color-accent); border-radius: var(--radius-container); background: var(--color-background-surface); }
+.same-file :is(h3, p) { margin: 0; overflow-wrap: anywhere; }
+.ask > .card-head { gap: var(--spacing-2) var(--spacing-3); }
+.ask > .card-head h2 { flex: 1 1 14rem; }
 /* W6 Chat: thread plus a data card pane (W4 measure: reading column ~672 px, side pane 384 px) */
 .chat.with-pane { max-width: none; display: grid; grid-template-columns: minmax(0, 52rem) 24rem; justify-content: center; gap: var(--spacing-6); align-items: start; }
 .card-pane { position: sticky; top: 0; padding: var(--spacing-4); border-radius: var(--radius-container); background: var(--color-background-surface); }
-.card-pane > h2 { margin: 0 0 var(--spacing-3); font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
+.card-pane > .card-head { margin-bottom: var(--spacing-3); }
+.card-pane h2 { margin: 0 0 var(--spacing-3); font-size: var(--text-heading-4-size); font-weight: var(--font-weight-semibold); }
 /* the last rows fade out instead of being cut through the middle */
 .card-pane > .scroller > .view { max-height: calc(100dvh - var(--top) - var(--nav-space) - 5rem); padding-bottom: 28px; mask: linear-gradient(#000 calc(100% - 28px), transparent); }
-.ask.chat-thread { margin-top: var(--spacing-6); }
+.ask.chat-thread { margin-top: 0; }
 .thread { display: grid; gap: var(--spacing-3); }
 .thread li + li { margin-top: 0; }
 .msg.from-you { justify-self: end; max-width: min(70%, 36rem); }
@@ -288,7 +295,7 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .bubble.ciara.plan { border: 1px solid var(--color-accent); }
 .msg > .bubble { margin-top: 0; }
 .bubble.ciara > p:only-child { margin: 0; }
-.composer { padding: var(--spacing-3) var(--spacing-4); border: 1px solid var(--color-border-emphasized);
+.composer { padding: var(--spacing-2) var(--spacing-4); border: 1px solid var(--color-border-emphasized);
   border-radius: var(--radius-container); background: var(--color-background-surface); }
 .composer .chips { margin-top: 0; }
 /* X1: the composer stays at the bottom of the chat while the thread scrolls; short windows let it scroll away */
@@ -307,6 +314,7 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 @media not ((min-width: 64rem) and (min-height: 48rem)) {
   .centre:has(.chat) { margin-bottom: calc(var(--nav-space) + env(safe-area-inset-bottom)); padding-bottom: var(--spacing-6); }
 }
+.composer.stack > .composer-foot { margin-top: var(--spacing-1); }
 .composer-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--spacing-3); }
 .file-chip { display: inline-flex; align-items: center; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px var(--spacing-2-5, 10px);
   border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: var(--font-size-sm); color: var(--color-text-secondary); }

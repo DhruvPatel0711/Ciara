@@ -221,13 +221,16 @@ export type Watch = { path: string; kind: 'file' | 'folder' | 'postgres'; mode: 
 export type Health = { status: string; db: string; llm_provider: string }
 
 /** The server's answer was no, with a reason and, for a question, others that would work. Anything else that throws is a fault. */
+export type Twin = { code: 'SAME_FILE' | 'SAME_NAME'; message: string; existing: DatasetSummary; upload_sha256: string; filename: string; can_update: boolean }
 export class Refusal extends Error {
   said: string
   options?: string[]
+  twin?: Twin  // an upload of a file you already have
   constructor(d: { code: string; message: string; options?: string[] }) {
     super(`${d.code}: ${d.message}`)
     this.said = d.message
     this.options = d.options
+    if (d.code === 'SAME_FILE' || d.code === 'SAME_NAME') this.twin = d as Twin
   }
 }
 
@@ -302,6 +305,8 @@ export const api = {
   upload: (file: File) => {
     const form = new FormData()
     form.append('file', file)
-    return call<DatasetSummary & { run_id: string; profile: Profile }>('/api/datasets', { method: 'POST', body: form })
+    return call<(DatasetSummary & { run_id: string; profile: Profile }) | { twin: Twin }>('/api/datasets?check=true', { method: 'POST', body: form })
+      .then((r) => { if ('twin' in r) throw new Refusal(r.twin); return r })  // a question, not a fault: the screen asks it
   },
+  keepBoth: (upload_sha256: string, filename: string) => call<DatasetSummary & { profile: Profile }>('/api/datasets/keep', json({ upload_sha256, filename })),
 }

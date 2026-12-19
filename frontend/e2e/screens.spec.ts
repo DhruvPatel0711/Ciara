@@ -22,6 +22,9 @@ async function openTool(page: Page, name: string) {
 async function upload(page: Page, name: string, path = sample(name)) {
   await page.getByRole('link', { name: 'Files', exact: true }).click()
   await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').first().setInputFiles(path)
+  const keep = page.getByRole('button', { name: /^(Keep both|Add as new)$/ })  // an earlier test may have added the same file
+  await expect(keep.or(page.getByRole('button', { name: 'Ask about this file' })).first()).toBeVisible({ timeout: 60_000 })
+  if (await keep.isVisible()) await keep.click()
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 

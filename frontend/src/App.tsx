@@ -6,7 +6,7 @@ import { EmptyState } from '@astryxdesign/core/EmptyState'
 import { FileInput } from '@astryxdesign/core/FileInput'
 import { Table, TableBody, TableCell as Td, TableHeader, TableHeaderCell as Th, TableRow as Tr } from '@astryxdesign/core/Table'
 import { cellText, typeText } from './format'
-import { api, type DatasetSummary, type Health, type Profile } from './api'
+import { api, Refusal, type DatasetSummary, type Health, type Profile, type Twin } from './api'
 import { Busy } from './Busy'
 import { Ask, type Msg } from './Ask'
 import { Cleaning } from './Cleaning'
@@ -16,6 +16,7 @@ import { DbImport } from './DbImport'
 import { NewData } from './NewData'
 import { Links } from './Links'
 import { RunProgress } from './RunProgress'
+import { SameFile } from './SameFile'
 import { TOOLS, Tools, whyNot, type Tool } from './Tools'
 import { Settings } from './Settings'
 import { Count, CountUp } from './motion'
@@ -57,6 +58,11 @@ export default function App() {
   const [threads, setThreads] = useState<Record<string, Msg[]>>({})
   const loaded = useRef(new Set<string>()), saved = useRef<Record<string, Msg[]>>({}), saving = useRef(Promise.resolve<unknown>(null))
   const [sheet, setSheet] = useState(false)
+  const [cardOpen, setCardOpen] = useState(() => localStorage.getItem('ciara.dataCard') !== 'off')
+  const foldCard = (open: boolean) => { setCardOpen(open); localStorage.setItem('ciara.dataCard', open ? 'on' : 'off') }
+  const [twin, setTwin] = useState<Twin | null>(null)  // an upload you already have: it waits for your choice
+  const [over, setOver] = useState(false)  // a file is being dragged over the chat
+  const chooser = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState('')  // a question sent back from the Board
   const [stamp, setStamp] = useState(0)  // bumped when the Board's tiles refresh, so the figures around them do too
   const [boardPick, setBoardPick] = useState<string | null>(null)
@@ -98,18 +104,28 @@ export default function App() {
     setProfile(d.profile)
   }
 
-  async function onUpload(file: File | undefined) {
-    if (!file) return
+  async function adding(fn: () => Promise<void>) {
     setBusy(true)
     setError(null)
     try {
-      added(await api.upload(file))
+      await fn()
+      setTwin(null)
     } catch (e) {
-      setError(String((e as Error).message))
+      const t = e instanceof Refusal ? e.twin : undefined
+      if (t) setTwin(t); else setError(String((e as Error).message))
     } finally {
       setBusy(false)
     }
   }
+  const onUpload = (file: File | undefined) => { if (file) { setTwin(null); adding(async () => added(await api.upload(file))) } }
+  const update = (t: Twin) => adding(async () => {
+    const r = await api.applyNewData(t.existing.id, t.upload_sha256, 'replace')
+    const d = { ...t.existing, row_count: r.profile.row_count }
+    setDatasets((ds) => ds.map((x) => (x.id === d.id ? d : x)))
+    setActive(d)
+    setProfile(r.profile)
+    setVersion((v) => v + 1)
+  })
 
   async function fullCardReady(id: string) {
     const p = await api.profile(id).catch(() => null)
@@ -122,6 +138,8 @@ export default function App() {
     <FileInput label={label} mode="dropzone" accept={ACCEPT} value={null} isLoading={busy}
       description="CSV, TSV, Excel, Parquet or JSON, or a zip of them" onChange={(f) => onUpload(Array.isArray(f) ? f[0] : f ?? undefined)} />
   )
+  const asksAgain = twin && <SameFile twin={twin} busy={busy} onOpen={() => { setTwin(null); open(twin.existing, screen) }} onUpdate={() => update(twin)}
+    onKeep={() => adding(async () => added(await api.keepBoth(twin.upload_sha256, twin.filename)))} onCancel={() => setTwin(null)} />
   const failed = error && <div className="failed"><Figure name="slip" /><Banner status="error" title="Could not read the file" description={error} collapsible={false} /></div>
   const chatId = active?.id
   useEffect(() => {
@@ -193,6 +211,7 @@ export default function App() {
                 <DbImport onImported={added} />
               </div>
               {busy && <p className="working"><Busy activity="upload" /></p>}
+              {asksAgain}
               {datasets.length > 0 && (
                 <ul className="file-list plain" aria-label="Your files">
                   {datasets.map((d) => (
@@ -264,26 +283,37 @@ export default function App() {
         {screen === 'links' && <Links datasets={datasets} onCreated={(d) => { setDatasets((ds) => [d, ...ds]); open(d) }} />}
         {screen === 'settings' && <Settings health={health} />}
         {screen === 'chat' && (!active
-          ? <EmptyState title="No file open" description="Open or upload a file on the Files screen." headingLevel={2} icon={<Figure name="drawer" />} />
-          : <section className={wide && full ? 'chat with-pane' : 'chat stack'} aria-label="Chat">
-              {error ? failed
+          ? <div className="chat-start stack">
+              <EmptyState title="Ask about a file" description="Add one here, or open one on the Files screen." headingLevel={2} icon={<Figure name="drawer" />} />
+              {dropzone('Add a file')}
+              {busy && <p className="working"><Busy activity="upload" /></p>}
+              {asksAgain}{failed}
+            </div>
+          : <section className={wide && full && cardOpen ? 'chat with-pane' : 'chat stack'} aria-label="Chat" data-over={over || undefined}
+              onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }}
+              onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false) }}
+              onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setOver(false); onUpload(e.dataTransfer.files[0]) }}>
+              {error && !full ? failed
                 : !full ? <>
                     <h2>{active.filename}</h2>
-                    <p className="working"><Busy activity="upload" /></p>
-                    <p className="muted">The data card is still being built on the Files screen.</p>
+                    {profile?.stage === 'preview' && profile.run_id ? <RunProgress key={profile.run_id} runId={profile.run_id} onEnd={() => fullCardReady(active.id)} /> : profile?.stage === 'failed'
+                      ? <Banner status="error" title="The full data card could not be built" description={profile.error?.message} collapsible={false} />
+                      : <p className="working"><Busy activity="upload" /></p>}
+                    <p className="muted">You can ask as soon as every row is read.</p>
                   </>
                 : <>
                   <div className="thread-col stack">
-                    <div className="card-head">
-                      <h2>{active.filename} · <Count>{rowsText(full.row_count)}</Count> rows</h2>
-                      {!wide && <Button label="Data card" onClick={() => setSheet(true)} />}
-                    </div>
+                    <input ref={chooser} type="file" accept={ACCEPT} hidden aria-label="Add a file to ask about" onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = '' }} />
+                    {busy && <p className="working"><Busy activity="upload" /></p>}
+                    {asksAgain}{failed}
                     <Ask key={full.reader.read_path} datasetId={active.id} draft={draft} onDraft={() => setDraft('')} suggestions={full.ready_questions ?? full.candidate_questions} onDelete={() => deleteChat(active.id)} filename={active.filename}
+                      heading={<><h2>{active.filename} · <Count>{rowsText(full.row_count)}</Count> rows</h2>{!(wide && cardOpen) && <Button size="sm" label="Data card" onClick={() => (wide ? foldCard(true) : setSheet(true))} />}</>}
+                      addFile={<Button size="sm" label="Add a file" isDisabled={busy} onClick={() => chooser.current?.click()} />}
                       thread={threads[active.id] ?? []} onThread={(f) => setThreads((t) => ({ ...t, [active.id]: f(t[active.id] ?? []) }))}
                       tools={TOOLS.map(([k, label]) => [k, label, whyNot(k, full)])}
                       tool={(t, done, close) => <Tools key={t} datasetId={active.id} profile={full} initial={t as Tool} onRun={done} onClose={close} />} />
                   </div>
-                    {wide ? <aside className="card-pane" aria-labelledby="pane-h"><h2 id="pane-h">Data card</h2><Scroll label="Data card details"><DataCard profile={full} /></Scroll></aside>
+                    {wide ? cardOpen && <aside className="card-pane" aria-labelledby="pane-h"><div className="card-head"><h2 id="pane-h">Data card</h2><Button size="sm" variant="ghost" label="Hide" onClick={() => foldCard(false)} /></div><Scroll label="Data card details"><DataCard profile={full} /></Scroll></aside>
                     : <Drawer isOpen={sheet} onOpenChange={setSheet} label="Data card" width={720}>
                       <DrawerHeader title="Data card" subtitle={active.filename} onOpenChange={setSheet} />
                       <div className="sheet-body stack"><DataCard profile={full} /></div>

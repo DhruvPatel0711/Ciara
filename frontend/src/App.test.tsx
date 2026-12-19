@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals())
 test('shows the upload prompt and no status dot in the header when API is down', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
   render(<App />)
-  expect(await screen.findByText('Open or upload a file on the Files screen.')).toBeTruthy()
+  expect(await screen.findByText('Add one here, or open one on the Files screen.')).toBeTruthy()
   expect(within(screen.getByRole('banner')).queryByRole('img', { name: /API/ })).toBeNull()
 })
 
@@ -17,7 +17,7 @@ test('opens on Files with the first-run screen when there are no files yet', asy
   vi.stubGlobal('fetch', vi.fn((path: string) => Promise.resolve({ ok: true, json: () => Promise.resolve(body[path] ?? []) })))
   const view = within(render(<App />).container)  // earlier tests' renders stay mounted in this file
   expect(await view.findByRole('heading', { name: 'Start with one sales file' })).toBeTruthy()
-  expect(view.queryByText('No file open')).toBeNull()
+  expect(view.queryByText('Ask about a file')).toBeNull()
 })
 
 test('marks personal columns as Masked in the column profile', async () => {

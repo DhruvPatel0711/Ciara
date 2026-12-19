@@ -413,7 +413,9 @@
 .viz .talk .answer { font-size: var(--font-size-lg); line-height: 1.6; }
 .viz .sheet .view { max-height: 24rem; }  /* a long table scrolls in its place, so the chart stays near */
 .viz .blob-btn[role=switch] { justify-content: center; width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--color-border-control); }
-.composer .prompt .box { padding: 0; border: 0; }
+/* one line that grows with the question, with the send button beside it */
+.composer .prompt .box { display: flex; align-items: end; gap: 8px; padding: 0; border: 0; }
+.composer .prompt textarea { flex: 1; min-height: 42px; max-height: 9rem; padding: 10px 0; field-sizing: content; }
 .scrub .keys b { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
 
 /* The line at the top: logo, screen, file */

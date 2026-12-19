@@ -32,8 +32,8 @@ const msg = (m: New<Msg>) => ({ ...m, id: `${Date.now().toString(36)}-${nextId++
 // V6: the analysis tools are composer actions; `tool` draws one tool's form inline in the thread, and its run returns
 // through `done` as a message.
 type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
-export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [key: string, label: string, whyNot?: string | null][]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void }) {
+export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete, heading, addFile }:
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [key: string, label: string, whyNot?: string | null][]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void; heading?: ReactNode; addFile?: ReactNode }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
@@ -164,6 +164,14 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
 
   return (
     <section className="ask chat-thread stack" aria-label="Ask a question">
+      <div className="card-head">{heading}
+        {onDelete && msgs.length > 0 && (leaving
+          ? <span className="row" role="group" aria-label="Delete this chat for good?">
+              <Button size="sm" variant="destructive" label="Delete for good" isDisabled={busy !== null} onClick={() => { setLeaving(false); onDelete() }} />
+              <Button size="sm" label="Keep it" onClick={() => setLeaving(false)} />
+            </span>
+          : <Button size="sm" variant="ghost" label="Delete chat" onClick={() => setLeaving(true)} />)}
+      </div>
       {msgs.length > 0 && (
         <ol className="thread plain" aria-label="Conversation">
           {msgs.map((m) => (
@@ -199,18 +207,13 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
         <PromptBox value={question} onChange={(v) => setQuestion(short(v))} onSend={() => ask()} busy={busy !== null} suggestions={ready} peek={peek} max={MAX} box={box} />
         <div className="composer-foot">
           {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
+          {addFile}
           {tool && tools.length > 0 && (
             <DropdownMenu button={{ label: 'Run a tool', size: 'sm', variant: 'secondary' }} hasChevron
               items={tools.map(([k, label, whyNot]) => ({ id: k, label, isDisabled: !!whyNot, description: whyNot ?? undefined,
                 onClick: () => openTool(k) }))} />
           )}
-          <Switch label="Ask me first" description="Always show the plan before anything runs" size="sm" value={askFirst} onChange={toggleAskFirst} />
-          {onDelete && msgs.length > 0 && (leaving
-            ? <span className="row" role="group" aria-label="Delete this chat for good?">
-                <Button size="sm" variant="destructive" label="Delete for good" isDisabled={busy !== null} onClick={() => { setLeaving(false); onDelete() }} />
-                <Button size="sm" label="Keep it" onClick={() => setLeaving(false)} />
-              </span>
-            : <Button size="sm" variant="ghost" label="Delete chat" onClick={() => setLeaving(true)} />)}
+          <Switch label="Ask me first" size="sm" value={askFirst} onChange={toggleAskFirst} />
         </div>
       </form>
     </section>

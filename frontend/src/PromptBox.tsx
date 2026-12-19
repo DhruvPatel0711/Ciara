@@ -25,7 +25,7 @@ export function PromptBox({ value, onChange, onSend, busy, suggestions, peek, ma
     else if (e.key === 'Escape' && !busy && suggestions.includes(value)) onChange('')
   }
   return <div className="viz"><div className="prompt">
-    <div className="box" aria-busy={busy}><textarea ref={box} rows={2} maxLength={max} aria-label="Ask about this file" placeholder={peek ?? `e.g. ${suggestions[0] ?? 'net sales by region last quarter'}`} value={value} readOnly={busy} onChange={(e) => onChange(e.target.value)} onKeyDown={key} />
-      <footer><span className="muted">{ready || busy ? 'Enter sends, Shift+Enter adds a line' : 'Type or pick a question'}</span><button type="submit" aria-label={busy ? 'Working' : 'Ask'} disabled={busy || !ready}>{busy ? <i /> : <Icon name="up" />}</button></footer></div>
+    <div className="box" aria-busy={busy}><textarea ref={box} rows={1} maxLength={max} aria-label="Ask about this file" placeholder={peek ?? `e.g. ${suggestions[0] ?? 'net sales by region last quarter'}`} value={value} readOnly={busy} onChange={(e) => onChange(e.target.value)} onKeyDown={key} title="Enter sends, Shift+Enter adds a line" />
+      <footer><button type="submit" aria-label={busy ? 'Working' : 'Ask'} disabled={busy || !ready}>{busy ? <i /> : <Icon name="up" />}</button></footer></div>
   </div></div>
 }

@@ -22,6 +22,9 @@ async function axe(page: Page, what: string) {
 async function upload(page: Page, name: string) {
   await page.getByRole('link', { name: 'Files', exact: true }).click()
   await page.getByRole('region', { name: 'Files' }).locator('input[type=file]').first().setInputFiles(sample(name))
+  const keep = page.getByRole('button', { name: /^(Keep both|Add as new)$/ })  // an earlier test may have added the same file
+  await expect(keep.or(page.getByRole('button', { name: 'Ask about this file' })).first()).toBeVisible({ timeout: 60_000 })
+  if (await keep.isVisible()) await keep.click()
   await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name.replace('.', '\\.')} · [\\d,]+ rows$`) })).toBeVisible({ timeout: 60_000 })
 }
 const nav = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click()
@@ -172,6 +175,44 @@ test('the components in their screens', async ({ page }) => {
     await expect(dark).toHaveAttribute('aria-checked', String(was))
   })
   expect(problems).toEqual([])
+})
+
+test('Chat takes a file, asks about one you already have, and folds the data card', async ({ page }) => {
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.goto('/')
+  await upload(page, 'customers.csv')
+  await nav(page, 'Chat')
+  const chat = page.getByRole('region', { name: 'Chat', exact: true }), files = () => page.evaluate("fetch('/api/datasets').then((r) => r.json()).then((x) => x.length)")
+  const before = await files()
+  await chat.getByLabel('Add a file to ask about').setInputFiles(sample('customers.csv'))
+  const twin = page.getByRole('group', { name: 'You already have this file' })
+  await expect(twin).toBeVisible({ timeout: 30_000 })
+  await axe(page, 'a file you already have')
+  expect(await files(), 'nothing is added before the answer').toBe(before)
+  await twin.getByRole('button', { name: 'Open it' }).click()
+  await expect(twin).toBeHidden()
+
+  const changed = { name: 'customers.csv', mimeType: 'text/csv', buffer: Buffer.from(`customer_id,segment,note_${Date.now()}\nC1,Gold,a\nC2,Silver,b\nC3,Gold,c\n`) }
+  await chat.getByLabel('Add a file to ask about').setInputFiles(changed)
+  await page.getByRole('group', { name: 'You already have a customers.csv' }).getByRole('button', { name: 'Add as new' }).click()
+  await expect(chat.getByRole('heading', { name: 'customers.csv · 3 rows' })).toBeVisible({ timeout: 30_000 })  // ready to ask, still in Chat
+  expect(await files()).toBe(Number(before) + 1)
+
+  const card = page.getByRole('complementary', { name: 'Data card' })
+  await card.getByRole('button', { name: 'Hide' }).click()
+  await expect(card).toBeHidden()
+  await shot(page, 'chat-folded')
+  await page.reload()
+  await nav(page, 'Files')
+  await page.getByRole('list', { name: 'Your files' }).getByRole('button', { name: /customers/ }).first().click()
+  await expect(chat.getByRole('button', { name: 'Data card' })).toBeVisible()  // the choice is remembered
+  await chat.getByRole('button', { name: 'Data card' }).click()
+  await expect(card).toBeVisible()
+
+  const box = chat.getByLabel('Ask about this file'), tall = async () => (await box.boundingBox())!.height, one = await tall()
+  expect(one).toBeLessThan(50)
+  await box.fill('one\ntwo\nthree')
+  expect(await tall()).toBeGreaterThan(one + 20)
 })
 
 test('the page never grows past the window while numbers count up', async ({ page }) => {
