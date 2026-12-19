@@ -1,4 +1,5 @@
 import uuid
+from datetime import date
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile
 from sqlalchemy import select
@@ -8,6 +9,7 @@ from ..config import settings
 from ..db import Dataset, SessionLocal, get_session
 from ..engine.ingest import store_upload
 from ..engine.profile import preview_file, preview_head, profile_file
+from ..engine.understand import offered
 from .runs import emit
 
 router = APIRouter(prefix="/api/datasets", tags=["datasets"])
@@ -79,4 +81,5 @@ def get_profile(dataset_id: str, db: Session = Depends(get_session)):
     ds = db.get(Dataset, dataset_id)
     if not ds:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Dataset not found"})
-    return ds.profile_json
+    card = ds.profile_json
+    return {**card, "ready_questions": offered(card, date.today())} if card and card.get("ready_questions") else card

@@ -18,7 +18,7 @@ from sqlalchemy import select
 from ..engine.analysis import AnalysisError, aggregate_metric, build_plan, compare_intent, find_metric, metric_contract, sql_expr
 from ..engine.calculate import calculate, calculate_claim
 from ..engine.joins import blocked_message, open_joined, related_columns
-from ..engine.profile import open_table
+from ..engine.profile import open_table, qi
 from ..engine.evidence import build_claim, derive, fmt, render_claim, stats_claim, validate_claim
 from ..engine.report import (box_figure, build_figure, calculate_figure, chart_spec, check_box_matches_table, check_chart_matches_table,
                              check_forecast_matches_table, forecast_figure, pie_figure)
@@ -31,7 +31,7 @@ from ..engine.planner import more_calculations, plan_question, refuse_question, 
 from ..engine.shapes import shape_sql
 from ..engine.sqlgate import SqlDenied, execute_readonly_sql
 from ..engine.stats import SRM_NAME, StatsError, run as stats_run, segment_reversal, srm_check
-from ..engine.understand import PERIOD, PIE, default_calculation, in_words, read_question, ready_questions, tokens
+from ..engine.understand import PERIOD, PIE, PLAIN, asks_time_without_dates, default_calculation, group_names, in_words, offered, read_question, tokens, versus
 from ..llm.router import PlannerUnavailable, plan_json
 from .relationships import view as view_rel
 from .runs import current_run, emit, step
@@ -389,7 +389,8 @@ def compare_core(db: Session, ds: Dataset, outcome: str, group: str, planner: di
         group_kind = "category"
     elif req.group in cols:
         g = cols[req.group]
-        group_kind = "numeric" if is_numeric_type(g["physical_type"]) and g["semantic_type"] not in ("identifier", "category", "boolean") else "category"
+        code = CODE_NAME.search(req.group) and (g.get("distinct") or 0) <= 12  # payment_type 1 to 5 names kinds of payment; 4 is not twice 2
+        group_kind = "numeric" if is_numeric_type(g["physical_type"]) and g["semantic_type"] not in ("identifier", "category", "boolean") and not code else "category"
         if group_kind == "category" and g["semantic_type"] == "identifier":
             raise AnalysisError("GROUP_IS_ID", f"'{req.group}' is an ID; group by a category instead.")
     else:
@@ -496,23 +497,23 @@ def dataset_or_404(db: Session, dataset_id: str) -> Dataset:
 
 CARD_OUTDATED = ("This file's data card was made by an older version of Ciara and no longer matches the file. "
                  "Upload the file again to use it.")
-def refused(db: Session, ds: Dataset, question: str, e: AnalysisError | StatsError, after: str | None = None) -> HTTPException:
+def refused(db: Session, ds: Dataset, question: str, e: AnalysisError | StatsError, as_of: date, after: str | None = None) -> HTTPException:
     """A question that got no answer is kept and counted like any other, and comes back with questions that would work."""
     db.rollback()
     db.add(AnalysisRun(id=str(uuid.uuid4()), question=question, status="refused", temperature=0, model_id="rules",
                        plan_json={"dataset_id": ds.id, "problem": {"code": e.code, "message": e.message}, "after": after}))
     db.commit()
-    return HTTPException(422, {"code": e.code, "message": e.message, "options": ways_on(question, e, ds.profile_json)})
+    return HTTPException(422, {"code": e.code, "message": e.message, "options": ways_on(question, e, ds.profile_json, as_of)})
 
 
-def ways_on(question: str, e: AnalysisError | StatsError, card: dict) -> list[str]:
+def ways_on(question: str, e: AnalysisError | StatsError, card: dict, as_of: date) -> list[str]:
     if e.code == "PERIOD_AMBIGUOUS":
         if m := re.search(r"\b(last|previous|this) year\b", question, re.I):
             return [question[: m.start()] + f"{m.group(1).lower()} {kind} year" + question[m.end():] for kind in ("calendar", "financial")]
         if m := re.search(r"\bq([1-4])\s+(20\d\d)\b", question, re.I):
             n, y = m.group(1), int(m.group(2))
             return [question[: m.start()] + x + question[m.end():] for x in (f"calendar Q{n} {y}", f"Q{n} FY{y}-{str(y + 1)[2:]}")]
-    return [] if e.code in ("QUESTION_REFUSED", "CARD_OUTDATED") else card.get("ready_questions") or ready_questions(card)
+    return [] if e.code in ("QUESTION_REFUSED", "CARD_OUTDATED") else offered(card, as_of)
 
 
 PLANNER_FALLBACK = {"METRIC_UNDEFINED", "COLUMN_NOT_FOUND", "NEEDS_CLARIFICATION"}
@@ -529,7 +530,7 @@ def run_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
             return {"kind": "plan", **save_plan(db, ds, req.question, as_of, p)}  # AI-read question on personal data: user approves first
         return finish(db, ds, req.question, execute(db, ds, p["action"], as_of, p["planner"]), p, as_of)
     except (AnalysisError, StatsError) as e:
-        raise refused(db, ds, req.question, e, req.after)
+        raise refused(db, ds, req.question, e, as_of, req.after)
 
 
 @router.post("/plan")
@@ -540,7 +541,7 @@ def plan_analysis(req: AnalysisRequest, db: Session = Depends(get_session)):
     try:
         p = plan_or_broad(db, ds, req.question, as_of, req.after)
     except AnalysisError as e:
-        raise refused(db, ds, req.question, e, req.after)
+        raise refused(db, ds, req.question, e, as_of, req.after)
     return save_plan(db, ds, req.question, as_of, p)
 
 
@@ -575,7 +576,7 @@ def approve_plan(plan_id: str, db: Session = Depends(get_session)):
         out = finish(db, ds, row.question, execute(db, ds, p["action"], as_of, p["planner"]), p, as_of)
     except (AnalysisError, StatsError) as e:
         emit(plan_id, "failed", f"{e.code}: {e.message}")
-        raise HTTPException(422, {"code": e.code, "message": e.message, "options": ways_on(row.question, e, ds.profile_json)})
+        raise HTTPException(422, {"code": e.code, "message": e.message, "options": ways_on(row.question, e, ds.profile_json, as_of)})
     except Exception:
         emit(plan_id, "failed", "Internal error")
         raise
@@ -609,7 +610,7 @@ def edit_plan(plan_id: str, req: PlanEdit, db: Session = Depends(get_session)):
         try:
             new = plan_or_broad(db, ds, question, as_of, p.get("after"))
         except AnalysisError as e:
-            raise refused(db, ds, question, e, p.get("after"))
+            raise refused(db, ds, question, e, as_of, p.get("after"))
     else:
         raise HTTPException(422, {"code": "PLAN_EDIT_INVALID", "message": "Send a new question, or new SQL for a SQL plan."})
     row.status = "edited"
@@ -637,9 +638,9 @@ CODE_NAME = re.compile(r"(type|id|code|class|category|kind|status|segment|channe
 class Unread(AnalysisError):
     """The rules could not read these words and the AI is not there to: answered with a default that says so."""
 
-    def __init__(self, words: list[str]):
+    def __init__(self, words: list[str], lead: str = ""):
         super().__init__("NEEDS_CLARIFICATION", "The question was not clear.")
-        self.words = [w for w in words if w not in BROAD_WORDS]
+        self.words, self.lead = [w for w in words if w not in BROAD_WORDS], lead  # `lead`: what is known to be in the way
 
 
 BROAD_WORDS = set("run full scale analysis analyse analyze analytic overview summary summarise summarize explore insight everything "
@@ -650,14 +651,40 @@ def plan_or_broad(db: Session, ds: Dataset, question: str, as_of: date, after: s
     return {**broad_or_plan(db, ds, question, as_of, after), "after": after}
 
 
+COMMON = set("day week month quarter year time date hour minute people person".split())  # words of any question ('how much do people tip'), not a wish for that column
+
+
+def names_in(filename: str, card: dict | None) -> set[str]:
+    return {t for n in [filename, *(c["name"] for c in (card or {}).get("columns", []))] for t in tokens(n)}
+
+
+def held_elsewhere(db: Session, ds: Dataset, words: list[str]) -> dict[str, list[str]]:
+    """Each word this file has no column for, with the uploaded files that do have one. The engine looks; the AI is not asked."""
+    known = names_in(ds.filename, ds.profile_json) | COMMON | {t for c in ds.profile_json["columns"] for v in group_names(c) for t in tokens(str(v["value"]))}  # 'South' is a group here
+    others = [(d.filename, names_in(d.filename, d.profile_json)) for d in db.scalars(select(Dataset).order_by(Dataset.created_at.desc()))
+              if d.id != ds.id and d.filename != ds.filename]
+    held = {w: files for w in dict.fromkeys(words) if w.isalpha() and not set(tokens(w)) & known and (files := list(dict.fromkeys(f for f, names in others if set(tokens(w)) & names)))}
+    look = [c["name"] for c in ds.profile_json["columns"] if c["role"] == "dimension" and c["semantic_type"] == "category" and 20 < c["distinct"] <= 5000 and not is_personal(c)]
+    if held and look:  # the card keeps 20 values a column: 'India' is in the covid file, and india_sales.csv is not the place to look
+        opener, columns, _ = table_opener(db, ds, "", {})
+        with duckdb.connect() as con:
+            opener(con)
+            for name in set(look) & columns:
+                for (v,) in con.execute(f"SELECT DISTINCT lower({qi(name)}::VARCHAR) FROM t WHERE lower({qi(name)}::VARCHAR) IN ({', '.join('?' * len(held))})", list(held)).fetchall():
+                    held.pop(v, None)
+                if not held:
+                    break
+    return held
+
+
 def missing_note(db: Session, ds: Dataset, words: list[str], by_ai: bool = False) -> str:
     """'This file has nothing called review', plus the uploaded file that does. Only for words no column carries."""
-    known = {t for n in [ds.filename, *(c["name"] for c in ds.profile_json["columns"])] for t in tokens(n)}
-    words = [w for w in dict.fromkeys(words) if not set(tokens(w)) <= known]
+    known = names_in(ds.filename, ds.profile_json)
+    words = [w for w in dict.fromkeys(words) if not set(tokens(w)) <= known and not w.isdigit()]
     if not words:
         return ""
-    has = {d.filename: None for d in db.scalars(select(Dataset).order_by(Dataset.created_at.desc())) if d.id != ds.id and d.filename != ds.filename
-           and any(set(tokens(w)) & {t for n in [d.filename, *(c["name"] for c in (d.profile_json or {}).get("columns", []))] for t in tokens(n)} for w in words)}
+    held = held_elsewhere(db, ds, words)
+    has = dict.fromkeys(f for files in held.values() for f in files)
     found = f" Your file {' and '.join(list(has)[:2])} may have it." if has else ""
     if len(words) > 1 and not by_ai:  # often another language or a longer wish, not missing data
         return f"Without the AI, Ciara could not read {', '.join(repr(w) for w in words[:4])}.{found}"
@@ -674,8 +701,9 @@ def broad_or_plan(db: Session, ds: Dataset, question: str, as_of: date, after: s
             raise
         asked = e
     card, related = ds.profile_json, related_for(db, ds)
-    if qs := card.get("candidate_questions"):
-        p, picked = plan_core(db, ds, qs[0], as_of), qs[0]
+    if card.get("candidate_questions"):
+        picked = offered(card, as_of)[0]
+        p = plan_core(db, ds, picked, as_of)
     else:
         cols = card["columns"]
         few = lambda c: 2 <= (c.get("distinct") or 0) <= 12  # noqa: E731  (a code or category: a group, never an outcome)
@@ -693,7 +721,7 @@ def broad_or_plan(db: Session, ds: Dataset, question: str, as_of: date, after: s
                  "assumptions": ["This shows an association, not a cause."], "steps": compare_steps(outcome, group)}
             picked = f"{outcome.replace('_', ' ')} across {group.replace('_', ' ')}"
     if isinstance(asked, Unread):
-        lead = missing_note(db, ds, asked.words) or "Your question was broad."
+        lead = asked.lead or missing_note(db, ds, asked.words) or "Your question was broad."
         p["broad"] = f"{lead} Ciara answered: {picked}. Ask for something narrower to change it."
     else:
         p["broad"] = f"Your question was broad ({asked.message}), so Ciara answered: {picked}. Ask for something narrower to change it."
@@ -831,7 +859,13 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
                           f"Show a model's forecast for the next {spec['horizon']} month(s) only if it beat that baseline; otherwise show "
                           "the baseline, labelled as untested."]}
     spec = None
-    if is_change(question):  # period-over-period: rules only, the planner has no change action
+    pair = None if compare_intent(question, ds.profile_json) else versus(question, ds.profile_json)
+    if pair:  # 'online vs store': two groups of one column, before 'vs' is read as two periods
+        read = read_question(pair[0], ds.profile_json, as_of, None, ds.filename)
+        if read["args"] and read["args"].group_by == pair[1]["column"]:
+            args = CalculateArgs.model_validate({**read["args"].model_dump(), "filters": [*(f.model_dump() for f in read["args"].filters), pair[1]]})
+            return calculate_plan(db, ds, args, read["notes"], question, related, as_of)
+    if not pair and is_change(question):  # period-over-period: rules only, the planner has no change action
         try:
             spec = build_change(question, ds.profile_json, as_of)
         except AnalysisError as e:
@@ -852,6 +886,8 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
                           "(the same period last year, when the data has it).",
                           "If the current period is not complete, compare every period on the same first days only.",
                           "Compute the percent changes in the engine; the sentence leads with the same period last year."]}
+    if asks_time_without_dates(question, ds.profile_json):  # known without the AI, which guesses here
+        raise Unread([], "This file has no date column, so it cannot show anything over time.")
     card = plan_card_for(ds.profile_json, related)
     pie = PIE.search(question.lower())
     tpl = shape_sql(question, ds.profile_json)  # skill S1.3: a common shape filled into a fixed SQL template
@@ -897,19 +933,28 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
         plan, envelope = plan_question(question, ds.profile_json, related, lambda s, u, sc: plan_json(s, u, sc, allow_cloud=cloud_ok),
                                        said, groups=not (personal and cloud_ok))  # a personal file's group names stay on this computer
     except AnalysisError as e:
-        if e.code == "PLAN_SCHEMA_INVALID" and isinstance(rules_error, Unread):  # an unusable plan is no plan: the default answers, and says so
-            raise rules_error
+        if e.code == "PLAN_SCHEMA_INVALID":
+            if isinstance(rules_error, Unread):  # an unusable plan is no plan: the default answers, and says so
+                raise rules_error
+            raise AnalysisError(e.code, missing_note(db, ds, list(held_elsewhere(db, ds, read["unread"])), by_ai=True) or e.message)
+        if e.code == "NEEDS_CLARIFICATION" and (held := held_elsewhere(db, ds, read["unread"])):  # the AI asks back; the engine knows which file has it
+            raise Unread([], missing_note(db, ds, list(held), by_ai=True))
         raise
     except PlannerUnavailable:
         if isinstance(rules_error, Unread):
             raise rules_error
         if not cloud_ok:
             raise AnalysisError("PII_CLOUD_BLOCKED", rules_error.message + " This file has personal data, so only the local model may plan it, "
-                                "and it is not running. Start Ollama, or ask in words the rules understand.")
-        raise AnalysisError(rules_error.code, rules_error.message + " (The AI planner is unavailable.)")
+                                "and it did not answer. Start Ollama and try again, or ask in words the rules understand.")
+        held = missing_note(db, ds, list(held_elsewhere(db, ds, read["unread"])), by_ai=True)
+        raise AnalysisError(rules_error.code, (held or rules_error.message) + " (The AI planner is unavailable.)")
     if envelope["provider"] != "ollama" and not cloud_ok:  # defence in depth: the router must not have gone to the cloud
         raise AnalysisError("PII_CLOUD_BLOCKED", "This file has personal data; a cloud model may not plan it.")
     log_consent(db, envelope, "plan a question (no rows)")
+    calc = plan.get("calc") or {}
+    by = next((c for c in ds.profile_json["columns"] if c["name"] == calc.get("group_by")), None)
+    if plan["action"] == "calculate" and calc.get("how") in ("avg", "median") and not calc["filters"] and by and by["role"] == "measure" and by["distinct"] > 50:
+        plan = {**plan, "action": "compare", "outcome": calc["column"], "group": by["name"]}  # 'do longer trips tip more?': two numbers, not 4,320 groups
     planner = {"action": plan["action"], "plan": plan, "envelope": envelope, "rules_said": rules_error.code}
     if plan["action"] == "compare":
         guard_group(db, ds, plan["group"], related)
@@ -927,7 +972,8 @@ def plan_core(db: Session, ds: Dataset, question: str, as_of: date, after: str |
     if planner["envelope"]["provider"] != "ollama" and not personal and action["action"] == "calculate":
         steps.append("Let the AI look at the totals and ask for up to two more calculations; each is checked the same way.")
     p = {"action": action, "planner": planner, "assumptions": assumptions, "steps": steps}
-    if note := missing_note(db, ds, [str(w)[:40] for w in plan.get("missing") or [] if set(tokens(str(w))) & set(tokens(question))], by_ai=True):  # the engine, not the AI, confirms that it is missing
+    missing = [str(w) for w in plan.get("missing") or [] if len(tokens(str(w))) <= 2 and set(tokens(str(w))) <= set(tokens(question)) - PLAIN]
+    if note := missing_note(db, ds, list(held_elsewhere(db, ds, read["unread"])) or missing, by_ai=True):  # the engine, not the AI, confirms that it is missing
         p["broad"] = f"{note} Ciara answered the closest question this file can."
         p["assumptions"] = [p["broad"], *assumptions]
     return p

@@ -61,6 +61,21 @@ def test_a_short_rate_limit_is_waited_out_and_a_long_one_is_not(net, monkeypatch
         assert router.plan_json("s", "u", {})[1]["provider"] == provider
 
 
+def test_a_half_minute_limit_is_waited_out_before_the_local_model(net, monkeypatch):
+    """Both clouds are out; Groq is free again in 20 s, which is sooner and better than the local model."""
+    slept = []
+    monkeypatch.setattr("time.sleep", slept.append)
+
+    def limited(req, timeout=None):
+        net.append(req.full_url)
+        if len(net) <= 2:
+            raise urllib.error.HTTPError(req.full_url, 429, "slow down", {"retry-after": "20"} if "groq" in req.full_url else {}, None)
+        return io.BytesIO(json.dumps({"choices": [{"message": {"content": "{}"}}]}).encode())
+    monkeypatch.setattr(urllib.request, "urlopen", limited)
+    assert router.plan_json("s", "u", {})[1]["provider"] == "groq" and 15 < slept[0] <= 20
+    assert ["groq" in h for h in net] == [True, False, True]
+
+
 def test_no_cloud_never_calls_gemini_or_groq(net):
     _, env = router.plan_json("s", "u", {}, allow_cloud=False)
     assert env["provider"] == "ollama"

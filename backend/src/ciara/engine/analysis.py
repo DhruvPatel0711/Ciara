@@ -149,7 +149,7 @@ def parse_intent(question: str, columns: set[str], metrics: list[dict] | None = 
     metric = find_metric(q, metrics) if metrics is not None else next((k for k, syn in SYNONYMS.items() if any(s in q for s in syn)), None)
     if not metric:
         known = ", ".join(m["name"].lower() for m in metrics or []) or "net sales"
-        raise AnalysisError("METRIC_UNDEFINED", f"I can't find a defined metric in the question. Known: {known}.")
+        raise AnalysisError("METRIC_UNDEFINED", "I can't find a defined metric in the question." + (f" Known: {known}." if metrics != [] else ""))
     rest = q
     for p in sorted(next((m.get("say") or [] for m in metrics or [] if m["id"] == metric), SYNONYMS.get(metric, [])), key=len, reverse=True):
         rest = re.sub(rf"\b{re.escape(p)}\b", " ", rest)
@@ -231,7 +231,8 @@ def refuse_forecast(question: str, card: dict, min_months: int | None = None) ->
         raise AnalysisError("FORECAST_NOT_SUPPORTED", "Forecasts are for one metric's monthly total; ask e.g. 'forecast net sales for the next 3 months'.")
     span = f" This file covers {n} month{'s' if n != 1 else ''}." if n is not None else " This file has no date column."
     raise AnalysisError("FORECAST_NOT_SUPPORTED", f"A forecast needs at least {need} months of history (24 to fit a seasonal model, 12 to test it "
-                        "against the same month last year)." + span + " Ask for the history instead, e.g. 'net sales by month' or 'net sales change last month'.")
+                        "against the same month last year)." + span + ("" if n is None else " Ask for the history instead, e.g. 'net sales by month' or 'net sales change last month'."
+                                                                                        if any(m["id"] == "net_sales" for m in card.get("candidate_metrics", [])) else " Ask for the history instead."))
 
 
 def build_plan(question: str, card: dict, as_of: date) -> tuple[AnalysisPlan, dict, list[str]]:

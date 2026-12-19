@@ -48,10 +48,17 @@ def plan_json(system: str, user: str, schema: dict, allow_cloud: bool = True, qu
         attempts.append(("gemini", settings.model_plan_fallback, "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", settings.google_api_key))
     if not quick:
         attempts.append(("ollama", settings.model_local, f"{settings.ollama_base_url}/v1/chat/completions", None))
-    errors = []
-    for provider, model, url, key in attempts:
+    errors, again = [], None
+    while attempts:
+        if again and attempts[0][0] == "ollama":  # the local model takes longer than this wait and plans worse (S1 bench)
+            attempts.insert(0, again[0])
+            time.sleep(max(0, again[1] - time.time()))
+            again = None
+        provider, model, url, key = attempts.pop(0)
         body = {"model": model, "temperature": 0, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                 "response_format": {"type": "json_schema", "json_schema": {"name": "plan", "schema": schema, "strict": True}}}
+        if provider == "ollama":
+            body["max_tokens"] = 600  # a plan takes under 200; at temperature 0 a small model can repeat itself until the timeout
         headers = {"Content-Type": "application/json", "User-Agent": "ciara/0.1"}  # Groq rejects urllib's default agent
         if key:
             headers["Authorization"] = f"Bearer {key}"
@@ -63,6 +70,8 @@ def plan_json(system: str, user: str, schema: dict, allow_cloud: bool = True, qu
             except urllib.error.HTTPError as e:  # a rate limit that clears in seconds is faster to wait out than the next model
                 wait = float(e.headers.get("retry-after") or 99) if e.code == 429 and not quick else 99
                 if wait > 10:
+                    if wait <= 30 and not any(e.startswith(provider) for e in errors):
+                        again = ((provider, model, url, key), time.time() + wait)
                     raise
                 time.sleep(wait)
                 r = urllib.request.urlopen(req, timeout=20)

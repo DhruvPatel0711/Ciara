@@ -12,7 +12,8 @@ from .analysis import AnalysisError
 from .pii import value_kind
 from .semantics import words_of
 from .sqlgate import SqlDenied, check_sql
-from .understand import PEOPLE, find_column, group_names
+from .periods import TIME_RE
+from .understand import DOWN, PEOPLE, find_column, group_names, tokens
 
 ACTIONS = ["calculate", "compare", "sql", "clarify"]
 
@@ -57,10 +58,11 @@ SYSTEM = """You plan; a deterministic engine calculates. Pick exactly ONE action
 - compare: is an outcome different across groups, or are two numbers related (outcome = a numeric column or a metric with
   "per_row": true, group = column). Ratios such as average order value are NOT compare: use calculate.
 - sql: only what the others cannot do, with ONE read-only DuckDB SELECT over table t using only the listed columns; no LIMIT needed.
+  A length of time between two date columns is date_diff('minute', a, b).
 - clarify: only when nothing in the file can answer any part of the question, or it asks for costs, profit or a forecast the file cannot give.
 Do not ask back when a sensible default exists: choose the most useful measure and group and answer. People misspell, mix languages and use
 other words for a column; pick the closest one. If the question names a thing the file does not have, put that
-word in missing (only words from the question) and still choose the closest useful calculation.
+word in missing (only words that name data, never question words or a misspelt column) and still choose the closest useful calculation.
 "before" holds the last questions and what was run. A short follow-up ("now by city", "only 2026") changes that calculation: keep the rest of it.
 Every condition in the question (only, without, above, in a place or year) must become a filter; never drop one.
 """ + CALC_RULES + """
@@ -95,6 +97,8 @@ def planner_card(card: dict, related: dict, groups: bool = True) -> dict:
         if c["role"] in SENSITIVE or c.get("data_class") in ("personal", "sensitive") or any(w.get("code") == "PII" for w in c.get("warnings", [])):
             hidden.add(c["name"])
             continue  # personal-looking columns are never sent, not even their names
+        if c["role"] == "measure" and re.fullmatch(r"column\d+", c["name"]):
+            continue  # a number with no header (often the row number a tool saved): the AI added it up as if it were sales
         entry = {"name": c["name"], "type": c["physical_type"], "meaning": c["semantic_type"], "role": c["role"],
                  **({"unit": c["unit"]} if c.get("unit") else {}), "null_pct": round(c["null_pct"], 1), "distinct": c["distinct"]}
         if c["semantic_type"] in ("currency", "count", "quantity", "percentage", "date", "datetime"):
@@ -117,7 +121,7 @@ def validate_plan(p: dict, card: dict, related: dict) -> dict:
         raise AnalysisError("NEEDS_CLARIFICATION", p.get("clarifying_question") or "Could you say which metric, period and grouping you mean?")
     if a == "compare":
         if (p.get("outcome") not in cols | summable(card)) or p.get("group") not in cols:
-            raise AnalysisError("PLAN_SCHEMA_INVALID", "Planner chose a column that does not exist.")
+            raise AnalysisError("PLAN_SCHEMA_INVALID", "The AI picked a column this file does not have.")
     if a == "calculate":
         p["calc"] = checked_calc(p.get("calc"), card, related)
     if a == "sql":
@@ -127,6 +131,35 @@ def validate_plan(p: dict, card: dict, related: dict) -> dict:
         except SqlDenied as e:
             raise AnalysisError(e.code, f"The planner's query was refused: {e.message}")
     return p
+
+
+def only_asked(calc: dict, question: str, last: dict) -> dict:
+    """The small local model fills every field: 'last month', 'lowest first' and filters nobody asked for (X4g, real files). What neither
+    the question nor the calculation before it says is taken out; the cloud models do not need this and read other languages better."""
+    q, number, said = question.lower(), re.search(r"\d", question), set(tokens(question))
+    asked = {"is": lambda f: any(set(tokens(v)) & said for v in f["values"]), "empty": lambda f: re.search(r"\b(empty|blank|missing|without|no|not|filled)\b", q)}
+    asked |= {"is_not": asked["is"], "not_empty": asked["empty"]}
+    out = {**calc, "filters": [f for f in calc.get("filters") or [] if f in (last.get("filters") or []) or asked.get(f["op"], lambda f: number)(f)]}
+    if not TIME_RE.search(q) and calc.get("period") != last.get("period"):
+        out["period"] = None
+    if calc.get("sort") == "asc" and not DOWN.search(q) and last.get("sort") != "asc":
+        out["sort"] = None
+    if not number:  # 'top 3' is the only way to ask for the rest to be left out
+        out["top"], out["rest"] = last.get("top"), last.get("rest")
+    return out
+
+
+def checked_filter(f: dict, card: dict) -> dict | None:
+    """The AI sees each column's range and at times copies it back as a filter: an edge of the range picks no rows, so it is dropped."""
+    c = next((c for c in card["columns"] if c["name"] == f["column"]), {})
+    if f["op"] in ("empty", "not_empty"):
+        return {**f, "values": []}
+    if c.get("semantic_type") in ("date", "datetime"):  # filters compare whole days
+        f = {**f, "values": [v[:10] for v in f["values"]]}
+    edge = [str(c.get(k))[: 10 if c.get("semantic_type") in ("date", "datetime") else None] for k in ("min", "max")]
+    if f["op"] in ("gt", "ge", "lt", "le") and f["values"] and str(f["values"][0]) in edge:
+        return None
+    return f
 
 
 def checked_calc(calc: dict | None, card: dict, related: dict) -> dict:
@@ -140,12 +173,16 @@ def checked_calc(calc: dict | None, card: dict, related: dict) -> dict:
             return name
         if c := find_column(name, cols):
             return c["name"]
-        raise AnalysisError("PLAN_SCHEMA_INVALID", f"Planner chose a column that does not exist: '{name}'.")
+        raise AnalysisError("PLAN_SCHEMA_INVALID", f"The AI picked a column this file does not have: '{name}'.")
     given = {k: v for k, v in (calc or {}).items() if v is not None}
+    ids = {m["id"] for m in card.get("candidate_metrics", [])}
+    if given.get("metric") and given["metric"] not in ids and given.get("how") and (c := find_column(given["metric"], cols)):
+        given["column"] = c["name"]  # a column put in the metric field: 'avg' says what to do with it
+        del given["metric"]
     for k in ("column", "group_by", "time_column"):
         if given.get(k):
             given[k] = column(given[k])
-    given["filters"] = [{**f, "column": column(f["column"])} for f in given.get("filters") or []]
+    given["filters"] = [g for f in given.get("filters") or [] if (g := checked_filter({**f, "column": column(f["column"])}, card))]
     if given.get("metric"):  # a metric id and how + column together: the metric is the checked definition
         if given.get("how") in ("avg", "median", "min", "max"):  # but a median of it is not its total: never swapped in silence
             raise AnalysisError("PLAN_SCHEMA_INVALID", f"The {given['how']} of the metric '{given['metric']}' is not defined; ask for it of one column.")
@@ -154,10 +191,13 @@ def checked_calc(calc: dict | None, card: dict, related: dict) -> dict:
         given.pop("column", None)
     if given.get("group_by"):  # one split at a time; the plan says in words what is left
         given.pop("grain", None)
+    by = next((c for c in cols if c["name"] == given.get("group_by")), {})
+    if by.get("role") == "primary_key" or by.get("role") == "measure" and by["distinct"] > 50 and given.get("how") not in ("avg", "median"):
+        del given["group_by"]  # one row a group, or one a number: nothing to compare
     if "top" in given:
         given["top"] = 5 if given["top"] < 2 else min(given["top"], 100)  # a winner is only named beside the groups it beat
-    if given.get("metric") and all(m["id"] != given["metric"] for m in card.get("candidate_metrics", [])):
-        raise AnalysisError("PLAN_SCHEMA_INVALID", f"Planner chose a metric this file does not have: '{given['metric']}'.")
+    if given.get("metric") and given["metric"] not in ids:
+        raise AnalysisError("PLAN_SCHEMA_INVALID", f"The AI picked a figure this file does not have: '{given['metric']}'.")
     if not (given.get("metric") or given.get("how")):
         given["how"] = "count"
     try:
@@ -219,6 +259,8 @@ def plan_question(question: str, card: dict, related: dict, call, before: list[d
     data = planner_card(card, related, groups)
     obj, envelope = call(SYSTEM, json.dumps({"question": question, "before": list(before), "data": data}, default=str), SCHEMA)
     envelope["sent"] = sent_of(data)
+    if envelope["provider"] == "ollama" and obj.get("calc"):
+        obj["calc"] = only_asked(obj["calc"], question, (before[-1].get("ran") or {}) if before else {})
     return validate_plan(obj, card, related), envelope
 
 

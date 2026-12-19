@@ -25,7 +25,7 @@ GRAINS = [(re.compile(r"\b(?:which|what|best|busiest|quietest|worst) (?:week ?)?
           (re.compile(r"\bover (?:the )?(?:time|months|years)\b|\btrends?\b|\b(?:are|is) (?:we|it|this|business) growing\b|\bgrowing\b"), "month")]
 ADVERB = {"daily": "day", "weekly": "week", "monthly": "month", "quarterly": "quarter", "yearly": "year"}
 DOWN = re.compile(r"\b(worst|lowest|least|fewest|bottom|smallest|quietest)\b")
-UP = re.compile(r"\b(best|highest|most|top|biggest|largest|busiest|max|maximum)\b")
+UP = re.compile(r"\b(best|highest|most|top|biggest|largest|busiest|max|maximum|popular|common)\b")
 CHART = re.compile(r"\b(?:pie|donut|doughnut|bar|line)? ?(?:chart|graph|plot|pie|donut|doughnut)s?\b|\bbars\b")
 PIE = re.compile(r"\b(pie|donut|doughnut)s?\b")
 FOLLOW = re.compile(r"^\s*(?:now|and|also|for|what about|how about|same|instead|only|just|make|as|by|in|but|then|show (?:it|that|this)|split)\b")
@@ -37,7 +37,7 @@ STOP = set("""a an the of in on at to for from with and or is are was were be be
 those there here by per each every across among split break down show give tell list see check look get want need would like can could please
 what which who whose where when how much many now also then just only instead same make as about chart graph table file data dataset whole all
 overall total number count value values amount wise split comes come came go got bring top bottom best worst most least highest lowest fewest
-biggest largest smallest busiest quietest s number between""".split()) - {"between", "bring", "who"}
+biggest largest smallest busiest quietest popular common s number between""".split()) - {"between", "bring", "who"}
 PEOPLE = re.compile(r"\b(user|customer|client|buyer|shopper|person|people|employee|staff|agent|manager|driver|owner|seller|salesperson|rep|member|"
                     r"patient|student|doctor|author|contact)\b.*\bname\b|\b(salesperson|employee|staff|agent|manager|driver|owner|rep|patient|student|doctor|author)\b")
 
@@ -48,6 +48,9 @@ def singular(w: str) -> str:
     if len(w) > 4 and re.search(r"(ss|sh|ch|x)es$", w):
         return w[:-2]
     return w[:-1] if len(w) > 3 and w.endswith("s") and not re.search(r"(ss|us|is)$", w) else w
+
+
+PLACE = re.compile(r"\b(lat|lng|lon|latitude|longitude|coordinate|bbl)\b")  # a spot on a map: its average says nothing
 
 
 PLAIN = STOP | {singular(w) for w in STOP}
@@ -128,9 +131,13 @@ def fix_spelling(q: str, card: dict) -> tuple[str, list[str]]:
     return re.sub(r"[a-z]+", near, q), notes
 
 
-def default_measure(card: dict, count: bool = False) -> dict:
-    """What to measure when the question does not say: the main money total, else orders, else customers, else rows."""
-    metrics = card.get("candidate_metrics", [])
+def default_measure(card: dict, count: bool = False, group: str | None = None) -> dict:
+    """What to measure when the question does not say: the main money total, else orders, else customers, else rows.
+    Never recipes by recipe name: with no more of them than groups, each group has about one."""
+    metrics, distinct = card.get("candidate_metrics", []), {c["name"]: c.get("distinct") or 0 for c in card["columns"]}
+    if group:
+        metrics = [m for m in metrics if m.get("kind") != "count_distinct" or distinct.get(m["columns"][0], 0) > distinct.get(group, 0)]
+    metrics = [m for m in metrics if m.get("kind") != "count_distinct" or not 0 < distinct.get(m["columns"][0], 0) <= 12 or card.get("row_count", 0) < 1000]  # 2 vendors on 3 million trips measure nothing
     order = [m["id"] for m in metrics if m.get("kind", "sum") == "sum" and not count] + ["order_count", "customers"]
     for mid in order:
         if any(m["id"] == mid for m in metrics):
@@ -158,9 +165,10 @@ def default_split(card: dict) -> dict:
 
 def default_calculation(card: dict) -> CalculateArgs:
     """The answer to a question that names nothing: any file has rows to count."""
-    split, measure = default_split(card), default_measure(card)
+    split = default_split(card)
+    measure = default_measure(card, group=split.get("group_by"))
     if measure == {"how": "count"} and "grain" in split:  # rows a month says little about a file of readings
-        num = next((c for c in card["columns"] if c["role"] == "measure" and not is_id(c) and not is_code(c["name"]) and numeric_col(c)), None)
+        num = next((c for c in card["columns"] if c["role"] == "measure" and not is_id(c) and not is_code(c["name"]) and not PLACE.search(words_of(c["name"])) and numeric_col(c)), None)
         measure = {"how": "avg", "column": num["name"]} if num else measure
     return CalculateArgs(**measure, **split)
 
@@ -178,7 +186,7 @@ def first_look(card: dict) -> list[CalculateArgs]:
     groups = [c for c in card["columns"] if groupable(c) and not is_personal(c) and not is_code(c["name"]) and not PEOPLE.search(words_of(c["name"]))
               and c["role"] == "dimension" and 2 <= (c.get("distinct") or 0) <= 50 and c.get("null_pct", 0) < 50 and c["name"] != main.group_by]
     number = next((c for c in card["columns"] if c["role"] == "measure" and numeric_col(c) and not is_id(c) and not is_code(c["name"]) and (c.get("distinct") or 0) > 2
-                   and not re.fullmatch(r"column\d+", c["name"]) and c["name"] not in str(measure)), None)
+                   and not re.fullmatch(r"column\d+", c["name"]) and not PLACE.search(words_of(c["name"])) and c["name"] not in str(measure)), None)
     out = [main]
     try:
         time_column_of(CalculateArgs(how="count", grain="month"), card)
@@ -206,6 +214,42 @@ def said(args: CalculateArgs, card: dict) -> str | None:
 def ready_questions(card: dict) -> list[str]:
     """Up to three questions to press, in words. Only ones the rules read back as the calculation they came from."""
     return [q for args in first_look(card) if (q := said(args, card))][:3]
+
+
+def offered(card: dict, as_of: date) -> list[str]:
+    """The card's questions to press. 'last quarter' is dropped when the file holds no rows there: it could only fail."""
+    qs, span = card.get("ready_questions") or card.get("candidate_questions") or ready_questions(card), parse_period("last quarter", as_of)
+    col = next((c for c in card["columns"] if c["role"] == "timestamp"), None)
+    held = col and col.get("max") and str(col["max"])[:10] >= span.start and str(col["min"])[:10] < span.end
+    return qs if held else [q.removesuffix(" last quarter") for q in qs]
+
+
+def asks_time_without_dates(question: str, card: dict) -> bool:
+    """'Are we growing?' on a file with no date column. A column called 'month' or 'day' can still be split by."""
+    if any(c["role"] == "timestamp" for c in card["columns"]):
+        return False
+    q, known = " ".join(re.findall(r"[a-z0-9]+", question.lower())), {t for c in card["columns"] for t in tokens(c["name"])}
+    hits = [m for rx in (PERIOD, *(rx for rx, _ in GRAINS), re.compile(r"\b(?:19|20)\d\d\b")) if (m := rx.search(q))]
+    return bool(hits) and not any(set(tokens(m.group())) & known for m in hits)
+
+
+def versus(question: str, card: dict) -> tuple[str, dict] | None:
+    """'average order value online vs store' -> ('average order value by channel', channel is Online or Store): two groups, not two periods."""
+    q = " ".join(re.findall(r"[a-z0-9]+", question.lower()))
+    if not re.search(r"\b(vs|versus|against|or)\b", q):
+        return None
+    for c in card["columns"]:
+        hits = []
+        for v in group_names(c) if groupable(c) else []:
+            text = " ".join(re.findall(r"[a-z0-9]+", str(v["value"]).lower()))
+            if len(text) > 3 and re.search(rf"\b{re.escape(text)}\b", q) or text and re.search(rf"\b{re.escape(text.upper())}\b", question):
+                hits.append((text, str(v["value"])))
+        if len(hits) > 1:
+            for text, _ in hits:
+                q = re.sub(rf"\b{re.escape(text)}\b", " ", q)
+            q = re.sub(r"\b(vs|versus|against|or|compare|compared|between)\b", " ", q)
+            return f"{' '.join(q.split())} by {label_of(c['name'])}".strip(), {"column": c["name"], "op": "is", "values": [v for _, v in hits]}
+    return None
 
 
 def time_filters(q: str, card: dict) -> tuple[str, list[dict], list[str]]:
@@ -301,12 +345,16 @@ def read_question(question: str, card: dict, as_of: date, last: CalculateArgs | 
 
     group = None
     if not out.get("grain"):
-        if m := re.search(r"\b(top|bottom|best|worst)\s+(\d{1,3})\b", q):
+        if m := re.search(r"\b(top|bottom|best|worst|which|what)\s+(\d{1,3})\b", q):
             out.update(top=min(max(int(m.group(2)), 1), 100), rest="drop")
             q = q[: m.start(2)] + q[m.end(2) + 1:]
+        for m in re.finditer(r"\b(?:which|what|by|per|each) ((product|item|sales|business|store|shop) )(\w+)", q):  # 'which product category': the category
+            if not find_column(m[2], cols, "group") and not find_column(f"{m[2]} {m[3]}", cols, "group") and find_column(m[3], cols, "group"):
+                q = q[: m.start(1)] + q[m.end(1):]
+                break
         q, group, said = take_column(q, "by|per|for each|in each|from each|of each|each|every|across|among|which|what", cols, "group")
         if not group:
-            q2, group, said = take_column(q, "top|bottom|best|worst|biggest|largest|smallest", cols, "group")
+            q2, group, said = take_column(q, "top|bottom|best|worst|biggest|largest|smallest|popular|common", cols, "group")
             if not group and (hit := take_column(q, "top|bottom|best|worst", cols, "any")) and hit[1] and is_id(hit[1]):
                 q2, group, said = hit  # 'top customers' ranks the ids
             q = q2
@@ -345,7 +393,7 @@ def read_question(question: str, card: dict, as_of: date, last: CalculateArgs | 
         if what := out.get("group_by") or out.get("grain"):
             notes.append(f"You did not say how to split it, so this is by {label_of(what)}.")
     if not measure:
-        measure = default_measure(card, count=bool(busy))
+        measure = default_measure(card, count=bool(busy), group=out.get("group_by"))
         if share and measure_of(CalculateArgs(**measure), card)["kind"] not in ("sum", "count"):
             measure = {"how": "count"}  # only what adds up has shares
         notes.append(f"You did not say what to measure, so this is {measure_of(CalculateArgs(**measure), card)['name'].lower()}.")
@@ -384,7 +432,7 @@ def read_measure(q: str, card: dict, notes: list[str], split: bool, filename: st
     if not ROWS.search(q):  # in Recipe Reviews.csv every row is a review
         files = tokens(filename.rsplit(".", 1)[0])
         for w in flat.split():
-            if len(w) >= 4 and w not in PLAIN and any(f.startswith(w) for f in files):
+            if len(w) >= 4 and w not in PLAIN and any(f.startswith(w) for f in files) and not re.search(rf"\b(for|about|of|in|during) {w}\b", flat):
                 notes.append(f"Each row of this file is read as one {w}.")
                 return {"how": "count"}, re.sub(rf"\b{w}\b", " ", flat)
     if counted:

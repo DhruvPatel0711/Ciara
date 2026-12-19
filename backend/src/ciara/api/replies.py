@@ -13,7 +13,10 @@ from ..engine.analysis import AnalysisError
 from ..engine.calculate import indian_group, label_of
 from ..engine.overview import quality
 from ..engine.pii import is_personal
-from ..engine.understand import first_look, ready_questions, title_of
+from ..engine.profile import qi
+from ..engine.semantics import ends_in_id
+from ..engine.understand import first_look, offered, title_of
+from ..tools.schemas import CalculateArgs
 from .runs import step
 
 BOARD = r"(?:dash ?board|board)\b"
@@ -81,12 +84,12 @@ def reply(db: Session, ds: Dataset, action: dict, as_of) -> dict:
 
 
 def said(db, ds, action, as_of):
-    return note(db, ds, action["title"], action["lines"], options=ready_questions(ds.profile_json))
+    return note(db, ds, action["title"], action["lines"], options=offered(ds.profile_json, as_of))
 
 
 def helped(db, ds, action, as_of):
     return note(db, ds, "Questions this file can answer", ["Press one, or type your own. You can change an answer afterwards: 'now by …', 'only 2026', 'as a pie'."],
-                options=["full analysis", *ready_questions(ds.profile_json), "is anything missing or wrong?"])
+                options=["full analysis", *offered(ds.profile_json, as_of), "is anything missing or wrong?"])
 
 
 def about(db: Session, ds: Dataset) -> list[str]:
@@ -205,11 +208,12 @@ def repeat(db, ds, action, as_of):
     able = [d.filename for d in db.scalars(select(Dataset)) if d.id != ds.id and "stage" not in (d.profile_json or {"stage": 1})
             and any(m["id"] == "customers" for m in d.profile_json["candidate_metrics"]) and any(c["role"] == "timestamp" for c in d.profile_json["columns"])]
     more = [f"Your file {able[0]} has both."] if able else []
-    return note(db, ds, "Who buys again cannot be read from this file", [f"It has no {lacks}, and both are needed to see a second purchase.", *more], options=ready_questions(ds.profile_json))
+    return note(db, ds, "Who buys again cannot be read from this file", [f"It has no {lacks}. A customer and a date are both needed to see a second purchase.", *more], options=offered(ds.profile_json, as_of))
 
 
 def match(db, ds, action, as_of):
     from .relationships import infer_relationships, view
+    from .work import on_table
 
     step("computing", "Comparing columns across your files")
     if not any(ds.id in (r.left_table_id, r.right_table_id) for r in db.scalars(select(Relationship))):
@@ -217,16 +221,23 @@ def match(db, ds, action, as_of):
     found = [view(r) for r in db.scalars(select(Relationship).order_by(Relationship.approved.desc(), Relationship.confidence.desc()))
              if ds.id in (r.left_table_id, r.right_table_id)][:4]
     if not found:
+        on_table(db, ds, lambda con, card: con.execute(f"SELECT {', '.join(qi(c['name']) for c in card['columns'])} FROM t LIMIT 0"))  # an outdated card was not compared at all: say that instead
         return note(db, ds, "No match found", [f"No column of {ds.filename} holds the same values as a column of your other files."], go="files")
     lines = [f"{r['left_filename']} and {r['right_filename']} share {r['left_column']}" + (", and you approved the link." if r["approved"] else ".") for r in found]
     return note(db, ds, "Files that can be matched", [*lines, "Open Links to check a match before it is used. After you approve it, ask by any column of the other file."], go="links")
 
 
 def themes(db, ds, action, as_of):
-    texts = [c["name"] for c in ds.profile_json["columns"] if not is_personal(c) and "VARCHAR" in c["physical_type"].upper()
-             and (c["semantic_type"] == "free_text" or re.search(r"\b(feedback|comment|comments|review|reviews|text|remark|remarks|message|complaint)\b", label_of(c["name"]).lower()))]
+    named = lambda c: re.search(r"\b(feedback|comment|comments|review|reviews|text|remark|remarks|message|complaint)\b", label_of(c["name"]).lower())  # noqa: E731
+    texts = [c["name"] for c in sorted(ds.profile_json["columns"], key=lambda c: not named(c)) if not is_personal(c) and not ends_in_id(c["name"])
+             and "VARCHAR" in c["physical_type"].upper() and (c["semantic_type"] == "free_text" or named(c))]
     if not texts:
-        return note(db, ds, "This file has no written answers", ["Themes need a column of comments or reviews."], options=ready_questions(ds.profile_json))
+        return note(db, ds, "This file has no written answers", ["Themes need a column of comments or reviews."], options=offered(ds.profile_json, as_of))
+    if next(c for c in ds.profile_json["columns"] if c["name"] == texts[0])["distinct"] * 5 <= (ds.row_count or 0):  # 195 complaint types on a million rows: already sorted into themes
+        from .analyses import execute
+
+        args = CalculateArgs(how="count", group_by=texts[0])
+        return execute(db, ds, {"action": "calculate", "args": args.model_dump(), "question": None, "notes": [f"'{label_of(texts[0])}' repeats the same words, so each is counted as it is."]}, as_of, None)
     return note(db, ds, f"People wrote in '{label_of(texts[0])}'", ["Press the button to group it into themes. A model on this computer drafts them, you check them, then every answer is counted."],
                 go="tool:codebook")
 

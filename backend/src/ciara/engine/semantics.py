@@ -30,7 +30,10 @@ def words_of(name: str) -> str:
 
 
 def name_has(name: str, kind: str) -> bool:
-    return re.search(TOKENS[kind], words_of(name)) is not None
+    words = words_of(name)
+    if kind == "currency":  # 'order total' and 'total amount' are money; 'total cases' counts cases
+        words = re.sub(r"\btotal (?!bill|charge|fare|fee|paid|spen[dt]|income|payment)(?=[a-z])", "", words)
+    return re.search(TOKENS[kind], words) is not None
 
 
 def ends_in_id(name: str) -> bool:
@@ -225,10 +228,13 @@ def candidate_metrics(cols: list[dict]) -> list[dict]:
                     "formula_ast": total(money[0]), "columns": [money[0]], "confidence": 0.6, "rationale": f"'{money[0]}' is the main money column"})
     money_metric = out[0] if out else None
     order_id = next((i for i in ids if re.search(r"invoice|order", i.lower())), next((i for i in ids if not CUSTOMER_RE.search(i)), None))
+    unique = {c["name"] for c in cols if c["role"] == "primary_key"}
+    what = re.sub(r"\b(unique|id|code|key|no|num|number|ref|column\d+)\b", " ", words_of(order_id or "")).split()  # ride_id counts rides, not orders
+    if order_id and not what and order_id not in unique:
+        order_id = None  # a bare 'code' that repeats says nothing about what it counts
     if order_id:
         is_order = bool(re.search(r"\b(invoice|order|bill|txn|transaction|receipt|sale|sales)\b", words_of(order_id)))
-        what = re.sub(r"\b(unique|id|code|key|no|num|number|ref)\b", " ", words_of(order_id)).split()  # ride_id counts rides, not orders
-        name = "Orders" if is_order or not what else f"{' '.join(what)}s".capitalize()
+        name = "Orders" if is_order else f"{' '.join(what)}s".capitalize() if what else "Records"  # a bare 'unique_key' says nothing about orders
         out.append({"id": "order_count", "name": name, "kind": "count_distinct", "format": "num", "unit": None,
                     "formula": f"count(distinct {order_id})", "say": ["orders", "invoices", "order count", "number of orders"] if name == "Orders" else [name.lower()],
                     "formula_ast": {"agg": "count_distinct", "expr": col(order_id)},
@@ -272,7 +278,7 @@ def candidate_metrics(cols: list[dict]) -> list[dict]:
     return out
 
 
-CARD_VERSION = 3  # raise it when a rule above changes, so saved cards are read again
+CARD_VERSION = 4  # raise it when a rule above changes, so saved cards are read again
 
 
 def upgrade_card(card: dict) -> dict | None:
@@ -281,7 +287,8 @@ def upgrade_card(card: dict) -> dict | None:
         return None
     cols = []
     for c in card["columns"]:
-        if is_numeric_type(c["physical_type"]) and c["semantic_type"] in ("quantity", "count") and (is_code(c["name"]) or ends_in_id(c["name"])):
+        if is_numeric_type(c["physical_type"]) and (
+                c["semantic_type"] in ("quantity", "count") and (is_code(c["name"]) or ends_in_id(c["name"])) or c["semantic_type"] == "currency" and not name_has(c["name"], "currency")):
             n = card["row_count"]
             try:
                 lo, hi = float(c["min"]), float(c["max"])

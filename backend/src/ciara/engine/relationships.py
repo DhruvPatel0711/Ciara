@@ -92,7 +92,9 @@ def infer(datasets: list[dict], derived: Path) -> list[dict]:
         for i, d in enumerate(datasets):  # every file opened once
             r = d["card"]["reader"]
             open_table(con, Path(r["read_path"]), r["kind"], derived, check_rows=False, name=f"d{i}")
-            views[d["id"]] = f"d{i}"
+            if {c["name"] for c in key_columns(d["card"])} <= {x[0] for x in con.execute(f"DESCRIBE d{i}").fetchall()}:
+                views[d["id"]] = f"d{i}"
+        datasets = [d for d in datasets if d["id"] in views]  # a card that no longer matches its file says so when opened; it must not stop the others
         keys = KeyCache(con)
         for left, right in combinations(datasets, 2):
             av, bv = views[left["id"]], views[right["id"]]
