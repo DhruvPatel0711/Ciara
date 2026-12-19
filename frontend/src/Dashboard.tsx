@@ -64,6 +64,7 @@ function rankedParts(tile: Tile) {
   }
 }
 
+const PIN = 'M9 4h6l-1 6 4 3v2H6v-2l4-3zM12 15v6'
 function TileView({ tile, onRemove, onAsk }: { tile: Tile; onRemove: () => void; onAsk?: AskChat }) {
   const last = tile.last
   const rows = last?.changes ?? Object.entries(last?.values ?? {}).map(([key, v]) => ({ key, old: null, new: v, delta: null, changed: false }))
@@ -88,7 +89,9 @@ function TileView({ tile, onRemove, onAsk }: { tile: Tile; onRemove: () => void;
     <article className="tile" aria-labelledby={`tile-${tile.id}`}>
       <div className="tile-head">
         <h3 id={`tile-${tile.id}`}>{tile.title} <small className="muted">{tile.kind} · {tile.runs} run{tile.runs === 1 ? '' : 's'}</small></h3>
-        <span className={`tile-chip ${state}`}>{CHIP[state]}</span>
+        <span className="tile-tools"><span className={`tile-chip ${state}`}>{CHIP[state]}</span>
+          <IconButton size="sm" variant="ghost" label={`Unpin ${tile.title}`} tooltip="Unpin" onClick={onRemove}
+            icon={<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PIN} /><path d="M4 4l16 16" /></svg>} /></span>
       </div>
       {tile.filename && <p className="follows">Follows <b>{tile.filename}</b></p>}
       {last && (
@@ -112,7 +115,6 @@ function TileView({ tile, onRemove, onAsk }: { tile: Tile; onRemove: () => void;
       <div className="row">
         {/* a tool's tile has settings instead of words, so it opens its file's chat with an empty box */}
         {onAsk && tile.filename && <Button size="sm" label={tile.ask ? 'Ask in Chat' : 'Open its file in Chat'} onClick={() => onAsk(tile.dataset_id, tile.ask ?? '')} />}
-        <Button size="sm" variant="ghost" label="Remove tile" onClick={onRemove} />
       </div>
     </article>
   )
@@ -130,6 +132,7 @@ export function Dashboard({ onRefreshed, onAsk, files = [], only, onOnly }: { on
     try { await fn() } catch (e) { setError((e as Error).message) }
   }
 
+  const [unpinned, setUnpinned] = useState<Tile | null>(null)  // the last one taken off, for Undo
   const [live, setLive] = useState<string | null>(null)  // a refresh started elsewhere (new data) that this page follows
   const seen = useRef<string | null | undefined>(undefined)
 
@@ -152,7 +155,7 @@ export function Dashboard({ onRefreshed, onAsk, files = [], only, onOnly }: { on
     <section aria-labelledby="dash-h" className="board stack">
       <div className="card-head">
       <h2 id="dash-h">{board?.name ?? 'Dashboard'}</h2>
-      {onOnly && files.length > 1 && <div className="board-file"><Selector label="Show" options={[{ value: ALL, label: 'All files' }, ...files.map((d) => ({ value: d.id, label: nameOf(d) }))]}
+      <div className="board-tools">{onOnly && files.length > 1 && <div className="board-file"><Selector label="Show" options={[{ value: ALL, label: 'All files' }, ...files.map((d) => ({ value: d.id, label: nameOf(d) }))]}
         value={only?.id ?? ALL} onChange={(v) => onOnly(!v || v === ALL ? null : v)} /></div>}
       {board && board.tiles.length > 0 && (
         <IconButton variant="primary" label="Refresh" icon={busy && !live ? <Busy activity="refresh" inline /> : <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3M20 5v6h-6" /></svg>}
@@ -165,12 +168,12 @@ export function Dashboard({ onRefreshed, onAsk, files = [], only, onOnly }: { on
             onRefreshed?.()
           } finally { setBusy(false) }
         })} />
-      )}
+      )}</div>
       </div>
       {board && board.tiles.length === 0 && <EmptyState title="Nothing pinned yet" description="Run an analysis, then use “Pin to dashboard”." icon={<Figure name="plinth" />} />}
       {board && board.tiles.length > 0 && !tiles.length && <p className="muted">Nothing pinned from {only!.filename} yet. Pin an answer in Chat, or type “make a dashboard” there.</p>}
       {tiles.length > 0 && (
-        <div className="stats" role="group" aria-label="Board summary">
+        <div className="stats" role="group" aria-label="Dashboard summary">
           <Stat label="Pinned tiles" value={tiles.length} />
           <Stat label="Values changed" value={tiles.reduce((n, t) => n + changedIn(t), 0)} />
           <Stat label="Tiles that changed" value={tiles.filter((t) => tileState(t) === 'changed').length} />
@@ -182,9 +185,13 @@ export function Dashboard({ onRefreshed, onAsk, files = [], only, onOnly }: { on
         act(async () => { setBoard(await api.dashboard()); onRefreshed?.() })
       }} /></>}
       {error && <p className="error" role="alert">{error}</p>}
+      {unpinned && <div className="undo" role="status"><span>Unpinned <b>{unpinned.title}</b>.</span>
+        <Button size="sm" label="Undo" onClick={() => act(async () => { await api.restoreTile(unpinned.id); setUnpinned(null); setBoard(await api.dashboard()) })} />
+        <Button size="sm" variant="ghost" label="Close" onClick={() => setUnpinned(null)} /></div>}
       {tiles.length > 0 && <div className="tiles">{tiles.map((t) => (
         <TileView key={t.id} tile={t} onAsk={onAsk} onRemove={() => act(async () => {
           await api.unpin(t.id)
+          setUnpinned(t)
           setBoard((b) => b && { ...b, tiles: b.tiles.filter((x) => x.id !== t.id) })
         })} />
       ))}</div>}

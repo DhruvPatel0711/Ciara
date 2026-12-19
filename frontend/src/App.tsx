@@ -65,7 +65,7 @@ export default function App() {
   const chooser = useRef<HTMLInputElement>(null)
   const [draft, setDraft] = useState('')  // a question sent back from the Board
   const [stamp, setStamp] = useState(0)  // bumped when the Board's tiles refresh, so the figures around them do too
-  const [boardPick, setBoardPick] = useState<string | null>(null)
+  const [boardPick, setBoardPick] = useState<string | null>(null)  // none: the Dashboard follows the open file
   const [newData, setNewData] = useState(false)  // the New data part on Files is open
   const [toWatch, setToWatch] = useState(false)  // the Board's callout asked for the watch form
   const pane = useRef<HTMLElement>(null)
@@ -89,6 +89,7 @@ export default function App() {
   async function open(d: DatasetSummary, to: Screen = 'chat') {
     go(to)
     setActive(d)
+    setBoardPick(null)
     setError(null)
     setProfile(null)
     try {
@@ -172,8 +173,8 @@ export default function App() {
     saving.current = saving.current.then(() => api.deleteChat(id)).catch((e) => setError((e as Error).message))
   }
   const full = profile && !profile.stage && active ? profile : null
-  const picked = datasets.find((d) => d.id === boardPick)  // the one file the Board shows; none: every file's tiles
-  const boardFile = picked ?? active ?? datasets[0]  // else the open file, or the newest one
+  const boardFile = datasets.find((d) => d.id === boardPick) ?? active ?? datasets[0]  // the open file, or the newest one
+  const picked = boardPick === 'all' ? undefined : boardFile  // none: every file's tiles
   const askChat = (id: string, question: string) => { const d = datasets.find((x) => x.id === id); if (d) { setDraft(question); open(d) } }
   const here = screen === 'board' ? boardFile : screen === 'chat' || screen === 'files' ? active : null  // Links and Settings are not about one file
 
@@ -279,7 +280,7 @@ export default function App() {
           </section>
         )}
         {screen === 'board' && <div className="board-page">
-          <Dashboard onRefreshed={() => setStamp((x) => x + 1)} onAsk={askChat} files={datasets} only={picked} onOnly={setBoardPick} />
+          <Dashboard onRefreshed={() => setStamp((x) => x + 1)} onAsk={askChat} files={datasets} only={picked} onOnly={(id) => setBoardPick(id ?? 'all')} />
           {boardFile && <Overview key={`${boardFile.id} ${stamp}`} datasetId={boardFile.id} filename={boardFile.filename} onAsk={askChat} />}
           {boardFile && <YourWork file={boardFile} onWatch={() => { setToWatch(true); open(boardFile, 'files') }} onAsk={askChat} />}
         </div>}

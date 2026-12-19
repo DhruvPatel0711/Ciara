@@ -146,7 +146,13 @@ ul.file-list > li + li { margin: 0; }
 .file-icon .mark { fill: none; stroke: color-mix(in oklab, var(--type) 70%, var(--color-text-primary)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .file-icon .band { fill: var(--type); }
 .file-icon text { fill: #fff; font: 700 9px var(--font-family-body); letter-spacing: 0.04em; }
-.files, .settings { max-width: 48rem; }
+.files { max-width: 48rem; }
+/* Settings: two columns of about the same height, so a laptop shows all of it at once */
+.settings { max-width: 72rem; }
+.settings > h2 { margin-bottom: var(--spacing-3); }
+.settings-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--spacing-4); align-items: start; }
+.settings-side { display: grid; gap: var(--spacing-4); }
+@media (min-width: 60rem) { .settings-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); } .settings .set-row { padding: var(--spacing-2) 0; } .settings .set-group p { margin: 0; } }
 
 .warnings { list-style: none; padding: var(--spacing-3) var(--spacing-4); margin: 0 0 var(--spacing-4); background: var(--color-warning-muted); border-radius: var(--radius-element); font-size: var(--font-size-sm); }
 .warnings li + li { margin-top: var(--spacing-1); }
@@ -343,7 +349,10 @@ section > [role=status], .cleaning > * + * { margin-top: var(--spacing-3); }
 .stat-value { font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); font-variant-numeric: tabular-nums; }
 .stat-label { font-size: var(--font-size-sm); color: var(--color-text-secondary); }
 .tile-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spacing-2); }
-.tile-head h3 { margin: 0; }
+.tile-head h3 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.tile-tools { flex: none; display: inline-flex; align-items: center; gap: var(--spacing-1); }
+.board-tools { display: flex; align-items: flex-end; gap: var(--spacing-3); margin-left: auto; min-width: 0; }
+.undo { display: flex; flex-wrap: wrap; align-items: center; gap: var(--spacing-2); padding: var(--spacing-2) var(--spacing-4); border: 1px solid var(--color-border-emphasized); border-radius: var(--radius-element); background: var(--color-background-surface); overflow-wrap: anywhere; }
 .tile-head h3::first-letter { text-transform: uppercase; }  /* the title is the question as typed */
 /* W6 Board: tiles fill the width (one per row up to ~76rem, then two); a wide tile puts its values beside the chart */
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 38rem), 1fr)); gap: var(--spacing-4); }

@@ -178,9 +178,27 @@ def unpin(tile_id: str, db: Session = Depends(get_session)):
     tile = db.get(DashboardTile, tile_id)
     if not tile:
         raise HTTPException(404, {"code": "NOT_FOUND", "message": "Tile not found"})
+    UNPINNED[tile_id] = {c.key: getattr(tile, c.key) for c in DashboardTile.__table__.columns}
+    for old in list(UNPINNED)[:-20]:
+        del UNPINNED[old]
     db.delete(tile)
     db.commit()
     return {"removed": tile_id}
+
+
+UNPINNED: dict[str, dict] = {}  # for Undo, until Ciara stops. shortcut: in memory; keep a removed_at column if Undo must survive a restart
+
+
+@router.post("/tiles/{tile_id}/restore")
+def restore(tile_id: str, db: Session = Depends(get_session)):
+    """Undo an unpin: the same tile with its history, in its old place."""
+    row = UNPINNED.pop(tile_id, None)
+    if not row or not db.get(Dataset, row["dataset_id"]):
+        raise HTTPException(404, {"code": "NOT_FOUND", "message": "This tile cannot come back. Pin the answer again."})
+    tile = DashboardTile(**row)
+    db.add(tile)
+    db.commit()
+    return view(tile, db.get(Dataset, tile.dataset_id))
 
 
 @router.post("/refresh")

@@ -86,3 +86,18 @@ def test_price_volume_tile_replays(client):
     assert tile["kind"] == "decomposition" and tile["last"]["values"]["change"] == run.json()["result"]["totals"]["change"]
     t = next(x for x in client.post("/api/dashboard/refresh").json()["tiles"] if x["id"] == tile["id"])
     assert t["last"]["status"] == "complete" and all(c["delta"] == 0 for c in t["last"]["changes"])
+
+
+def test_unpin_can_be_undone_with_its_history_and_place(client):
+    ds = client.post("/api/datasets", files={"file": ("undo.csv", CSV, "text/csv")}).json()["id"]
+    for q in ("net sales by region", "net sales by channel"):
+        run = client.post("/api/analyses", json={"dataset_id": ds, "question": q}).json()
+        assert client.post("/api/dashboard/tiles", json={"run_id": run["run_id"]}).status_code == 200
+    client.post("/api/dashboard/refresh")
+    before = client.get("/api/dashboard").json()["tiles"]
+    first = next(t for t in before if t["dataset_id"] == ds)
+    client.delete(f"/api/dashboard/tiles/{first['id']}")
+    assert first["id"] not in [t["id"] for t in client.get("/api/dashboard").json()["tiles"]]
+    assert client.post(f"/api/dashboard/tiles/{first['id']}/restore").status_code == 200
+    assert client.get("/api/dashboard").json()["tiles"] == before and first["runs"] == 2
+    assert client.post(f"/api/dashboard/tiles/{first['id']}/restore").status_code == 404  # only once

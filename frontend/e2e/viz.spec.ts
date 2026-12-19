@@ -107,7 +107,7 @@ test('the components in their screens', async ({ page }) => {
   })
 
   await test.step('Board: pills, overview, your questions', async () => {
-    await nav(page, 'Board')
+    await nav(page, 'Dashboard')
     await page.getByRole('group', { name: /share of the total/ }).first().getByRole('button').first().click()
     await settled(page)
     await shot(page, '7-tile')
@@ -135,34 +135,37 @@ test('the components in their screens', async ({ page }) => {
     await work.getByRole('button', { name: 'Ask again: net sales by channel' }).first().focus()
     await page.keyboard.press('Enter')
     await expect(ask.getByLabel('Ask about this file')).toHaveValue('net sales by channel')
-    await nav(page, 'Board')
+    await nav(page, 'Dashboard')
     await page.getByRole('button', { name: 'Set it up' }).click()
     await expect(page.getByLabel('Full path of a file or folder')).toBeFocused()
   })
 
   await test.step('Top line: where you are in plain text, and the logo', async () => {
-    await nav(page, 'Board')
+    await nav(page, 'Dashboard')
     await expect(page.getByRole('heading', { name: 'My dashboard' })).toBeVisible()
     const top = page.getByRole('banner')
-    await expect(top).toContainText('Board›india_sales.csv')
+    await expect(top).toContainText('Dashboard›india_sales.csv')
     await expect(top.getByRole('button')).toHaveCount(0)
     await top.getByRole('link', { name: 'Ciara, go to Chat' }).click()
     await expect(ask).toBeVisible()
   })
 
   await test.step('Board: a tile and a card each ask in Chat', async () => {
-    await nav(page, 'Board')
+    await nav(page, 'Dashboard')
     const tile = page.getByRole('article').first()
     await expect(tile).toContainText('Follows india_sales.csv')
     await tile.getByRole('button', { name: 'Ask in Chat' }).click()
     await expect(ask.getByLabel('Ask about this file')).not.toHaveValue('')
-    await nav(page, 'Board')
+    await nav(page, 'Dashboard')
     await page.getByRole('button', { name: 'Ask in Chat: net sales by month' }).click()
     await expect(ask.getByLabel('Ask about this file')).toHaveValue('net sales by month')
   })
 
   await test.step('Settings: the theme spreads', async () => {
+    await page.setViewportSize({ width: 1366, height: 650 })  // a normal laptop, less the browser's own bars
     await nav(page, 'Settings')
+    await settled(page)
+    expect(await page.evaluate('document.getElementById("main").scrollHeight - document.getElementById("main").clientHeight'), 'Settings fits one screen').toBeLessThanOrEqual(1)
     const dark = page.getByRole('switch', { name: 'Dark mode' }), was = await dark.getAttribute('aria-checked')
     await dark.click()
     await expect(dark).toHaveAttribute('aria-checked', was === 'true' ? 'false' : 'true')
@@ -263,7 +266,7 @@ test('the page never grows past the window while numbers count up', async ({ pag
     if (d && m && (d.scrollHeight > innerHeight + 1 || gap(d) > 1 || gap(m) > 1)) window.__tall.push(location.hash + ' ' + d.scrollHeight + ' ' + gap(d) + ' ' + gap(m)); requestAnimationFrame(tick) })()`)
   await page.goto('/')
   await upload(page, 'india_sales.csv')
-  for (const screen of ['Chat', 'Files', 'Board', 'Links', 'Settings']) {
+  for (const screen of ['Chat', 'Files', 'Dashboard', 'Links', 'Settings']) {
     await nav(page, screen)
     await page.waitForLoadState('networkidle')
     await settled(page)
@@ -301,9 +304,9 @@ test('on a phone nothing runs off the side, and a tap does what a click does', a
   const page = await context.newPage()
   await page.goto('/')
   await upload(page, 'india_sales.csv')
-  for (const screen of ['Files', 'Chat', 'Board', 'Settings']) {
+  for (const screen of ['Files', 'Chat', 'Dashboard', 'Settings']) {
     await nav(page, screen)
-    if (screen === 'Board') {
+    if (screen === 'Dashboard') {
       const months = page.getByRole('group', { name: 'Months' }).getByRole('button')
       // all three sections are in, so the height is final
       for (const name of ['My dashboard', 'Month by month', 'How they ended']) await expect(page.getByRole('heading', { name })).toBeVisible()

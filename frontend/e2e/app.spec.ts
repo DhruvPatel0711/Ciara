@@ -188,7 +188,7 @@ test('pin an answer, refresh the dashboard, see what changed', async ({ page }) 
   await ask.getByRole('button', { name: 'Pin to dashboard' }).click()
   await expect(ask.getByRole('button', { name: 'Pinned to dashboard' })).toBeVisible({ timeout: 60_000 })
 
-  await page.getByRole('link', { name: 'Board', exact: true }).click()
+  await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
   await page.getByRole('button', { name: 'Refresh' }).click()
   await expect(page.getByText(/no change since the run before/).first()).toBeVisible({ timeout: 60_000 })
@@ -217,7 +217,7 @@ test('append new data: cleaning replays and an open dashboard refreshes by itsel
 
   const board = await context.newPage()
   await board.goto('/')
-  await board.getByRole('link', { name: 'Board', exact: true }).click()
+  await board.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
   await toFiles(page)
@@ -259,7 +259,7 @@ test('watched folder: dropping this month\'s export updates the open dashboard w
 
   const board = await context.newPage()
   await board.goto('/')
-  await board.getByRole('link', { name: 'Board', exact: true }).click()
+  await board.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(board.getByRole('heading', { level: 3, name: /net sales by region/ }).last()).toBeVisible()
 
   const tile = board.getByRole('article').last()  // this test's tile, not one an earlier test refreshed

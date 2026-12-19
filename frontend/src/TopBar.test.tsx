@@ -9,7 +9,7 @@ afterEach(cleanup)
 test('the line at the top says where you are in plain text; only the logo is a link, to Chat', () => {
   const { container, rerender } = render(<TopBar screen="board" filename="sales.csv" />)
   expect(screen.getByRole('link', { name: 'Ciara, go to Chat' }).getAttribute('href')).toBe('#/chat')
-  expect(container.querySelector('.path')!.textContent).toBe('›Board›sales.csv')
+  expect(container.querySelector('.path')!.textContent).toBe('›Dashboard›sales.csv')
   expect(screen.getAllByRole('link')).toHaveLength(1)
   expect(screen.queryByRole('button')).toBeNull()
   expect(screen.getByText('sales.csv').getAttribute('title')).toBe('sales.csv')  // a long name is cut, so the whole one is on hover

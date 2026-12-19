@@ -115,6 +115,22 @@ test('each tile says its file and asks Chat about that file; one file can be sho
   expect(screen.getByText(/Nothing pinned from empty.csv yet/)).toBeTruthy()
 })
 
+test('unpin sits at the top of a tile and Undo brings it back', async () => {
+  const done = { run_id: 'r', at: '2026-12-11T10:00:00', status: 'complete', values: {}, changes: null, error: null }
+  let on = true
+  const fetchMock = vi.fn((url: string, init?: RequestInit) => { if (init?.method === 'DELETE') on = false; if (url.endsWith('/restore')) on = true
+    return Promise.resolve({ ok: true, json: async () => ({ ...board(done), tiles: on ? [tile(done)] : [] }) }) })
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Dashboard />)
+  const unpin = await screen.findByRole('button', { name: 'Unpin net sales by region' })
+  expect(unpin.closest('.tile-head')).toBeTruthy()
+  fireEvent.click(unpin)
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  expect(await screen.findByRole('article', { name: /net sales by region/ })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
+  expect(fetchMock.mock.calls.some(([u]) => u === '/api/dashboard/tiles/t1/restore')).toBe(true)
+})
+
 test('a tile whose run carries the engine shares names each part of the total', async () => {
   const last = { run_id: 'r', at: '2026-12-11T10:00:00', status: 'complete', values: {}, error: null, changes: null, shares: { North: 0.956, South: 0.044 },
     chart: { spec: { title: 't', alt_text: 'Bar chart', encoding: { y: { column: 'net_sales' } } }, figure: { data: [{ type: 'bar', x: ['South', 'North'], y: [7, 150.5], text: ['₹7', '₹151'] }], layout: {} } } }

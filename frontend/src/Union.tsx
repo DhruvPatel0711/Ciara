@@ -45,7 +45,7 @@ export function Union({ datasets, onCreated }: { datasets: DatasetSummary[]; onC
 
   const pending = preview?.files.some((f) => f.columns.some((c) => c.status === 'suggested' && ok[f.dataset_id]?.[c.column] !== c.target)) ?? true
   return (
-    <section aria-label="Combine files">
+    <section aria-label="Combine files" className="stack">
       <h2>Combine files</h2>
       <p className="muted">Stack monthly or regional files with the same layout into one new dataset. The source files are not changed; a <code>source_file</code> column records each row's file. The first file ticked sets the column names.</p>
       <ul className="picks">

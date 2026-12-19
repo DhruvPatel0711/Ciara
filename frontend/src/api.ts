@@ -287,6 +287,7 @@ export const api = {
   dashboard: () => call<Dashboard>('/api/dashboard'),
   pin: (run_id: string) => call<Tile>('/api/dashboard/tiles', json({ run_id })),
   unpin: (id: string) => call<{ removed: string }>(`/api/dashboard/tiles/${id}`, { method: 'DELETE' }),
+  restoreTile: (id: string) => call<Tile>(`/api/dashboard/tiles/${id}/restore`, { method: 'POST' }),
   refresh: () => call<Dashboard>('/api/dashboard/refresh', { method: 'POST' }),
   previewNewData: (id: string, file: File, mode: NewDataMode) => {
     const form = new FormData()

@@ -361,7 +361,7 @@ export function Options({ label, items, onPick, off }: { label: string; items: s
   return <div className="row options" role="group" aria-label={label}>{items.map((q) => <Button key={q} size="sm" label={q} isDisabled={off || !onPick} onClick={() => onPick?.(q)} />)}</div>
 }
 
-const OPEN: Record<string, string> = { board: 'Open the Board', links: 'Open Links', files: 'See the data card' }
+const OPEN: Record<string, string> = { board: 'Open the Dashboard', links: 'Open Links', files: 'See the data card' }
 function NoteView({ run, onAsk, onTool }: { run: NoteRun; onAsk?: (q: string) => void; onTool?: (tool: string) => void }) {
   const tool = run.go?.startsWith('tool:') ? run.go.slice(5) : null
   return <>

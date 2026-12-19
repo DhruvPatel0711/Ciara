@@ -240,7 +240,7 @@ test('UI: real results render and pass axe', async ({ page }) => {
     await page.keyboard.press('Escape')
   })
   await cell('UI board tile chart', '-', async () => {
-    await page.getByRole('link', { name: 'Board', exact: true }).click()
+    await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
     await axe(page, 'board')
   })
 })

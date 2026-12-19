@@ -1,5 +1,5 @@
 // Points at and clicks every control at many window widths and reports any that moves the layout.
-//   node e2e/hover.mjs [http://127.0.0.1:8012 [Board|Files|Links|Settings] [390,1366]]      needs a running app with files in it (python backend/demo.py)
+//   node e2e/hover.mjs [http://127.0.0.1:8012 [Dashboard|Files|Links|Settings] [390,1366]]      needs a running app with files in it (python backend/demo.py)
 // Pointing may move nothing. A click may push what is below it (a part that opens), but nothing sideways, nothing above it, and it
 // may never bring up the browser's own scrollbar.
 import { chromium } from '@playwright/test'
@@ -89,8 +89,8 @@ async function clicks(width, hash, pick) {
 
 const wanted = ([, , screen]) => !process.argv[3] || screen === process.argv[3]
 const jobs = [
-  ...CLICK_WIDTHS.flatMap((w) => [[clicks, w, 'Board', /india_sales/], [clicks, w, 'Files', /messy_sales/], [clicks, w, 'Links', /india_sales/], [clicks, w, 'Settings', /india_sales/]]),
-  ...WIDTHS.flatMap((w) => [[sweep, w, 'Board', /india_sales/], [sweep, w, 'Board', /customers/], [sweep, w, 'Files', /messy_sales/], [sweep, w, 'Links', /india_sales/]]),
+  ...CLICK_WIDTHS.flatMap((w) => [[clicks, w, 'Dashboard', /india_sales/], [clicks, w, 'Files', /messy_sales/], [clicks, w, 'Links', /india_sales/], [clicks, w, 'Settings', /india_sales/]]),
+  ...WIDTHS.flatMap((w) => [[sweep, w, 'Dashboard', /india_sales/], [sweep, w, 'Dashboard', /customers/], [sweep, w, 'Files', /messy_sales/], [sweep, w, 'Links', /india_sales/]]),
 ].filter(wanted)
 let hovered = 0, clicked = 0
 await Promise.all(Array.from({ length: 4 }, async () => { for (let j; (j = jobs.shift());) { const n = await j[0](...j.slice(1)); if (j[0] === sweep) hovered += n; else clicked += n } }))

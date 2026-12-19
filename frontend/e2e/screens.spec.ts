@@ -91,7 +91,7 @@ test('every screen', async ({ page }, info) => {
   await expect(page.getByText(/already here, \d/)).toBeVisible({ timeout: 60_000 })
   await shot(page, '09-newdata-preview')
 
-  await nav(page, 'Board')
+  await nav(page, 'Dashboard')
   await expect(page.getByRole('heading', { level: 3, name: /net sales by region/ })).toBeVisible()
   await shot(page, '10-dashboard')
 

@@ -58,8 +58,8 @@ def read_request(question: str, last: AnalysisRun | None) -> dict | None:
 
 STEPS = {
     "full": "Look at the whole file: how complete it is, its main figure, how that changes over time, how the whole is split, and what moves together.",
-    "dashboard": "Pick the figures that say most about this file, calculate each one and pin them to the Board.",
-    "pin": "Pin your last answer to the Board, where it follows this file.",
+    "dashboard": "Pick the figures that say most about this file, calculate each one and pin them to the Dashboard.",
+    "pin": "Pin your last answer to the Dashboard, where it follows this file.",
     "export": "Give you the file for your last answer.", "explain": "Say your last answer in simpler words.",
     "quality": "Count empty cells, unreadable rows and exact copies in this file.",
     "repeat": "Follow each customer from the first purchase and count who comes back.",
@@ -164,8 +164,8 @@ def dashboard(db, ds, action, as_of):
             made.append(title)
         except AnalysisError:
             continue
-    lines = [*[f"Pinned: {t}." for t in made], *(["The others were on your Board already."] if made and kept else [])]
-    return note(db, ds, "Your Board is ready" if made else "Nothing new to pin", lines or ["These cards are on your Board already."], go="board")
+    lines = [*[f"Pinned: {t}." for t in made], *(["The others were on your Dashboard already."] if made and kept else [])]
+    return note(db, ds, "Your Dashboard is ready" if made else "Nothing new to pin", lines or ["These cards are on your Dashboard already."], go="board")
 
 
 def last_run(db: Session, action: dict) -> AnalysisRun:
@@ -187,7 +187,7 @@ def pin(db, ds, action, as_of):
         raise AnalysisError("RUN_NOT_PINNABLE", "That answer cannot be run again by itself, so it cannot be pinned.")
     title = row.question.replace("_", " ")
     pin_spec(db, spec, title)
-    return note(db, ds, "Pinned to your Board", [f"'{title}' is on your Board and follows {ds.filename}."], go="board")
+    return note(db, ds, "Pinned to your Dashboard", [f"'{title}' is on your Dashboard and follows {ds.filename}."], go="board")
 
 
 def export(db, ds, action, as_of):

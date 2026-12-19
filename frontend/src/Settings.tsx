@@ -20,6 +20,7 @@ export function Settings({ health }: { health: Health | null | undefined }) {
   return (
     <section className="settings stack" aria-labelledby="settings">
       <h2 id="settings">Settings</h2>
+      <div className="settings-columns">
 
       <div className="set-group" role="group" aria-labelledby="look-h">
         <h3 id="look-h">Look</h3>
@@ -41,6 +42,7 @@ export function Settings({ health }: { health: Health | null | undefined }) {
         </fieldset>
       </div>
 
+      <div className="settings-side">
       <div className="set-group" role="group" aria-labelledby="conn-h">
         <h3 id="conn-h">Connections</h3>
         {rows.map(([name, desc, value]) => (
@@ -56,6 +58,8 @@ export function Settings({ health }: { health: Health | null | undefined }) {
       </div>
 
       <div className="set-group"><Storage /></div>
+      </div>
+      </div>
     </section>
   )
 }
