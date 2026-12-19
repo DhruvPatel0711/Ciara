@@ -1,4 +1,4 @@
-// Eight palettes, each a hand-picked pair (HSB): Main for actions, links and focus; Data for charts and the ok state.
+// Five palettes, each a hand-picked pair (HSB): Main for actions, links and focus; Data for charts and the ok state.
 // No two palettes share a main or a data hue (palettes.test.ts measures the distance). Sierra keeps the golden-angle pair
 // because report.py draws exports with it.
 //   Light = Main, saturation × 0.6, brightness 95% → actions in dark mode, still clearly the palette's own colour
@@ -127,12 +127,9 @@ const pair = (id: string, name: string, [h, s, b]: number[], [dh, ds, db]: numbe
 export const PALETTES: Palette[] = [
   pair('sierra', 'Sierra', [244.5, 0.72, 0.79], [244.5 - GOLDEN_ANGLE, 0.72, 0.95]),  // indigo, leaf green
   pair('graphite', 'Graphite', [220, 0.18, 0.22], [214, 0.8, 0.95]),  // near-black, clear blue
-  pair('crimson', 'Crimson', [342, 0.82, 0.72], [186, 0.85, 0.85]),  // raspberry, turquoise
   pair('lagoon', 'Lagoon', [188, 0.95, 0.46], [46, 0.9, 0.95]),  // deep teal, gold
-  pair('forest', 'Forest', [146, 0.75, 0.38], [278, 0.6, 0.95]),  // bottle green, violet
-  pair('plum', 'Plum', [292, 0.65, 0.5], [160, 0.8, 0.85]),  // aubergine, mint
-  pair('azure', 'Azure', [208, 0.95, 0.75], [324, 0.7, 0.95]),  // sky blue, pink
   pair('olive', 'Olive', [72, 0.8, 0.4], [334, 0.75, 0.9]),  // moss, raspberry pink
+  pair('cocoa', 'Cocoa', [40, 0.45, 0.4], [120, 0.85, 0.9]),  // coffee, grass green
 ]
 export const DEFAULT_PALETTE = 'sierra'
 

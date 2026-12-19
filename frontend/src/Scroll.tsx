@@ -31,10 +31,32 @@ export function Bar({ axis = 'y', page, target }: { axis?: Axis; page?: boolean;
   return <div ref={bar} className="scrollbar" data-axis={axis} data-page={page || undefined} aria-hidden="true" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><i /><b /><u /></div>
 }
 
+/** A table wider than its box turns into one block per row, each value beside its column name, so nothing needs scrolling sideways. */
+function useFold(view: RefObject<HTMLElement | null>, on: boolean) {
+  useEffect(() => {
+    const el = view.current!
+    if (!on) return
+    let was = -1
+    const fit = () => {
+      was = el.clientWidth
+      delete el.dataset.folded
+      const table = el.querySelector('table')
+      if (!table || el.scrollWidth <= el.clientWidth + 1) return
+      const names = [...table.querySelectorAll('thead tr:last-child > *')].map((h) => h.textContent?.trim() ?? '')
+      for (const row of table.querySelectorAll('tbody tr')) [...row.children].forEach((c, i) => c.setAttribute('data-label', names[i] ?? ''))
+      el.dataset.folded = ''
+    }
+    const size = new ResizeObserver(() => { if (el.clientWidth !== was) fit() }), rows = new MutationObserver(fit)
+    size.observe(el); rows.observe(el, { childList: true, subtree: true })
+    return () => { size.disconnect(); rows.disconnect() }
+  }, [on, view])
+}
+
 /** A box with its own bar, one per direction it may scroll. Give a label when nothing inside takes focus, so the keyboard
  *  can reach and scroll it. */
 export function Scroll({ axis = 'y', label, className = '', children }: { axis?: Axis | 'both'; label?: string; className?: string; children: ReactNode }) {
   const view = useRef<HTMLDivElement>(null)
+  useFold(view, axis !== 'y')
   return <div className={`scroller ${className}`} data-axis={axis}><div ref={view} className="view" {...(label ? { role: 'region', 'aria-label': label, tabIndex: 0 } : {})}>{children}</div>
     {axis !== 'x' && <Bar axis="y" target={view} />}{axis !== 'y' && <Bar axis="x" target={view} />}</div>
 }

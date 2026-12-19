@@ -6,11 +6,9 @@ import '@astryxdesign/core/astryx.css'
 import '../src/theme/ciara.css'
 import '../src/index.css'
 import './showcase.css'
-import './looks.css'
 import { setPalette, useMode, usePalette } from '../src/mode'
 import { paletteCss, PALETTES } from '../src/palettes'
 import { BlobReveal, GROUPS } from './parts'
-import { Looks } from './looks'
 import { Bar } from './scroll'
 
 const style = document.createElement('style')
@@ -32,7 +30,6 @@ function Page() {
         </div>
       </header>
       <main>
-        <Looks />
         {GROUPS.map(([source, items], g) => (
           <section key={source}>
             <h2>{source}</h2>

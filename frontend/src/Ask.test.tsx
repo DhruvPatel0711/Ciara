@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Ask, type Msg } from './Ask'
 
@@ -165,7 +165,7 @@ test('Edit re-plans from new words; with Ask me first off the question runs at o
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Plan to approve' })).toBeNull())
   fireEvent.click(screen.getByRole('switch', { name: /Ask me first/ }))
   expect(localStorage.getItem('ciara.askFirst')).toBe('off')
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+  pickAndAsk()
   expect(await screen.findByText(run.sentence)).toBeTruthy()
   expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/analyses')
   localStorage.clear()
@@ -192,7 +192,7 @@ test('a follow-up names the answer before it, and the AI\'s extra calculations a
   await askAndRun()
   expect(await screen.findByText('South fell the most.')).toBeTruthy()
   expect(screen.getByRole('heading', { name: 'The AI also checked' })).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: 'Ask' }))  // the same words again
+  pickAndAsk()  // the same words again
   await waitFor(() => expect(fetchMock.mock.calls.filter((c) => c[0] === '/api/analyses/plan')).toHaveLength(2))
   const sent = fetchMock.mock.calls.filter((c) => c[0] === '/api/analyses/plan').map((c) => JSON.parse((c as unknown as [string, RequestInit])[1].body as string).after)
   expect(sent).toEqual([undefined, run.run_id])
@@ -215,4 +215,69 @@ test('a tool from the Run a tool menu opens its form in the thread, and the run 
   const thread = screen.getByRole('list', { name: 'Conversation' })
   expect(within(thread).getByText('Ran Cohort retention')).toBeTruthy()
   expect(within(thread).getByText('North led with ₹16,53,115.')).toBeTruthy()
+})
+
+const type = (v: string) => fireEvent.change(screen.getByLabelText('Ask about this file'), { target: { value: v } })
+const press = (key: string) => fireEvent.keyDown(screen.getByLabelText('Ask about this file'), { key })
+const boxText = () => (screen.getByLabelText('Ask about this file') as HTMLTextAreaElement).value
+const planned = (m: ReturnType<typeof vi.fn>) => m.mock.calls.filter((c) => c[0] === '/api/analyses/plan').map((c) => JSON.parse((c[1] as RequestInit).body as string).question)
+
+test('a question sent while Ciara works waits, and never pushes aside a plan that needs a yes', async () => {
+  const fetchMock = routed(run)
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Ask datasetId="d1" />)
+  type('net sales by region'); press('Enter')
+  expect(boxText()).toBe('')
+  type('orders by city'); press('Enter')
+  type('returns by month'); press('Enter')
+  expect(within(screen.getByRole('list', { name: 'Asked next' })).getAllByRole('listitem')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Do not ask: returns by month' }))
+  const go = await screen.findByRole('button', { name: 'Run' })
+  expect(planned(fetchMock)).toEqual(['net sales by region'])
+  fireEvent.click(go)
+  await waitFor(() => expect(planned(fetchMock)).toEqual(['net sales by region', 'orders by city']))
+  expect(screen.queryByRole('list', { name: 'Asked next' })).toBeNull()
+})
+
+test('Stop drops the answer, and cancels a plan that still comes', async () => {
+  let answer = (_: unknown) => {}
+  const fetchMock = vi.fn((url: string) => (url.endsWith('/plan') ? new Promise((r) => { answer = r }) : Promise.resolve(ok({ status: 'cancelled' }))))
+  vi.stubGlobal('fetch', fetchMock)
+  render(<Ask datasetId="d1" />)
+  type('net sales by region'); press('Enter')
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(screen.getByText('Stopped. Nothing was calculated.')).toBeTruthy()
+  answer(ok(plan))
+  await waitFor(() => expect(fetchMock.mock.calls.at(-1)![0]).toBe('/api/analyses/plans/p1/cancel'))
+  expect(screen.queryByRole('region', { name: 'Plan to approve' })).toBeNull()
+})
+
+test('up and down bring back earlier questions, and / finds a tool', () => {
+  const thread: Msg[] = [{ id: 'a', role: 'user', text: 'first one' }, { id: 'b', role: 'user', text: 'second one' }]
+  render(<Ask datasetId="d1" thread={thread} onThread={() => {}} tools={[['compare', 'Compare groups'], ['cohort', 'Cohort retention'], ['ab', 'A/B test', 'Needs a group column']]} tool={(t) => <span>form for {t}</span>} />)
+  press('ArrowUp'); expect(boxText()).toBe('second one')
+  press('ArrowUp'); expect(boxText()).toBe('first one')
+  press('ArrowDown'); press('ArrowDown'); expect(boxText()).toBe('')
+  type('/a/b'); press('Enter')
+  expect(screen.queryByText('form for ab')).toBeNull()  // greyed out, with its reason
+  expect(screen.getByRole('option', { name: /Needs a group column/ })).toBeTruthy()
+  type('/c'); press('ArrowDown'); press('Enter')
+  expect(screen.getByText('form for cohort')).toBeTruthy()
+  expect(boxText()).toBe('')
+})
+
+test('the mic writes what it hears, on this computer only, and says so when it cannot', async () => {
+  render(<Ask datasetId="d1" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Speak your question' }))
+  expect(await screen.findByText(/does not send your voice online/)).toBeTruthy()  // jsdom has no speech engine
+  let mic: { processLocally?: boolean; onresult?: (e: unknown) => void; onend?: () => void } = {}
+  vi.stubGlobal('SpeechRecognition', class { static available = async () => 'available'; constructor() { mic = this as typeof mic } start() {} stop() { mic.onend?.() } })
+  type('net sales')
+  fireEvent.click(screen.getByRole('button', { name: 'Speak your question' }))
+  const stop = await screen.findByRole('button', { name: 'Stop listening' })
+  expect(mic.processLocally).toBe(true)
+  act(() => mic.onresult!({ results: [[{ transcript: 'by region' }]] }))
+  expect(boxText()).toBe('net sales by region')
+  fireEvent.click(stop)
+  expect(await screen.findByRole('button', { name: 'Speak your question' })).toBeTruthy()
 })

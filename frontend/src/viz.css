@@ -39,7 +39,7 @@
 .viz :is(.acts button, .acts a, .chip, .talk .open)::after { content: ''; position: absolute; z-index: -1; left: 0; top: 50%; width: 100%; aspect-ratio: 1; border-radius: 50%; background: currentColor; opacity: 0; transform: translate(-50%, -50%) scale(0.05); transition: transform 200ms ease-out, opacity 200ms ease-out; }
 .viz :is(.acts button, .acts a, .chip, .talk .open):is(:hover, :focus-visible)::after { opacity: 0.1; transform: translate(-50%, -50%) scale(2.3); }
 .viz :is(.acts, .talk .open) button:hover svg, .viz .talk .open:hover svg { transform: translate(2px, -2px); }
-.viz .prompt footer button:hover:not(:disabled) svg { transform: translateY(-3px); }
+.viz .prompt footer .send:hover:not(:disabled) svg { transform: translateY(-3px); }
 .viz .chip { padding: 6px 12px; border-radius: 10px; font-size: 13px; background: var(--color-background-muted); }
 .viz .pick-list { margin-top: 16px; border-radius: 12px; background: var(--color-background-muted); }
 .viz .pick-list .view { width: 100%; max-height: 138px; border-radius: 12px; }
@@ -277,6 +277,16 @@
 :where(.viz) .route [data-path=off] text { fill: var(--color-text-secondary); }
 :where(.viz) .route path[data-path=on] { stroke: var(--color-accent); }
 .viz .route button[aria-pressed=true] { box-shadow: none; }
+/* too narrow for the line: the stops stand under each other, so nothing scrolls sideways */
+@media (max-width: 38rem) {
+  .viz .route .map { display: grid; min-width: 0; padding: 8px; }
+  .viz .route svg { display: none; }
+  .viz .route button { position: static; translate: none; display: flex; align-items: center; gap: 10px; width: 100%; height: auto; min-height: 40px; padding: 6px 8px; border-radius: 10px; text-align: left; overflow-wrap: anywhere; }
+  .viz .route button::before { content: ''; flex: none; width: 12px; height: 12px; border: 3px solid var(--color-text-primary); border-radius: 50%; background: var(--color-background-surface); }
+  .viz .route button::after { content: attr(aria-label); content: attr(aria-label) / ''; }
+  .viz .route button[aria-pressed=true] { background: var(--color-background-surface); }
+  .viz .route button[aria-pressed=true]::before { background: var(--color-accent); }
+}
 :where(.viz) .route [data-kept] :is(circle, rect) { stroke: var(--color-text-primary); stroke-width: 6; }
 .viz .stop-card { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-top: 10px; padding: 12px 16px; border-radius: 12px; background: var(--color-background-muted); animation: fade-in 160ms ease-out; }
 :where(.viz) .stop-card dt { font-weight: 600; }
@@ -324,8 +334,8 @@
 :where(.viz) .prompt .box:focus-within { border-color: var(--color-accent); }
 :where(.viz) .prompt textarea { width: 100%; border: 0; outline: 0; resize: none; background: none; }
 :where(.viz) .prompt :is(footer, footer span) { display: flex; align-items: center; gap: 6px; }
-.viz .prompt footer button { display: grid; place-items: center; width: 42px; height: 42px; margin-left: auto; border-radius: 50%; background: var(--color-text-primary); color: var(--color-background-surface); }
-.viz .prompt footer button:disabled { background: var(--color-background-muted); color: var(--color-text-secondary); }
+.viz .prompt footer .send { display: grid; place-items: center; width: 42px; height: 42px; margin-left: auto; border-radius: 50%; background: var(--color-text-primary); color: var(--color-background-surface); }
+.viz .prompt footer .send:disabled { background: var(--color-background-muted); color: var(--color-text-secondary); }
 :where(.viz) .funnel { display: flex; padding-top: 24px; }
 .viz .funnel button { position: relative; flex: 1 1 0; min-width: 0; padding: 0 4px 6px; border-radius: 10px; text-align: left; white-space: nowrap; }
 :where(.viz) .bars { display: flex; align-items: end; gap: 3px; height: 190px; margin-bottom: 10px; }
@@ -414,8 +424,31 @@
 .viz .sheet .view { max-height: 24rem; }  /* a long table scrolls in its place, so the chart stays near */
 .viz .blob-btn[role=switch] { justify-content: center; width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--color-border-control); }
 /* one line that grows with the question, with the send button beside it */
-.composer .prompt .box { display: flex; align-items: end; gap: 8px; padding: 0; border: 0; }
-.composer .prompt textarea { flex: 1; min-height: 42px; max-height: 9rem; padding: 10px 0; field-sizing: content; }
+/* the question box: words on top, its buttons in one row under them, what waits and the tool list above */
+.composer:focus-within { border-color: var(--color-accent); }
+.composer .prompt .box { padding: 0; border: 0; }
+.composer .prompt textarea { display: block; min-height: 34px; max-height: min(9rem, 25dvh); padding: 6px 8px; field-sizing: content; }
+.composer .prompt footer { gap: 8px; margin-top: 6px; }
+.composer .prompt footer .end { flex: none; gap: 12px; margin-left: auto; }
+.composer .file-chip { display: block; flex: 0 1 auto; min-width: 0; }
+.composer .file-chip::before { display: inline-block; }
+.composer .prompt footer .send { width: 36px; height: 36px; margin: 0; }
+.composer .prompt footer .send b { width: 12px; height: 12px; border-radius: 3px; background: currentColor; }
+.composer .prompt footer .mini { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border-radius: 50%; border: 1px solid var(--color-border-control); background: none; color: var(--color-text-primary); }
+.composer .prompt footer .mini:hover:not(:disabled) { background: var(--color-background-muted); }
+.composer .prompt footer .mic[aria-pressed=true], .composer .prompt footer .mic[aria-pressed=true]:hover { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-on-accent); box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-accent) 25%, transparent); }
+.composer .mic-note { margin: 8px 8px 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); }
+.composer .waiting { display: grid; gap: 6px; max-height: 20dvh; margin: 0 0 10px; overflow: auto; }
+.composer .waiting li { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 4px 4px 4px 14px; border-radius: 12px; background: var(--color-background-muted); color: var(--color-text-secondary); }
+.composer .waiting span { min-width: 0; overflow-wrap: anywhere; }
+.composer .waiting button { flex: none; width: 32px; height: 32px; border-radius: 50%; color: var(--color-text-secondary); }
+.composer .commands { max-height: min(18rem, 40dvh); margin: 0 0 10px; overflow: auto; }
+.composer .commands p { margin: 0; padding: 8px 12px; color: var(--color-text-secondary); }
+.composer .commands li { display: grid; gap: 2px; margin: 0; padding: 8px 12px; border-radius: 12px; cursor: pointer; }
+.composer .commands li[aria-selected=true] { background: var(--color-accent-muted); }
+.composer .commands li[aria-disabled=true] { cursor: not-allowed; }
+.composer .commands li[aria-disabled=true] b, .composer .commands small { color: var(--color-text-secondary); font-weight: 400; }
+@media (max-width: 32rem) { .composer .file-chip, .composer footer [aria-haspopup] svg { display: none; } .composer .prompt footer, .composer .prompt footer .end { gap: 6px; } .composer footer [aria-haspopup] { flex: none; padding-inline: 4px; } }  /* the heading and the path at the top name the file */
 .scrub .keys b { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
 
 /* The line at the top: logo, screen, file */

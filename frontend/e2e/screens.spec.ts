@@ -39,8 +39,9 @@ test('every screen', async ({ page }, info) => {
   await shot(page, '01-shell-empty')
 
   await nav(page, 'Files')
-  await page.getByText('Connect a database').click()
+  await page.getByRole('button', { name: 'Connect a database' }).click()
   await shot(page, '02-dbimport')
+  await page.keyboard.press('Escape')  // the form is a side sheet now
 
   await upload(page, 'customers.csv')
   await upload(page, 'messy_sales.csv')

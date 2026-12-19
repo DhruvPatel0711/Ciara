@@ -8,7 +8,7 @@ afterEach(() => vi.unstubAllGlobals())
 test('shows the upload prompt and no status dot in the header when API is down', async () => {
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')))
   render(<App />)
-  expect(await screen.findByText('Add one here, or open one on the Files screen.')).toBeTruthy()
+  expect(await screen.findByText('Press + in the box below, drop a file anywhere here, or open one on the Files screen.')).toBeTruthy()
   expect(within(screen.getByRole('banner')).queryByRole('img', { name: /API/ })).toBeNull()
 })
 

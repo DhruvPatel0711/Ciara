@@ -2,8 +2,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CodeBlock } from '@astryxdesign/core/CodeBlock'
-import { DropdownMenu } from '@astryxdesign/core/DropdownMenu'
-import { Switch } from '@astryxdesign/core/Switch'
 import { TextArea } from '@astryxdesign/core/TextArea'
 import { TextInput } from '@astryxdesign/core/TextInput'
 import { Busy } from './Busy'
@@ -11,9 +9,9 @@ import { MIN_WORK_MS, pause } from './motion'
 import { api, Refusal, type Plan, type Run } from './api'
 import { Options, PlannerBadge, Result } from './Results'
 import { RunProgress } from './RunProgress'
-import { PromptBox, Suggestions } from './PromptBox'
+import { Composer, Suggestions, type ToolItem } from './PromptBox'
 
-const MAX = 300  // the question box limit; TextInput has no maxLength prop
+export const MAX = 300  // the question box limit; TextInput has no maxLength prop
 const short = (s: string) => s.slice(0, MAX)
 
 /** One chat message. App keeps each file's thread on this computer, until the user deletes it. */
@@ -32,8 +30,8 @@ const msg = (m: New<Msg>) => ({ ...m, id: `${Date.now().toString(36)}-${nextId++
 // V6: the analysis tools are composer actions; `tool` draws one tool's form inline in the thread, and its run returns
 // through `done` as a message.
 type ToolForm = (tool: string, done: (run: Run, label: string) => void, close: () => void) => ReactNode
-export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete, heading, addFile }:
-  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: [key: string, label: string, whyNot?: string | null][]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void; heading?: ReactNode; addFile?: ReactNode }) {
+export function Ask({ datasetId, suggestions = [], filename, thread, onThread, tools = [], tool, draft = '', onDraft, onDelete, heading, onAdd, onFile, adding }:
+  { datasetId: string; suggestions?: string[]; filename?: string; thread?: Msg[]; onThread?: Update; tools?: ToolItem[]; tool?: ToolForm; draft?: string; onDraft?: () => void; onDelete?: () => void; heading?: ReactNode; onAdd?: () => void; onFile?: (f: File) => void; adding?: boolean }) {
   const [own, setOwn] = useState<Msg[]>([])
   const msgs = thread ?? own
   const update: Update = onThread ?? ((f) => setOwn(f))
@@ -45,11 +43,14 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   const [running, setRunning] = useState<string | null>(null)
   const [form, setForm] = useState<string | null>(null)
   const [leaving, setLeaving] = useState(false)  // Delete chat asks once more
+  const [waiting, setWaiting] = useState<string[]>([])  // sent while a question was being worked on
+  const job = useRef(0)  // Stop moves it on, so an answer that still comes is not shown
   const end = useRef<HTMLDivElement>(null), box = useRef<HTMLTextAreaElement>(null)
   const [peek, setPeek] = useState<string | null>(null), ready = suggestions.slice(0, 3)
   const open = msgs.findLast((m) => m.role === 'plan' && m.state === 'open') as Extract<Msg, { role: 'plan' }> | undefined
   const last = msgs.findLast((m) => m.role === 'plan' || m.role === 'run')
   const after = last?.role === 'run' ? last.run.run_id : last?.role === 'plan' ? last.plan.plan_id : undefined  // what 'now by city' changes
+  const past = [...new Set(msgs.flatMap((m) => (m.role === 'user' ? [m.text] : [])).reverse())]  // newest first
   const asked = msgs.findLast((m) => m.role === 'user')?.text ?? question
 
   const add = (...ms: New<Msg>[]) => {
@@ -59,16 +60,27 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   const setPlan = (id: string, change: Partial<Extract<Msg, { role: 'plan' }>>) =>
     update((cur) => cur.map((m) => (m.id === id && m.role === 'plan' ? { ...m, ...change } : m)))
 
-  async function step<T>(kind: 'planning' | 'running', fn: () => Promise<T>): Promise<T | undefined> {
+  async function step<T>(kind: 'planning' | 'running', fn: () => Promise<T>, late?: (out: T) => void): Promise<T | undefined> {
+    const mine = ++job.current
     setBusy(kind)
     try {
       const [out] = await Promise.all([fn(), pause(MIN_WORK_MS)])  // W3: the working state is seen, not flashed
-      return out
+      if (mine === job.current) return out
+      late?.(out)
     } catch (err) {
-      add(err instanceof Refusal ? { role: 'error', text: err.said, options: err.options ?? [] } : { role: 'error', text: (err as Error).message })
+      if (mine === job.current) add(err instanceof Refusal ? { role: 'error', text: err.said, options: err.options ?? [] } : { role: 'error', text: (err as Error).message })
     } finally {
-      setBusy(null)
+      if (mine === job.current) setBusy(null)
     }
+  }
+
+  /** Ciara stops waiting. A calculation already sent to the server may still end there, so the words say where to find it. */
+  function stop() {
+    job.current++
+    if (running && open) setPlan(open.id, { state: 'ran' })
+    add({ role: 'error', text: busy === 'planning' ? 'Stopped. Nothing was calculated.' : 'Stopped. If the calculation still finishes, it is listed on the Dashboard under Your questions.', options: [] })
+    setBusy(null)
+    setRunning(null)
   }
 
   function openTool(k: string) {
@@ -76,14 +88,27 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
     requestAnimationFrame(() => end.current?.scrollIntoView?.({ block: 'nearest' }))
   }
 
-  async function ask(text = question) {
+  function send() {
+    const q = question.trim()
+    setQuestion('')
+    if (busy === null) ask(q)
+    else setWaiting((w) => [...w, q])
+  }
+  // what waits is asked once the last answer is in; a plan that needs your yes is never pushed aside
+  useEffect(() => {
+    if (busy !== null || open || waiting.length === 0) return
+    const t = setTimeout(() => { setWaiting(waiting.slice(1)); ask(waiting[0]) })  // a moment later, so a plan that just came in is seen first
+    return () => clearTimeout(t)
+  }, [busy, open, waiting])
+
+  async function ask(text: string) {
     const q = text.trim()
     if (busy !== null || q.length < 3) return
     if (open) setPlan(open.id, { state: 'cancelled' })  // a new question replaces an unanswered plan
     setEditing(null)
     add({ role: 'user', text: q })
     if (askFirst) {
-      const p = await step('planning', () => api.plan(datasetId, q, after))
+      const p = await step('planning', () => api.plan(datasetId, q, after), (late) => { api.cancel(late.plan_id).catch(() => {}) })
       if (p) add({ role: 'plan', plan: p, state: 'open' })
       return
     }
@@ -100,7 +125,7 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
   async function saveEdit() {
     if (!open || editing === null) return
     const change = open.plan.action.action === 'sql' ? { sql: editing } : { question: editing }
-    const p = await step('planning', () => api.edit(open.plan.plan_id, change))
+    const p = await step('planning', () => api.edit(open.plan.plan_id, change), (late) => setPlan(open.id, { plan: late }))
     if (p) {
       setPlan(open.id, { plan: p })
       setEditing(null)
@@ -109,9 +134,10 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
 
   async function approve() {
     if (!open) return
+    const mine = job.current + 1
     setRunning(open.plan.plan_id)
     const r = await step('running', () => api.approve(open.plan.plan_id))
-    setRunning(null)
+    if (r || job.current === mine) setRunning(null)
     if (r) {
       setPlan(open.id, { state: 'ran' })
       add({ role: 'run', run: r })
@@ -200,22 +226,12 @@ export function Ask({ datasetId, suggestions = [], filename, thread, onThread, t
       )}
       {busy && !running && <p className="working"><Busy activity={busy === 'planning' ? 'plan' : 'calc'} /></p>}
       {running && <RunProgress runId={running} size={64} />}
-      {ready.length > 0 && <Suggestions items={ready} value={question} onChange={(v) => setQuestion(short(v))} onPeek={setPeek} busy={busy !== null} box={box} />}
+      {ready.length > 0 && <Suggestions items={ready} value={question} onChange={(v) => setQuestion(short(v))} onPeek={setPeek} busy={false} box={box} />}
       <div ref={end} />
 
-      <form onSubmit={(e) => { e.preventDefault(); ask() }} className="composer stack">
-        <PromptBox value={question} onChange={(v) => setQuestion(short(v))} onSend={() => ask()} busy={busy !== null} suggestions={ready} peek={peek} max={MAX} box={box} />
-        <div className="composer-foot">
-          {filename && <span className="file-chip" title="The file this chat asks about">{filename}</span>}
-          {addFile}
-          {tool && tools.length > 0 && (
-            <DropdownMenu button={{ label: 'Run a tool', size: 'sm', variant: 'secondary' }} hasChevron
-              items={tools.map(([k, label, whyNot]) => ({ id: k, label, isDisabled: !!whyNot, description: whyNot ?? undefined,
-                onClick: () => openTool(k) }))} />
-          )}
-          <Switch label="Ask me first" size="sm" value={askFirst} onChange={toggleAskFirst} />
-        </div>
-      </form>
+      <Composer value={question} onChange={(v) => setQuestion(short(v))} onSend={send} busy={busy !== null} onStop={stop} waiting={waiting} onUnqueue={(i) => setWaiting(waiting.filter((_, k) => k !== i))}
+        suggestions={ready} past={past} placeholder={peek ?? undefined} max={MAX} box={box} tools={tool ? tools : []} onTool={openTool} filename={filename}
+        onAdd={() => onAdd?.()} onFile={(f) => onFile?.(f)} adding={adding} askFirst={askFirst} onAskFirst={toggleAskFirst} />
     </section>
   )
 }

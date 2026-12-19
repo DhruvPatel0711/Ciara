@@ -7,7 +7,7 @@ import { PALETTES } from './palettes'
 import { Storage } from './Storage'
 
 // Settings (21st "Settings Panel" structure): grouped rows, label and description left, control right.
-// Theme and palette persist through mode.ts as before.
+// Light or dark and the palette persist through mode.ts as before.
 export function Settings({ health }: { health: Health | null | undefined }) {
   const palette = usePalette()
   const chosen = PALETTES.find((p) => p.id === palette) ?? PALETTES[0]
@@ -25,7 +25,7 @@ export function Settings({ health }: { health: Health | null | undefined }) {
       <div className="set-group" role="group" aria-labelledby="look-h">
         <h3 id="look-h">Look</h3>
         <div className="set-row">
-          <div><b>Theme</b><p className="muted">Saved on this computer. With no choice saved, your system decides.</p></div>
+          <div><b>Dark mode</b><p className="muted">Saved on this computer. With no choice saved, your system decides.</p></div>
           <BlobSwitch />
         </div>
         <fieldset className="palettes">

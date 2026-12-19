@@ -3,7 +3,6 @@ import { AlertDialog } from '@astryxdesign/core/AlertDialog'
 import { Banner } from '@astryxdesign/core/Banner'
 import { Button } from '@astryxdesign/core/Button'
 import { CheckboxInput } from '@astryxdesign/core/CheckboxInput'
-import { Collapsible } from '@astryxdesign/core/Collapsible'
 import { NumberInput } from '@astryxdesign/core/NumberInput'
 import { RadioList, RadioListItem } from '@astryxdesign/core/RadioList'
 import { Selector } from '@astryxdesign/core/Selector'
@@ -44,8 +43,7 @@ export function DbImport({ onImported }: { onImported: (d: DatasetSummary & { pr
   const adding = form ?? (sources.length ? null : EMPTY)  // with nothing saved yet, the form is the whole point
 
   return (
-    <Collapsible className="db-import" defaultIsOpen={false} trigger="Connect a database">
-      <div className="stack">
+      <div className="db-import stack">
         {sources.length > 0 && !form && <>
           <Selector label="Connection" placeholder="Pick one" options={sources} value={source || undefined} isDisabled={busy} onChange={(s) => pick(s ?? '')} />
           <div className="row">
@@ -90,6 +88,5 @@ export function DbImport({ onImported }: { onImported: (d: DatasetSummary & { pr
           description="Ciara forgets this connection and its password. Files you imported from it stay as they are and stop following their tables. The database itself is not touched."
           actionLabel="Remove" onAction={() => { setRemoving(false); act(async () => { await api.removeConnection(mine.name); setSource(''); setTables([]); setTable(''); await load() }) }} />}
       </div>
-    </Collapsible>
   )
 }

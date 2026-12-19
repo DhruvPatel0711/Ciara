@@ -75,7 +75,7 @@ function Exports({ url, errors }: { url: string | null; errors: Guard[] }) {
 
 /** A table that scrolls sideways on its own when it is wider than the pane. */
 function Wide({ label, children }: { label: string; children: React.ReactNode }) {
-  return <Scroll axis="x" label={`${label}, scrolls sideways`}>{children}</Scroll>
+  return <Scroll axis="x" label={label}>{children}</Scroll>
 }
 
 function Method({ title = 'How this was calculated', open, children }: { title?: string; open?: boolean; children: React.ReactNode }) {

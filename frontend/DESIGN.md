@@ -248,7 +248,7 @@ Astryx mapping: `--color-accent` and `--color-info` are Indigo, `--color-success
 `--color-error` are both Ember. The `*-muted` tokens are the tinted backgrounds, with `--color-on-*-muted` as their text.
 
 ### Palettes
-Settings has 8 palettes; the choice is saved as `ciara-palette`, on `<html data-palette>`. Each is a hand-picked pair in
+Settings has 5 palettes; the choice is saved as `ciara-palette`, on `<html data-palette>`. Each is a hand-picked pair in
 `src/palettes.ts`: **Main** for actions and **Data** for charts and the ok state. No two palettes may look alike:
 `src/palettes.test.ts` measures the distance between every pair of them in both modes. Sierra keeps its golden-angle pair
 because exports draw with its green (`#49A82F`).

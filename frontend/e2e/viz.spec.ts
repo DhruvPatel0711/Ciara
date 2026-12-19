@@ -166,6 +166,13 @@ test('the components in their screens', async ({ page }) => {
     await nav(page, 'Settings')
     await settled(page)
     expect(await page.evaluate('document.getElementById("main").scrollHeight - document.getElementById("main").clientHeight'), 'Settings fits one screen').toBeLessThanOrEqual(1)
+    // highlighted text wears the palette's pair, compared with a probe that uses the same tokens
+    for (const name of ['Lagoon', 'Sierra']) {
+      await page.getByRole('radio', { name, exact: true }).check({ force: true })
+      const [marked, pair] = await page.evaluate(`(() => { const h = document.querySelector('#main h2'), s = getComputedStyle(h, '::selection'), i = h.appendChild(document.createElement('i')); i.style.cssText = 'transition: none; background: var(--color-accent); color: var(--color-on-accent)'
+        const p = getComputedStyle(i), out = [[s.backgroundColor, s.color], [p.backgroundColor, p.color]]; i.remove(); return out })()`) as string[][]
+      expect(marked, `${name}, highlighted text`).toEqual(pair)
+    }
     const dark = page.getByRole('switch', { name: 'Dark mode' }), was = await dark.getAttribute('aria-checked')
     await dark.click()
     await expect(dark).toHaveAttribute('aria-checked', was === 'true' ? 'false' : 'true')
@@ -228,25 +235,27 @@ test('Files: find by name, delete for good after a confirmation, and the form fo
     await files.locator('input[type=file]').first().setInputFiles({ name, mimeType: 'text/csv', buffer: Buffer.from(`id,city,made\n1,Pune,${name}${Date.now()}\n2,Agra,x\n`) })
     await expect(page.getByRole('heading', { level: 2, name: new RegExp(`^${name}`) })).toBeVisible({ timeout: 30_000 })
   }
-  await files.getByRole('searchbox', { name: 'Find a file' }).fill('gone_')
+  await files.getByRole('searchbox', { name: 'Search files' }).fill('gone_')
   await expect(list.getByRole('listitem')).toHaveCount(2)
   await axe(page, 'file list')
   await shot(page, 'files-find')
-  for (const name of ['gone_one.csv', 'gone_two.csv']) await list.getByRole('checkbox', { name: `Tick ${name}` }).check()
-  await files.getByRole('button', { name: 'Delete ticked' }).click()
+  await expect(list.getByRole('checkbox')).toHaveCount(0)
+  await files.getByRole('button', { name: 'Select', exact: true }).click()
+  for (const name of ['gone_one.csv', 'gone_two.csv']) await list.getByRole('checkbox', { name: `Select ${name}` }).check()
+  await files.getByRole('button', { name: 'Delete', exact: true }).click()
   const ask = page.getByRole('alertdialog')
   await expect(ask).toContainText('This cannot be undone')
   await ask.getByRole('button', { name: 'Cancel' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(2)  // nothing went
-  await files.getByRole('button', { name: 'Delete ticked' }).click()
+  await files.getByRole('button', { name: 'Delete', exact: true }).click()
   await ask.getByRole('button', { name: 'Delete for good' }).click()
   await expect(list.getByRole('listitem')).toHaveCount(0)
-  await files.getByRole('searchbox', { name: 'Find a file' }).fill('')
+  await files.getByRole('searchbox', { name: 'Search files' }).fill('')
   await expect(list).not.toContainText('gone_')
 
   await files.getByRole('button', { name: 'Connect a database' }).click()
-  const form = files.getByRole('form', { name: 'New connection' })
-  const another = files.getByRole('button', { name: 'New connection' })  // only where a connection is already set up (DB_SOURCES)
+  const form = page.getByRole('form', { name: 'New connection' })
+  const another = page.getByRole('button', { name: 'New connection' })  // only where a connection is already set up (DB_SOURCES)
   await expect(form.or(another)).toBeVisible()
   if (await another.isVisible()) await another.click()
   await form.getByLabel(/^Name/).fill('nowhere')
@@ -255,7 +264,7 @@ test('Files: find by name, delete for good after a confirmation, and the form fo
   await form.getByLabel(/^Password/).fill('made-up-for-this-test')
   await form.getByRole('spinbutton', { name: 'Port' }).fill('1')  // nothing listens there
   await form.getByRole('button', { name: 'Test connection' }).click()
-  await expect(files.getByText(/nothing is listening|did not answer/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/nothing is listening|did not answer/)).toBeVisible({ timeout: 30_000 })
   await axe(page, 'database form')
   await shot(page, 'files-database')
 })
@@ -293,6 +302,7 @@ for (const [width, height] of [[1440, 900], [1280, 600], [1024, 700], [800, 600]
     for (let y = 0; y <= Number(end); y += 40) {
       await page.evaluate(`document.getElementById("main").scrollTo({ top: ${y}, behavior: 'instant' })`)
       expect(await covered(), `scrolled to ${y}`).toBeLessThanOrEqual(1)
+      await expect(page.locator('.composer'), `the question box is in sight, scrolled to ${y}`).toBeInViewport({ ratio: 0.99 })
     }
     await expect(page.getByRole('button', { name: 'Ask', exact: true })).toBeInViewport({ ratio: 1 })
     await shot(page, `composer-${width}x${height}`)
@@ -318,6 +328,12 @@ test('on a phone nothing runs off the side, and a tap does what a click does', a
     }
     await settled(page)
     expect(await page.evaluate('document.getElementById("main").scrollWidth - document.getElementById("main").clientWidth'), screen).toBeLessThanOrEqual(1)
+    if (screen === 'Files') {  // a table too wide for the phone: one block per row, each value beside its column name
+      const wide = await page.evaluate(`(async () => { const v = document.querySelector('.column-box > .view'); for (const r of v.querySelectorAll('tr')) for (let i = 0; i < 9; i++) { const c = r.lastElementChild.cloneNode(true); c.textContent = r.closest('thead') ? 'Column ' + i : 'unbreakable_value_' + i; r.append(c) }
+        await new Promise((d) => setTimeout(d, 200)); return { folded: 'folded' in v.dataset, name: v.querySelector('tbody tr').lastElementChild.dataset.label, over: v.scrollWidth - v.clientWidth } })()`)
+      expect(wide).toEqual({ folded: true, name: 'Column 8', over: 0 })
+      await page.locator('.column-box').scrollIntoViewIfNeeded()
+    }
     await shot(page, `phone-${screen}`)
   }
   await context.close()
